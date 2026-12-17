@@ -23,6 +23,12 @@ ENV \
     AUTHENTICATION_LOG_RETENTION=90 \
     OTP_LOG_RETENTION=90
 
+# Alpine security fixes published after the upstream image was built
+# (busybox, sqlite, nginx, ...). Same Alpine release, patch updates only.
+USER root
+# hadolint ignore=DL3017
+RUN apk upgrade --no-cache
+
 # nginx: no access log, security headers, self-service recovery routes blocked.
 COPY --chown=1000:1000 --chmod=0444 config/nginx.conf /etc/nginx/nginx.conf
 # php-fpm: fewer workers for 512 MB, worker logs to the container log.

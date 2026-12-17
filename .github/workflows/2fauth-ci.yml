@@ -58,6 +58,7 @@ jobs:
           only-fixed: true
           output-format: table
       - name: Scan backup image (fixable high and critical)
+        if: ${{ !cancelled() }}
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: ppi-2fauth-backup:ci
