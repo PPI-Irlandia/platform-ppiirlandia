@@ -528,7 +528,7 @@ class T05PasskeyOnly(unittest.TestCase):
             "password_confirmation": S.member_password, "is_admin": False,
         })
         self.assertEqual(resp.status, 201, resp.text()[:300])
-        S.member_id = resp.json()["id"]
+        S.member_id = unwrap(resp.json())["id"]
 
         member = client()
         self.assertEqual(member.login(S.member_email, S.member_password).status, 200)
