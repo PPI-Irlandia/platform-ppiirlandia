@@ -97,7 +97,7 @@ ppi_say(sprintf(
 
 $now = time();
 $expired = 0;
-foreach ([config('cache.stores.database.table', 'cache'), config('cache.stores.database.lock_table', 'cache_locks')] as $table) {
+foreach ([config('cache.stores.database.table') ?: 'cache', config('cache.stores.database.lock_table') ?: 'cache_locks'] as $table) {
     $expired += DB::table((string) $table)->where('expiration', '<', $now)->delete();
 }
 ppi_say(sprintf('expired reset tokens and %d expired cache rows deleted', $expired));

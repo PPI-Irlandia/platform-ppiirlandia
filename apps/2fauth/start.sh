@@ -47,7 +47,12 @@ esac
 printf '%s\n' "${COMMIT}" > /2fauth/installed
 
 php artisan config:clear --quiet
-php artisan migrate --force --no-interaction
+# Some old 2FAuth migrations read settings through the cache, but the cache
+# table is only created by a later migration. Migrate with an in-memory cache,
+# then clear the database cache so no setting cached before a migration
+# survives it.
+CACHE_STORE=array php artisan migrate --force --no-interaction
+php artisan cache:clear --quiet
 php /usr/local/share/ppi/setup.php
 
 exec /usr/local/bin/entrypoint.sh
