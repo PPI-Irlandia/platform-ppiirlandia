@@ -60,11 +60,58 @@ The admin creates these. Names are suggestions used in this repo.
 
    Lifecycle rules run about once a day, so a backup can live a day longer.
 
-3. **Read-only database role** `twofauth_backup`: create it in the Neon
-   console, then run [`backup/readonly-role.sql`](../backup/readonly-role.sql)
-   as the app's owner role. Put its connection string in a new secret
-   `ppi-ie-2fauth-backup-pgurl`:
-   `postgresql://twofauth_backup:PASSWORD@HOST/twofauth?sslmode=verify-full&sslrootcert=system`
+3. **Read-only database role** `twofauth_backup`, **created with SQL only**.
+   Do not create it in the Neon console, the Neon API or the Neon CLI: Neon
+   makes those roles members of `neon_superuser`, which can change and
+   delete every table. A role created with SQL gets only the rights that
+   [`backup/readonly-role.sql`](../backup/readonly-role.sql) grants: connect,
+   and read the tables in `public`.
+
+   On a trusted computer with psql 16 or newer (not the Neon SQL Editor: it
+   keeps a query history, which would hold the password). Use the owner
+   role from the Neon console (the role in `ppi-ie-2fauth-db-url`); psql
+   asks for its password:
+
+   ```sh
+   export TWOFAUTH_BACKUP_PASSWORD="$(openssl rand -hex 24)"
+   psql "postgresql://OWNER@HOST/twofauth?sslmode=verify-full&sslrootcert=system" \
+     -X -v ON_ERROR_STOP=1 -f apps/2fauth/backup/readonly-role.sql
+   ```
+
+   It creates the role, grants read access, and runs
+   [`backup/check-readonly-role.sql`](../backup/check-readonly-role.sql),
+   which must print `twofauth_backup: OK, read-only`. The check stops with an
+   error if the role is a member of `neon_superuser` or `pg_write_all_data`
+   (directly or through another role), has an admin attribute (superuser,
+   create role, create database, replication, bypass row security), can
+   change any table or sequence, can create objects, or cannot read a table.
+   Do not add `-a` or `-e` to psql: they would print the password.
+
+   Then put its connection string in a new secret `ppi-ie-2fauth-backup-pgurl`
+   (the hex password needs no URL encoding) and clear the variable:
+
+   ```sh
+   printf 'postgresql://twofauth_backup:%s@HOST/twofauth?sslmode=verify-full&sslrootcert=system' \
+     "$TWOFAUTH_BACKUP_PASSWORD" | gcloud secrets create ppi-ie-2fauth-backup-pgurl \
+     --project=PROJECT --replication-policy=user-managed --locations=europe-west1 --data-file=-
+   unset TWOFAUTH_BACKUP_PASSWORD
+   ```
+
+   **Role already exists?** Run the check on its own (it reads only role
+   settings, never data), after 2FAuth updates too:
+
+   ```sh
+   psql "postgresql://OWNER@HOST/twofauth?sslmode=verify-full&sslrootcert=system" \
+     -X -v ON_ERROR_STOP=1 -f apps/2fauth/backup/check-readonly-role.sql
+   ```
+
+   If it reports `neon_superuser` or `pg_write_all_data`, the role was made
+   in the console: delete it in the Neon console, create it again with the
+   steps above, add the new connection string as a new version of
+   `ppi-ie-2fauth-backup-pgurl`, and update the version in the job.
+
+   The backup job runs a short version of this check before every backup
+   and **fails** (so the alert below fires) if its role can change data.
 
 4. **Service account** `ppi-ie-2fauth-backup` with only
    `roles/storage.objectCreator` on the bucket and
@@ -135,8 +182,13 @@ empty Neon branch or database first.
 
 `tests/test_2fauth.py`, class `T07BackupRestore`, runs on every pull request:
 
-1. Creates the read-only role with `backup/readonly-role.sql` and checks it
-   cannot delete data.
+1. Creates the read-only role with `backup/readonly-role.sql` as the owner
+   role, the same way as on Neon: it refuses to run without
+   `TWOFAUTH_BACKUP_PASSWORD`, never prints the password, and is safe to run
+   again. It checks that the role cannot delete data, that
+   `check-readonly-role.sql` refuses the role while it is a member of
+   `neon_superuser` or `pg_write_all_data`, and that the backup job refuses
+   to run with a role that can write.
 2. Makes a fresh age key, runs the real backup image against a database with
    a fake admin and a fake 2FA account (`JBSWY3DPEHPK3PXP`), and checks the
    file is age-encrypted with no readable email in it.

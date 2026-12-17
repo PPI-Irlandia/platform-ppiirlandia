@@ -82,6 +82,8 @@ class S:
     member_new_password = _password()
     passport_private = ""
     passport_public = ""
+    other_passport_public = ""
+    ec_private = ""
     reset_token = ""
     pat = ""
     account_id = 0
@@ -110,6 +112,14 @@ def docker(*args: str, **kw) -> subprocess.CompletedProcess:
 def psql(sql: str, database: str = "twofauth") -> str:
     out = docker("exec", "-i", DB, "psql", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", database, "-tAq", input_text=sql)
     return out.stdout.strip()
+
+
+def owner_psql_file(name: str, backup_password: str | None = None) -> subprocess.CompletedProcess:
+    """Run a backup/*.sql file with psql as the owner role (twofauth_app),
+    the way docs/backup-restore.md does on Neon."""
+    env = ["-e", f"TWOFAUTH_BACKUP_PASSWORD={backup_password}"] if backup_password else []
+    return docker("exec", *env, "-e", f"PGPASSWORD={S.db_app_password}", DB, "psql", "-X", "-v", "ON_ERROR_STOP=1",
+                  "-h", "127.0.0.1", "-U", "twofauth_app", "-d", "twofauth", "-f", f"/backup-sql/{name}", check=False)
 
 
 def next_ip() -> str:
@@ -176,8 +186,8 @@ def app_env(database: str = "twofauth", app_key: str | None = None, **overrides:
     env.update({
         "APP_KEY": app_key or S.app_key,
         "DB_URL": db_url(database),
+        # No PASSPORT_PUBLIC_KEY: start.sh derives it, as in production.
         "PASSPORT_PRIVATE_KEY": S.passport_private,
-        "PASSPORT_PUBLIC_KEY": S.passport_public,
         "MAIL_USERNAME": S.mail_username,
         "MAIL_PASSWORD": S.mail_password,
     })
@@ -272,6 +282,10 @@ def setUpModule() -> None:  # noqa: N802
     openssl("genrsa", "-out", str(key), "2048")
     S.passport_private = key.read_text()
     S.passport_public = run("openssl", "rsa", "-in", str(key), "-pubout").stdout
+    openssl("genrsa", "-out", str(key), "2048")
+    S.other_passport_public = run("openssl", "rsa", "-in", str(key), "-pubout").stdout
+    openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", str(key))
+    S.ec_private = key.read_text()
     key.unlink()
 
     cleanup_containers()
@@ -282,6 +296,7 @@ def setUpModule() -> None:  # noqa: N802
     docker("run", "-d", "--name", DB, "--network", NET,
            "-e", f"POSTGRES_PASSWORD={S.db_root_password}",
            "-v", f"{S.tmp / 'certs'}:/certs-src:ro",
+           "-v", f"{APP_DIR / 'backup'}:/backup-sql:ro",
            "--entrypoint", "sh", PG_IMAGE, "-c",
            f"install -o postgres -m 600 /certs-src/{DB}.key /tmp/server.key && "
            f"install -o postgres -m 644 /certs-src/{DB}.crt /tmp/server.crt && "
@@ -350,7 +365,9 @@ class T01Configuration(unittest.TestCase):
 
     def test_secret_list_is_pinned(self):
         lines = [l for l in (APP_DIR / "deploy" / "secrets.txt").read_text().splitlines() if l and not l.startswith("#")]
-        self.assertEqual(len(lines), 6)
+        self.assertEqual(len(lines), 5)
+        # The public key is derived from the private key at start (start.sh).
+        self.assertFalse([l for l in lines if l.startswith("PASSPORT_PUBLIC_KEY=")])
         for line in lines:
             self.assertRegex(line, r"^[A-Z_]+=ppi-ie-2fauth-[a-z-]+:[0-9]+$")
 
@@ -362,6 +379,7 @@ class T01Configuration(unittest.TestCase):
             "SESSION_DRIVER": "file",
             "DB_CONNECTION": "sqlite",
             "CONTENT_SECURITY_POLICY": "false",
+            "PASSPORT_PRIVATE_KEY": "not-a-key",
         }
         for name, value in cases.items():
             with self.subTest(name=name):
@@ -369,6 +387,31 @@ class T01Configuration(unittest.TestCase):
                               check=False, timeout=60)
                 self.assertNotEqual(proc.returncode, 0)
                 self.assertIn("ppi-start:", proc.stderr)
+
+    def test_public_key_is_derived_from_private_key(self):
+        def derive(private: str) -> subprocess.CompletedProcess:
+            return docker("run", "--rm", "--entrypoint", "php", "-e", f"PASSPORT_PRIVATE_KEY={private}",
+                          APP_IMAGE, "/usr/local/share/ppi/passport-public-key.php", check=False, timeout=60)
+
+        def key_body(pem: str) -> str:
+            return "".join(l for l in pem.strip().splitlines() if not l.startswith("-----"))
+
+        ok = derive(S.passport_private)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertEqual(key_body(ok.stdout), key_body(S.passport_public))
+        # Literal "\n" (single-line env values) works too, as in Passport.
+        ok = derive(S.passport_private.strip().replace("\n", "\\n"))
+        self.assertEqual(key_body(ok.stdout), key_body(S.passport_public))
+        private_lines = S.passport_private.splitlines()[1:-1]
+        for label, value in {"garbage": "not-a-key", "EC key": S.ec_private,
+                             "truncated RSA key": "\n".join(S.passport_private.splitlines()[:8])}.items():
+            with self.subTest(case=label):
+                bad = derive(value)
+                self.assertEqual(bad.returncode, 1)
+                self.assertEqual(bad.stdout, "")
+                self.assertIn("ppi-passport-key:", bad.stderr)
+                for line in private_lines[:5]:
+                    self.assertNotIn(line, bad.stderr)
 
     def test_libpq_supports_system_root_certificates(self):
         # sslrootcert=system needs libpq 16 or newer.
@@ -471,6 +514,22 @@ class T03Data(unittest.TestCase):
         self.assertEqual(resp.status, 200)
         count = psql("SELECT count(*) FROM oauth_clients WHERE grant_types::text LIKE '%personal_access%' AND NOT revoked")
         self.assertEqual(count, "1")
+
+    def test_api_token_uses_derived_public_key_after_restart(self):
+        # A new revision started with a WRONG public key from outside: start.sh
+        # must replace it with the one derived from the private key, so the
+        # token made before the restarts still works.
+        stop_app(APP)
+        start_app(APP, APP_PORT, PASSPORT_PUBLIC_KEY=S.other_passport_public)
+        resp = client().get("/api/v1/user", headers={"Authorization": f"Bearer {S.pat}"})
+        self.assertEqual(resp.status, 200)
+        new_revision()
+        resp = client().get("/api/v1/user", headers={"Authorization": f"Bearer {S.pat}"})
+        self.assertEqual(resp.status, 200)
+        # A token with a broken signature is refused, so the check above is real.
+        forged = S.pat.rsplit(".", 1)[0] + ".AAAA"
+        resp = client().get("/api/v1/user", headers={"Authorization": f"Bearer {forged}"})
+        self.assertEqual(resp.status, 401)
 
     def test_nothing_important_on_container_disk(self):
         out = docker("exec", APP, "sh", "-c",
@@ -647,10 +706,34 @@ class T07BackupRestore(unittest.TestCase):
         # (mode 0600) can be read back by the test.
         as_me = f"{os.getuid()}:{os.getgid()}"
 
-        # Read-only backup role, exactly as in docs/backup-restore.md.
-        sql = (APP_DIR / "backup" / "readonly-role.sql").read_text()
-        psql(f"CREATE ROLE twofauth_backup LOGIN PASSWORD '{S.db_backup_password}';\n"
-             "SET ROLE twofauth_app;\n" + sql)
+        # Read-only backup role, created with SQL as in docs/backup-restore.md,
+        # by the owner role. On Neon the owner can create roles, and
+        # neon_superuser exists: make both true here.
+        psql("ALTER ROLE twofauth_app CREATEROLE; CREATE ROLE neon_superuser NOLOGIN;", "postgres")
+        no_password = owner_psql_file("readonly-role.sql")
+        self.assertNotEqual(no_password.returncode, 0)
+        self.assertIn("TWOFAUTH_BACKUP_PASSWORD is not set", no_password.stderr)
+        self.assertEqual(psql("SELECT count(*) FROM pg_roles WHERE rolname = 'twofauth_backup'"), "0")
+        created = owner_psql_file("readonly-role.sql", S.db_backup_password)
+        self.assertEqual(created.returncode, 0, created.stderr[-1500:])
+        self.assertIn("twofauth_backup: created with SQL", created.stdout)
+        self.assertIn("twofauth_backup: OK, read-only", created.stdout)
+        self.assertNotIn(S.db_backup_password, created.stdout + created.stderr)
+        # Running it again keeps the role and its password.
+        again = owner_psql_file("readonly-role.sql")
+        self.assertEqual(again.returncode, 0, again.stderr[-1500:])
+        self.assertIn("already exists", again.stdout)
+        self.assertEqual(psql("SELECT pg_has_role('twofauth_backup', 'neon_superuser', 'MEMBER')"), "f")
+
+        # The check refuses a role that Neon would have made an administrator.
+        for admin_role in ("neon_superuser", "pg_write_all_data"):
+            with self.subTest(member_of=admin_role):
+                psql(f"GRANT {admin_role} TO twofauth_backup;", "postgres")
+                check = owner_psql_file("check-readonly-role.sql")
+                self.assertNotEqual(check.returncode, 0)
+                self.assertIn(f"member of {admin_role}", check.stderr)
+                psql(f"REVOKE {admin_role} FROM twofauth_backup;", "postgres")
+        self.assertEqual(owner_psql_file("check-readonly-role.sql").returncode, 0)
 
         keygen = docker("run", "--rm", "--entrypoint", "age-keygen", BACKUP_IMAGE)
         (work / "key.txt").write_text(keygen.stdout)
@@ -658,8 +741,18 @@ class T07BackupRestore(unittest.TestCase):
         recipient = re.search(r"public key: (age1[0-9a-z]+)", keygen.stdout + keygen.stderr).group(1)
 
         pgurl = f"postgresql://twofauth_backup:{S.db_backup_password}@{DB}:5432/twofauth?sslmode=verify-full&sslrootcert=/certs/ca.crt"
-        out = docker("run", "--rm", "--user", as_me, "--network", NET, "-v", f"{work}:/out", "-v", f"{S.tmp / 'certs'}:/certs:ro",
-                     "-e", f"PGURL={pgurl}", "-e", f"AGE_RECIPIENT={recipient}", "-e", "BACKUP_DIR=/out", BACKUP_IMAGE)
+        backup_args = ["run", "--rm", "--user", as_me, "--network", NET, "-v", f"{work}:/out", "-v", f"{S.tmp / 'certs'}:/certs:ro",
+                       "-e", f"PGURL={pgurl}", "-e", f"AGE_RECIPIENT={recipient}", "-e", "BACKUP_DIR=/out", BACKUP_IMAGE]
+
+        # The backup job refuses a role that can write.
+        psql("GRANT pg_write_all_data TO twofauth_backup;", "postgres")
+        refused = docker(*backup_args, check=False)
+        psql("REVOKE pg_write_all_data FROM twofauth_backup;", "postgres")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("not read-only", refused.stderr)
+        self.assertEqual(list(work.glob("2fauth-*.dump.age")), [])
+
+        out = docker(*backup_args)
         self.assertIn("ppi-backup: wrote", out.stdout)
         self.assertNotIn(S.db_backup_password, out.stdout + out.stderr)
         backups = sorted(work.glob("2fauth-*.dump.age"))

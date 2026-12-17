@@ -19,14 +19,17 @@ rebuilt process manager, no composer; see [docs/updates.md](docs/updates.md)).
 - At every start ([`setup.php`](setup.php)): encryption of stored 2FA
   secrets on, registration locked once an admin exists, update check and SSO
   off, old sign-in logs (90 days) and expired tokens purged.
-- Refuses to start with unsafe settings ([`start.sh`](start.sh)).
+- Refuses to start with unsafe settings ([`start.sh`](start.sh)). It derives
+  the OAuth public key from the private key at every start, so only the
+  private key is a secret.
 - nginx ([`config/nginx.conf`](config/nginx.conf)): no access log, security
   headers (2FAuth's nonce-based Content-Security-Policy on the app page, a
   strict fallback on everything else), self-service recovery routes blocked so "passkey only" cannot be
   switched off by email.
 - Logs: warning level and above only, no secrets or personal data (checked
   in CI).
-- Encrypted daily backups ([`backup/`](backup)).
+- Encrypted daily backups ([`backup/`](backup)), with a read-only database
+  role created with SQL and checked by the job before every backup.
 
 ## Folder
 
@@ -35,6 +38,7 @@ apps/2fauth/
 ├── Dockerfile            app image: official 2FAuth + our config
 ├── start.sh              start wrapper: checks, migrations, setup.php
 ├── setup.php             security settings enforced at every start
+├── passport-public-key.php  derives the OAuth public key at start
 ├── config/               nginx and php-fpm settings
 ├── deploy/               env.yaml (non-secret) and secrets.txt (names only)
 ├── backup/               backup image, backup and restore scripts, SQL role
