@@ -1,0 +1,268 @@
+# 2FAuth setup
+
+How to take `ppi-ie-2fauth` from "deployed" to "in use", safely. Read it all
+once before you start. Commands use `PROJECT` for the Google Cloud project ID.
+
+The rules that matter most: **the service stays private until the first
+admin exists, the registration lock has survived a restart, and the Cloud Run
+request logs are excluded.** Until then, anyone who can reach it could
+register and become the admin, and request logs would keep visitor IP
+addresses and password reset links.
+
+## 1. What the admin prepares (once)
+
+These resources are managed by the PPI Irlandia admin, not by this repo.
+
+| Resource | Name | Notes |
+| --- | --- | --- |
+| Cloud Run service | `ppi-ie-2fauth` (europe-west1) | 1 vCPU, 512 MB, min 0, max 1. **No `allUsers` invoker yet.** Invoker IAM check must stay on. |
+| Artifact Registry | `ppi-ie-dockerhub` | Remote repository (Docker Hub mirror) in europe-west1. |
+| Artifact Registry | `ppi-ie-apps` | Our built images, with automatic cleanup of old images. |
+| Neon | PostgreSQL 18, Frankfurt | Database `twofauth`, owner role for the app. Use the **direct** host (not `-pooler`). |
+| Secret Manager | see the table below | Values never go into the repo, chat or logs. |
+| Deploy identity | Workload Identity Federation + a deployer service account | For GitHub Actions. No stored Google keys. |
+| Backups | see [backup-restore.md](backup-restore.md) | Job, schedule, bucket, read-only role, age key. |
+| Log exclusion | `ppi-ie-2fauth-requests` on the `_Default` sink | **Required before the service is public** ([section 3, step 5](#3-first-admin-private-through-the-proxy)). Needs `roles/logging.configWriter`. |
+
+### Secrets (Secret Manager)
+
+The deploy workflow mounts them with the exact versions in
+[`deploy/secrets.txt`](../deploy/secrets.txt). A new version of a secret is
+only used after a pull request changes that file.
+
+| Secret | Env variable | How to make the value |
+| --- | --- | --- |
+| `ppi-ie-2fauth-app-key` | `APP_KEY` | `echo "base64:$(openssl rand -base64 32)"`. Also put it in the offline escrow: [app-key-recovery.md](app-key-recovery.md). |
+| `ppi-ie-2fauth-db-url` | `DB_URL` | `pgsql://USER:PASSWORD@HOST:5432/twofauth?sslmode=verify-full&sslrootcert=system` |
+| `ppi-ie-2fauth-passport-private-key` | `PASSPORT_PRIVATE_KEY` | `openssl genrsa -out oauth-private.key 4096` (whole file, PEM) |
+| `ppi-ie-2fauth-passport-public-key` | `PASSPORT_PUBLIC_KEY` | `openssl rsa -in oauth-private.key -pubout -out oauth-public.key` |
+| `ppi-ie-2fauth-mail-username` | `MAIL_USERNAME` | Brevo SMTP login |
+| `ppi-ie-2fauth-mail-password` | `MAIL_PASSWORD` | Brevo SMTP key |
+
+Delete the local key files after uploading them (`shred -u oauth-*.key`).
+`sslrootcert=system` makes the app check Neon's certificate against the
+public certificate authorities, and `verify-full` checks the host name too.
+
+### GitHub settings (the admin sets them)
+
+In the `production` environment of the repository: required reviewers, and
+these **variables** (they are identifiers, not secrets):
+
+| Variable | Example |
+| --- | --- |
+| `GCP_PROJECT_ID` | `ppi-ie-...` |
+| `GCP_WIF_PROVIDER` | `projects/NUMBER/locations/global/workloadIdentityPools/POOL/providers/PROVIDER` |
+| `GCP_DEPLOY_SA` | `deployer@PROJECT.iam.gserviceaccount.com` |
+
+The deployer service account needs: Artifact Registry writer on
+`ppi-ie-apps`, reader on `ppi-ie-dockerhub`, Cloud Run developer on the
+service and on the backup job, `iam.serviceAccountUser` on the runtime
+service accounts, and nothing else. It must **not** be allowed to change IAM
+policies, so a deploy can never make the service public.
+
+## 2. First deploy (private)
+
+A human merges the pull request. The `2fauth-deploy` workflow builds the
+image, pushes it to `ppi-ie-apps` and deploys it. It never uses
+`--allow-unauthenticated`.
+
+Check that the service is private (there must be no `allUsers` member):
+
+```sh
+gcloud run services get-iam-policy ppi-ie-2fauth --region=europe-west1 --project=PROJECT
+```
+
+The first start logs `registration=open (no user yet, service must stay private)`.
+
+## 3. First admin (private, through the proxy)
+
+Needs: `gcloud` signed in as someone with `run.invoker` on the service,
+Python 3.10+, and a clone of this repo. Choose a strong, unique password
+(12+ characters, from a password manager).
+
+**Step 1.** Open the private proxy (keep it running in its own terminal):
+
+```sh
+gcloud run services proxy ppi-ie-2fauth --region=europe-west1 --project=PROJECT --port=8080
+```
+
+**Step 2.** Create the admin. The script asks for the password twice, without
+showing it:
+
+```sh
+python3 apps/2fauth/scripts/first_admin.py create \
+  --base-url http://localhost:8080 --name "Admin Name" --email admin@ppiirlandia.com
+```
+
+It registers the account (2FAuth makes the first account an admin), locks
+registration straight away and checks there is exactly one user. Stop the
+proxy (Ctrl+C).
+
+**Step 3.** Restart: deploy a new revision with the same image. On every
+start, `setup.php` locks registration again as soon as a user exists, so this
+proves the lock does not depend on what happened in the old instance:
+
+```sh
+gcloud run services update ppi-ie-2fauth --region=europe-west1 --project=PROJECT \
+  --update-labels=ppi-restart=$(date -u +%Y%m%d%H%M%S)
+```
+
+(Changing a label creates a new revision. Labels are not touched by later
+deploys.)
+
+**Step 4.** Start the proxy again (step 1), then verify:
+
+```sh
+python3 apps/2fauth/scripts/first_admin.py verify \
+  --base-url http://localhost:8080 --email admin@ppiirlandia.com
+```
+
+All lines must say `OK`, including `a new registration is refused (HTTP 403)`.
+If anything says `FAILED`, stop and ask the IT team. Do not make the
+service public.
+
+**Step 5 (required).** Exclude the Cloud Run request logs of this service.
+They record the visitor's IP address and the full URL of every request,
+including password reset links, which contain the user's email address. The
+GDPR-07 exception in `GUARDRAIL-EXCEPTIONS.md` is only valid with this
+exclusion in place. The app's own logs (warnings and errors) are not
+affected.
+
+```sh
+gcloud logging sinks update _Default --project=PROJECT \
+  '--add-exclusion=name=ppi-ie-2fauth-requests,description=2FAuth request logs hold IPs and reset links (GDPR-07),filter=resource.type="cloud_run_revision" AND resource.labels.service_name="ppi-ie-2fauth" AND log_id("run.googleapis.com/requests")'
+```
+
+Check it:
+
+1. The exclusion is listed and not disabled:
+
+   ```sh
+   gcloud logging sinks describe _Default --project=PROJECT --format='yaml(exclusions)'
+   ```
+
+2. No other sink copies these logs elsewhere. In the output of the next
+   command, every sink other than `_Default` and `_Required` must either
+   exclude them or have a filter that cannot match `run.googleapis.com/requests`
+   for `ppi-ie-2fauth`. `_Required` keeps only audit logs.
+
+   ```sh
+   gcloud logging sinks list --project=PROJECT
+   ```
+
+3. Open the proxy (step 1), load `http://localhost:8080/up` once, wait two
+   minutes, and check that no new request log arrived (the output must be
+   empty):
+
+   ```sh
+   gcloud logging read --project=PROJECT --freshness=10m --limit=1 \
+     'resource.type="cloud_run_revision" AND resource.labels.service_name="ppi-ie-2fauth" AND log_id("run.googleapis.com/requests")'
+   ```
+
+If any check fails, stop and ask the IT team. Do not make the service
+public. Request logs written before the exclusion (only your own proxy
+requests) expire with the `_Default` bucket's retention (30 days by
+default).
+
+**Step 6.** Only now make it public and map the domain:
+
+```sh
+gcloud run services add-iam-policy-binding ppi-ie-2fauth --region=europe-west1 --project=PROJECT \
+  --member=allUsers --role=roles/run.invoker
+```
+
+Then map `2fa.ppiirlandia.com` to the service and wait until
+`https://2fa.ppiirlandia.com` loads with a valid certificate. **Nobody
+registers a passkey before that address works** (passkeys are bound to it).
+
+Never remove or disable the exclusion while the service is public.
+
+CI tests this sequence against a real container (the log exclusion is a
+Google Cloud setting and cannot be tested in CI): lock right after
+`create`, lock after a new container, lock restored on start after it was
+undone by hand, and `verify` passing each time (`tests/test_2fauth.py`,
+class `T02FirstAdmin`).
+
+## 4. Visitor IP addresses (`TRUSTED_PROXIES`)
+
+Value: **`TRUSTED_PROXIES=169.254.0.0/16`** (in `deploy/env.yaml`).
+
+Why:
+
+- Cloud Run's front end connects to the container from a link-local address
+  (169.254.x.x) and adds the visitor's real IP as the **last** entry of the
+  `X-Forwarded-For` header. Anything earlier in that header was sent by the
+  visitor and can be made up.
+- Laravel reads `X-Forwarded-For` from right to left and skips trusted
+  proxies. Trusting only the link-local range means the first entry it does
+  not skip is the one Cloud Run added: the real visitor IP.
+- The sign-in rate limits (10 attempts per minute per IP, and 5 per
+  email and IP) and the sign-in history use that IP, so a visitor cannot
+  dodge the limits by sending a fake header.
+- `*` (trust everything) would make Laravel use the **first** entry, which
+  the visitor controls: rate limits could be bypassed by changing it on each
+  request, and the sign-in history would show fake IPs. `start.sh` refuses to
+  start with a wildcard.
+- If the assumption about the front end were wrong (the connection does not
+  come from 169.254.x.x), Laravel would ignore the header and use the
+  connecting address. All visitors would then share one IP for rate limiting:
+  stricter, never bypassable.
+
+CI checks both behaviours: a faked first entry does not change the logged IP,
+and 12 sign-in attempts with a different fake first entry each still hit the
+limit (`T04Security`).
+
+**Check after go-live (admin):** sign in at `https://2fa.ppiirlandia.com`,
+open the sign-in history (auth log) in the admin area and compare the IP
+shown with your public IP (search "what is my IP"). If it shows a Google
+address or a 169.254.x.x address instead, tell the IT team. If a Google
+load balancer is ever put in front of the service, add its ranges:
+`169.254.0.0/16,130.211.0.0/22,35.191.0.0/16`.
+
+## 5. Every user: turn on "passkey only"
+
+Each user, after their first sign-in at `https://2fa.ppiirlandia.com`:
+
+1. Open **Settings**, go to the passkeys (WebAuthn) section and register a
+   passkey (phone, laptop or security key). Register a second one as a
+   backup if you can.
+2. In the same section, turn on the option to **sign in with passkeys only**.
+3. Sign out and sign in again with the passkey to check it works.
+
+With this on, the account's password no longer works for signing in, even
+after a password reset (tested in CI, `T05PasskeyOnly`). Admins: check the
+user list from time to time and remind users who have not done it. 2FAuth
+cannot force this setting for everyone, because users without a passkey would
+be locked out.
+
+Residual risk: completing a password reset signs the user in once, even with
+"passkey only" on (upstream 2FAuth behaviour). Only admins can send reset
+links (see below), the link works once and expires after 60 minutes. See
+[email.md](email.md).
+
+## 6. Account recovery (admins only)
+
+The self-service routes `/user/password/lost`, `/webauthn/lost` and
+`/webauthn/recover` are blocked in nginx (HTTP 403). They would let anyone
+with access to a user's mailbox reset the password or switch "passkey only"
+off. Recovery goes through an admin instead:
+
+1. The user asks an admin through a channel the admin already knows (not a
+   new email address). The admin confirms who they are.
+2. If the passkey is lost: the admin revokes the user's passkeys from the
+   user's page in the admin area. This also turns "passkey only" off.
+3. The admin sends a password reset from the same page. The user has 60
+   minutes to use the link.
+4. The user sets a new password, signs in, registers a new passkey and turns
+   "passkey only" on again (section 5).
+
+## 7. Differences between CI and production
+
+The tests run the same image with the same `deploy/env.yaml`, except:
+
+- Mailpit (a fake mail server) instead of Brevo, with a self-signed
+  certificate (`MAIL_VERIFY_SSL_PEER=false` in CI only). TLS is still
+  required.
+- A local PostgreSQL 18 with a test certificate authority instead of Neon
+  (`sslrootcert=/run/ppi-ci/ca.crt` instead of `system`).
+- Fake keys, passwords and accounts, generated for each run.

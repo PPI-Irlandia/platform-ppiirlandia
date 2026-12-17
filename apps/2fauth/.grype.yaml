@@ -1,0 +1,19 @@
+# Grype ignore rules for the 2FAuth app image (used only by the "Scan app
+# image" step in .github/workflows/2fauth-ci.yml).
+#
+# Every rule needs a human-approved exception in GUARDRAIL-EXCEPTIONS.md
+# (SEC-15) and a "ppi-expires: YYYY-MM-DD" line. CI fails after that date if
+# the rule is still here (scripts/check_scan_ignores.sh), and every week on a
+# schedule. Rules are pinned to the exact package version, so they stop
+# applying as soon as the package changes.
+ignore:
+  # Exception: SEC-15, GHSA-c25c-x5r7-2v5m, approved by adityaldy on 2026-12-17.
+  # https://github.com/PPI-Irlandia/platform-ppiirlandia/blob/main/GUARDRAIL-EXCEPTIONS.md#sec-15-ghsa-c25c-x5r7-2v5m
+  # Remove when a 2FAuth release ships laravel/framework 13.44.1 or later.
+  # ppi-expires: 2027-01-31
+  - vulnerability: GHSA-c25c-x5r7-2v5m
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: the affected validation rules are not used by 2FAuth 9.1.0."
+    package:
+      name: laravel/framework
+      version: v13.43.0
+      type: php-composer
