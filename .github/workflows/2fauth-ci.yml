@@ -29,6 +29,11 @@ jobs:
           python-version: "3.12"
       - name: Shell scripts (shellcheck)
         run: shellcheck apps/2fauth/start.sh apps/2fauth/backup/backup.sh apps/2fauth/backup/restore.sh apps/2fauth/tests/run.sh
+      - name: No secrets or build output committed
+        run: |
+          bad="$(git ls-files | grep -E '(^|/)\.env(\..*)?$|(^|/)__pycache__/|\.pyc$|\.pem$|\.key$' | grep -v '\.env\.example$' || true)"
+          if [ -n "$bad" ]; then echo "Remove these files from git:"; echo "$bad"; exit 1; fi
+          git check-ignore -q .env || { echo ".env is not ignored"; exit 1; }
       - name: Python syntax
         run: python -m py_compile apps/2fauth/scripts/*.py apps/2fauth/tests/*.py
 
