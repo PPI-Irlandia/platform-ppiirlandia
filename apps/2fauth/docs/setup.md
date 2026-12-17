@@ -35,11 +35,26 @@ only used after a pull request changes that file.
 | `ppi-ie-2fauth-app-key` | `APP_KEY` | `echo "base64:$(openssl rand -base64 32)"`. Also put it in the offline escrow: [app-key-recovery.md](app-key-recovery.md). |
 | `ppi-ie-2fauth-db-url` | `DB_URL` | `pgsql://USER:PASSWORD@HOST:5432/twofauth?sslmode=verify-full&sslrootcert=system` |
 | `ppi-ie-2fauth-passport-private-key` | `PASSPORT_PRIVATE_KEY` | `openssl genrsa -out oauth-private.key 4096` (whole file, PEM) |
-| `ppi-ie-2fauth-passport-public-key` | `PASSPORT_PUBLIC_KEY` | `openssl rsa -in oauth-private.key -pubout -out oauth-public.key` |
 | `ppi-ie-2fauth-mail-username` | `MAIL_USERNAME` | Brevo SMTP login |
 | `ppi-ie-2fauth-mail-password` | `MAIL_PASSWORD` | Brevo SMTP key |
 
-Delete the local key files after uploading them (`shred -u oauth-*.key`).
+Delete the local key file after uploading it (`shred -u oauth-private.key`).
+
+There is **no secret for the OAuth public key**. `start.sh` derives
+`PASSPORT_PUBLIC_KEY` from `PASSPORT_PRIVATE_KEY` at every start (and
+replaces any value set from outside), and stops if the private key is not a
+valid RSA key of at least 2048 bits. The test
+`test_api_token_uses_derived_public_key_after_restart` checks that API tokens
+keep working across restarts.
+
+**If `ppi-ie-2fauth-passport-public-key` exists from an earlier setup:**
+after the first deploy without it, check that an API token still works
+(or that the service starts and sign-in works), then delete the secret so it
+stops using a Secret Manager slot:
+`gcloud secrets delete ppi-ie-2fauth-passport-public-key --project=PROJECT`.
+Older Cloud Run revisions still point to it, so after that, roll back by
+reverting the pull request, not by sending traffic to an old revision.
+
 `sslrootcert=system` makes the app check Neon's certificate against the
 public certificate authorities, and `verify-full` checks the host name too.
 

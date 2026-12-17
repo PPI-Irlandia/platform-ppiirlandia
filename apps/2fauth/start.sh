@@ -17,11 +17,19 @@ fail() {
   exit 1
 }
 
-for name in APP_KEY APP_URL PASSPORT_PRIVATE_KEY PASSPORT_PUBLIC_KEY; do
+for name in APP_KEY APP_URL PASSPORT_PRIVATE_KEY; do
   eval "value=\${$name:-}"
   [ -n "$value" ] || fail "required setting $name is missing"
 done
 unset value
+
+# The OAuth public key is derived from the private key on every start, so it
+# needs no secret of its own and can never be a mismatched pair. Any value
+# set from outside is replaced. Stops if the private key is not usable.
+PASSPORT_PUBLIC_KEY="$(php /usr/local/share/ppi/passport-public-key.php)" \
+  || fail "could not derive PASSPORT_PUBLIC_KEY from PASSPORT_PRIVATE_KEY"
+[ -n "$PASSPORT_PUBLIC_KEY" ] || fail "derived PASSPORT_PUBLIC_KEY is empty"
+export PASSPORT_PUBLIC_KEY
 
 # Everything important lives in PostgreSQL, never on the container disk.
 [ "${DB_CONNECTION:-}" = "pgsql" ] || fail "DB_CONNECTION must be pgsql"
@@ -45,8 +53,9 @@ esac
 
 # The upstream entrypoint runs `passport:install` when /2fauth/installed is
 # missing. On Cloud Run every cold start has an empty disk, so that would
-# create a new OAuth client each time. Our OAuth keys come from Secret
-# Manager (PASSPORT_*_KEY) and setup.php manages the client instead.
+# create a new OAuth client each time. Our OAuth private key comes from
+# Secret Manager (the public key is derived above) and setup.php manages the
+# client instead.
 printf '%s\n' "${COMMIT}" > /2fauth/installed
 
 php artisan config:clear --quiet
