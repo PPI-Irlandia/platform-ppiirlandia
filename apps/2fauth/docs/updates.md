@@ -66,7 +66,16 @@ Neon branch, and update the docs in this folder.
 ## Other things to keep current
 
 - PHP, nginx and Alpine come inside the 2FAuth image. Updating 2FAuth is how
-  they get security fixes.
-- The backup image (`backup/Dockerfile`) follows PostgreSQL 18 updates.
+  most of them get security fixes. Between upstream releases, our
+  `Dockerfile` also runs `apk upgrade` (Alpine patch updates within the same
+  Alpine release) and removes `/usr/bin/composer`, a build tool the running
+  app never uses. Because `apk upgrade` takes the newest Alpine patches on
+  each build, two builds of the same commit can differ in Alpine package
+  versions; CI tests and scans the image that is built.
+- The backup image (`backup/Dockerfile`) follows PostgreSQL 18 updates. It
+  builds `age` 1.4.0 from source with a patched Go version (Alpine's package
+  used an older Go), runs `apk upgrade`, and removes `gosu`, which only the
+  database server entrypoint uses. Dependabot updates both `FROM` lines;
+  when Alpine ships an `age` built with a current Go, the build stage can go.
 - The test-only images (PostgreSQL and Mailpit) are pinned in
   `tests/test_2fauth.py`; update them by hand when convenient.

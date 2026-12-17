@@ -51,11 +51,13 @@ jobs:
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
           mirror="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-dockerhub"
           for f in apps/2fauth/Dockerfile apps/2fauth/backup/Dockerfile; do
-            before="$(grep -m1 '^FROM ' "$f" | sed 's/.*@//')"
+            # Every FROM line (multi-stage builds have several) must be pinned
+            # by digest, move to the mirror, and keep the same digest.
+            before="$(grep '^FROM ' "$f" | sed 's/.*@//')"
+            if grep '^FROM ' "$f" | grep -qv '@sha256:'; then echo "$f: base image is not pinned by digest"; exit 1; fi
             sed -i "s#^FROM docker.io/#FROM ${mirror}/#" "$f"
-            after="$(grep -m1 '^FROM ' "$f" | sed 's/.*@//')"
-            grep -q "^FROM ${mirror}/" "$f" || { echo "$f: FROM is not on the mirror"; exit 1; }
-            case "$before" in sha256:*) ;; *) echo "$f: base image is not pinned by digest"; exit 1 ;; esac
+            after="$(grep '^FROM ' "$f" | sed 's/.*@//')"
+            if grep '^FROM ' "$f" | grep -qv "^FROM ${mirror}/"; then echo "$f: FROM is not on the mirror"; exit 1; fi
             [ "$before" = "$after" ] || { echo "$f: digest changed"; exit 1; }
           done
 
