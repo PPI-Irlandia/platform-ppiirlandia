@@ -1,4 +1,6 @@
-# Tests for apps/2fauth. Runs only when that app (or its workflows) changes.
+# Tests for apps/2fauth. Runs when that app (or its workflows or the
+# exceptions file) changes, and weekly on main so that new vulnerabilities and
+# expired scan ignores are caught even when nobody changes the app.
 name: 2fauth-ci
 
 on:
@@ -7,6 +9,9 @@ on:
       - "apps/2fauth/**"
       - ".github/workflows/2fauth-ci.yml"
       - ".github/workflows/2fauth-deploy.yml"
+      - "GUARDRAIL-EXCEPTIONS.md"
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC
   workflow_dispatch:
 
 permissions:
@@ -28,12 +33,24 @@ jobs:
         with:
           python-version: "3.12"
       - name: Shell scripts (shellcheck)
-        run: shellcheck apps/2fauth/start.sh apps/2fauth/backup/backup.sh apps/2fauth/backup/restore.sh apps/2fauth/tests/run.sh
+        run: shellcheck apps/2fauth/start.sh apps/2fauth/backup/backup.sh apps/2fauth/backup/restore.sh apps/2fauth/tests/run.sh apps/2fauth/scripts/check_scan_ignores.sh
       - name: No secrets or build output committed
         run: |
           bad="$(git ls-files | grep -E '(^|/)\.env(\..*)?$|(^|/)__pycache__/|\.pyc$|\.pem$|\.key$' | grep -v '\.env\.example$' || true)"
           if [ -n "$bad" ]; then echo "Remove these files from git:"; echo "$bad"; exit 1; fi
           git check-ignore -q .env || { echo ".env is not ignored"; exit 1; }
+      - name: Scan ignores have a recorded exception and have not expired (SEC-15)
+        run: |
+          check=apps/2fauth/scripts/check_scan_ignores.sh
+          sh "$check" apps/2fauth/.grype.yaml GUARDRAIL-EXCEPTIONS.md
+          # Self-test: the same file must fail the day after its expiry date.
+          last="$(sed -n 's/^  # ppi-expires: *//p' apps/2fauth/.grype.yaml | sort | tail -n 1)"
+          if [ -n "$last" ]; then
+            after="$(date -u -d "$last + 1 day" +%Y-%m-%d)"
+            if sh "$check" apps/2fauth/.grype.yaml GUARDRAIL-EXCEPTIONS.md "$after" >/dev/null; then
+              echo "expiry check did not fail on $after"; exit 1
+            fi
+          fi
       - name: Python syntax
         run: python -m py_compile apps/2fauth/scripts/*.py apps/2fauth/tests/*.py
 
@@ -62,6 +79,8 @@ jobs:
           severity-cutoff: high
           only-fixed: true
           output-format: table
+          # Ignore rules with recorded exceptions only (checked in the lint job).
+          config: apps/2fauth/.grype.yaml
       - name: Scan backup image (fixable high and critical)
         if: ${{ !cancelled() }}
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3

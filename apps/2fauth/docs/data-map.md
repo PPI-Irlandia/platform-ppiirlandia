@@ -26,7 +26,7 @@ is no public registration.
 | Password reset tokens: email, hashed token | Users | Neon (`password_reset_tokens`) | Admin-sent password reset | 60 minutes; expired rows deleted at every start |
 | API tokens (hashed identifiers) | Users | Neon (`oauth_*`) | Optional API access | Until revoked or expired |
 | Encrypted daily backups of all of the above | All of the above | Cloud Storage `ppi-ie-2fauth-backups` (europe-west1), age-encrypted | Disaster recovery | **30 days**, then deleted (lifecycle rule, no soft delete) |
-| Request logs: IP address, URL, browser, time | Visitors | Google Cloud Logging (Cloud Run request logs) | Platform operation | Logging retention (30 days by default for the `_Default` bucket) unless excluded (recommended, below) |
+| Request logs: IP address, URL, browser, time | Visitors | Google Cloud Logging (Cloud Run request logs) | Platform operation | Not kept: excluded from the `_Default` sink before the service is public (required, [setup.md](setup.md) section 3 step 5). Only the admin's own proxy requests from before the exclusion stay, for the bucket's retention (30 days by default). |
 | Reset emails: recipient, link with token and email | Users | Brevo | Sending admin-triggered password resets | Brevo logs **1 month**; no stored message copies |
 
 Not held: no real 2FA codes in tests (only the public example secret
@@ -71,6 +71,7 @@ image; no personal data is sent.
 | Sign-in history, code requests | 90 days |
 | Encrypted backups | 30 days |
 | Brevo email logs | 1 month |
+| Cloud Run request logs | Not kept (excluded before going public) |
 | Password reset tokens | 60 minutes |
 
 Deleted data disappears from backups when the last backup holding it is
@@ -85,14 +86,18 @@ plan; check and record it in the Neon console).
    for 1 month. Mitigated by admin-only resets, 60-minute single-use links,
    anonymous tracking and no stored previews. Details: [email.md](email.md).
 2. **Email in the reset link** (upstream 2FAuth): conflicts with GDPR-07
-   ("no personal data in URLs"). **Open:** needs a human decision, recorded in
-   `GUARDRAIL-EXCEPTIONS.md`, or a patch to 2FAuth.
+   ("no personal data in URLs"). **Accepted** as a recorded exception in
+   [`GUARDRAIL-EXCEPTIONS.md`](../../../GUARDRAIL-EXCEPTIONS.md) (approved by
+   adityaldy, 2026-12-17, review by 2027-06-30). Conditions: admins send
+   resets only after confirming identity, links expire after 60 minutes and
+   work once, Brevo keeps 1 month of logs and no previews, and Cloud Run
+   request logs are excluded.
 3. **A password reset signs the user in once**, even with "passkey only" on
    (upstream behaviour). Mitigated as in point 1.
 4. **Cloud Run request logs** hold visitor IPs and URLs (including reset
-   links). Recommended: the admin adds a Cloud Logging exclusion for
-   `run.googleapis.com/requests` logs of `ppi-ie-2fauth`, or shortens their
-   retention.
+   links). **Required:** the admin excludes `run.googleapis.com/requests`
+   logs of `ppi-ie-2fauth` from the `_Default` sink before the service is
+   public ([setup.md](setup.md), section 3 step 5).
 5. **Library error messages** might contain personal data in rare cases;
    logs are private to project owners.
 

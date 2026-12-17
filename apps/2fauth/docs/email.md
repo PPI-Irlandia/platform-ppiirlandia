@@ -59,10 +59,13 @@ Mitigations in place:
 - Brevo is an EU processor under a data processing agreement; listed in
   [data-map.md](data-map.md).
 
-Open point for a human (GDPR-07, "no personal data in URLs"): the email in
-the reset link comes from upstream 2FAuth and cannot be removed without
-changing its code. It needs a recorded exception in
-`GUARDRAIL-EXCEPTIONS.md` or a decision to patch 2FAuth.
+GDPR-07 ("no personal data in URLs"): the email in the reset link comes from
+upstream 2FAuth and cannot be removed without changing its code. It is
+accepted as a recorded exception in
+[`GUARDRAIL-EXCEPTIONS.md`](../../../GUARDRAIL-EXCEPTIONS.md) (approved by
+adityaldy, 2026-12-17, review by 2027-06-30), on the conditions listed
+there, including the required Cloud Run request log exclusion
+([setup.md](setup.md), section 3 step 5).
 
 ## Changing provider
 

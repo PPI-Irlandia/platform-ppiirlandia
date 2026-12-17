@@ -3,9 +3,11 @@
 How to take `ppi-ie-2fauth` from "deployed" to "in use", safely. Read it all
 once before you start. Commands use `PROJECT` for the Google Cloud project ID.
 
-The rule that matters most: **the service stays private until the first admin
-exists and the registration lock has survived a restart.** Until then,
-anyone who can reach it could register and become the admin.
+The rules that matter most: **the service stays private until the first
+admin exists, the registration lock has survived a restart, and the Cloud Run
+request logs are excluded.** Until then, anyone who can reach it could
+register and become the admin, and request logs would keep visitor IP
+addresses and password reset links.
 
 ## 1. What the admin prepares (once)
 
@@ -20,6 +22,7 @@ These resources are managed by the PPI Irlandia admin, not by this repo.
 | Secret Manager | see the table below | Values never go into the repo, chat or logs. |
 | Deploy identity | Workload Identity Federation + a deployer service account | For GitHub Actions. No stored Google keys. |
 | Backups | see [backup-restore.md](backup-restore.md) | Job, schedule, bucket, read-only role, age key. |
+| Log exclusion | `ppi-ie-2fauth-requests` on the `_Default` sink | **Required before the service is public** ([section 3, step 5](#3-first-admin-private-through-the-proxy)). Needs `roles/logging.configWriter`. |
 
 ### Secrets (Secret Manager)
 
@@ -118,7 +121,50 @@ All lines must say `OK`, including `a new registration is refused (HTTP 403)`.
 If anything says `FAILED`, stop and ask the IT team. Do not make the
 service public.
 
-**Step 5.** Only now make it public and map the domain:
+**Step 5 (required).** Exclude the Cloud Run request logs of this service.
+They record the visitor's IP address and the full URL of every request,
+including password reset links, which contain the user's email address. The
+GDPR-07 exception in `GUARDRAIL-EXCEPTIONS.md` is only valid with this
+exclusion in place. The app's own logs (warnings and errors) are not
+affected.
+
+```sh
+gcloud logging sinks update _Default --project=PROJECT \
+  '--add-exclusion=name=ppi-ie-2fauth-requests,description=2FAuth request logs hold IPs and reset links (GDPR-07),filter=resource.type="cloud_run_revision" AND resource.labels.service_name="ppi-ie-2fauth" AND log_id("run.googleapis.com/requests")'
+```
+
+Check it:
+
+1. The exclusion is listed and not disabled:
+
+   ```sh
+   gcloud logging sinks describe _Default --project=PROJECT --format='yaml(exclusions)'
+   ```
+
+2. No other sink copies these logs elsewhere. In the output of the next
+   command, every sink other than `_Default` and `_Required` must either
+   exclude them or have a filter that cannot match `run.googleapis.com/requests`
+   for `ppi-ie-2fauth`. `_Required` keeps only audit logs.
+
+   ```sh
+   gcloud logging sinks list --project=PROJECT
+   ```
+
+3. Open the proxy (step 1), load `http://localhost:8080/up` once, wait two
+   minutes, and check that no new request log arrived (the output must be
+   empty):
+
+   ```sh
+   gcloud logging read --project=PROJECT --freshness=10m --limit=1 \
+     'resource.type="cloud_run_revision" AND resource.labels.service_name="ppi-ie-2fauth" AND log_id("run.googleapis.com/requests")'
+   ```
+
+If any check fails, stop and ask the IT team. Do not make the service
+public. Request logs written before the exclusion (only your own proxy
+requests) expire with the `_Default` bucket's retention (30 days by
+default).
+
+**Step 6.** Only now make it public and map the domain:
 
 ```sh
 gcloud run services add-iam-policy-binding ppi-ie-2fauth --region=europe-west1 --project=PROJECT \
@@ -129,7 +175,10 @@ Then map `2fa.ppiirlandia.com` to the service and wait until
 `https://2fa.ppiirlandia.com` loads with a valid certificate. **Nobody
 registers a passkey before that address works** (passkeys are bound to it).
 
-CI tests this whole sequence against a real container: lock right after
+Never remove or disable the exclusion while the service is public.
+
+CI tests this sequence against a real container (the log exclusion is a
+Google Cloud setting and cannot be tested in CI): lock right after
 `create`, lock after a new container, lock restored on start after it was
 undone by hand, and `verify` passing each time (`tests/test_2fauth.py`,
 class `T02FirstAdmin`).
