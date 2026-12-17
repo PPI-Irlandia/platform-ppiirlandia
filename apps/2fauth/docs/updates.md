@@ -69,7 +69,14 @@ Neon branch, and update the docs in this folder.
   most of them get security fixes. Between upstream releases, our
   `Dockerfile` also runs `apk upgrade` (Alpine patch updates within the same
   Alpine release) and removes `/usr/bin/composer`, a build tool the running
-  app never uses. Because `apk upgrade` takes the newest Alpine patches on
+  app never uses. It also rebuilds the process manager (ochinchina
+  supervisord, which starts php-fpm and nginx) from the official release at a
+  pinned commit with a patched Go, because the upstream copy has known
+  vulnerabilities. Dependabot does not see this version: when supervisord or
+  2FAuth publish a new release, update `SUPERVISORD_VERSION` and
+  `SUPERVISORD_COMMIT` together (or drop the stage once the 2FAuth image
+  ships a current build). The test `test_patched_tools_in_image` checks the
+  version. Because `apk upgrade` takes the newest Alpine patches on
   each build, two builds of the same commit can differ in Alpine package
   versions; CI tests and scans the image that is built.
 - The backup image (`backup/Dockerfile`) follows PostgreSQL 18 updates. It

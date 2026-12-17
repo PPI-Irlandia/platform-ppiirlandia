@@ -1,8 +1,10 @@
 # 2FAuth for PPI Irlandia
 
 The official [2FAuth](https://github.com/Bubka/2FAuth) web app (AGPL-3.0),
-packaged for Google Cloud Run. It is not forked or changed: we add settings,
-a start wrapper, an nginx configuration and tests around the official image.
+packaged for Google Cloud Run. 2FAuth itself is not forked or changed: we
+add settings, a start wrapper, an nginx configuration and tests around the
+official image, and replace outdated tools around it (Alpine updates, a
+rebuilt process manager, no composer; see [docs/updates.md](docs/updates.md)).
 
 - **Version:** 2FAuth 9.1.0, pinned by digest in [`Dockerfile`](Dockerfile)
 - **Address:** <https://2fa.ppiirlandia.com>

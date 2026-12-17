@@ -376,6 +376,13 @@ class T01Configuration(unittest.TestCase):
         self.assertGreaterEqual(minor, 16)
         S.notes.append(f"libpq major version {minor}")
 
+    def test_patched_tools_in_image(self):
+        # supervisord is rebuilt from source; composer is removed (docs/updates.md).
+        out = docker("run", "--rm", "--entrypoint", "sh", APP_IMAGE, "-c",
+                     "supervisord version; command -v composer || echo no-composer").stdout
+        self.assertIn("v0.7.7", out)
+        self.assertIn("no-composer", out)
+
     def test_database_certificate_is_verified(self):
         def migrate_status(url: str) -> int:
             return docker("run", "--rm", "--network", NET, "--entrypoint", "php",
