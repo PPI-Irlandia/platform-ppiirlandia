@@ -39,7 +39,8 @@ ENV \
     LOG_CHANNEL=stderr \
     LOG_LEVEL=warning \
     AUTHENTICATION_LOG_RETENTION=90 \
-    OTP_LOG_RETENTION=90
+    OTP_LOG_RETENTION=90 \
+    CONTENT_SECURITY_POLICY=true
 
 # Alpine security fixes published after the upstream image was built
 # (busybox, sqlite, nginx, ...). Same Alpine release, patch updates only.

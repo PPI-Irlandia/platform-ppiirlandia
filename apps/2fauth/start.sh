@@ -34,6 +34,9 @@ case "${LOG_LEVEL:-}" in
   warning|error|critical|alert|emergency) ;;
   *) fail "LOG_LEVEL must be warning or higher (lower levels log email and IP addresses)" ;;
 esac
+# 2FAuth's Content-Security-Policy on the app page (SEC-13). nginx only adds
+# a fallback for other responses, so the app page must keep its own policy.
+[ "${CONTENT_SECURITY_POLICY:-}" = "true" ] || fail "CONTENT_SECURITY_POLICY must be true"
 # A wildcard trusts every X-Forwarded-For value, so anyone could fake their IP
 # address and get around the sign-in rate limits. See docs/setup.md.
 case "${TRUSTED_PROXIES:-}" in

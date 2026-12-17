@@ -21,7 +21,8 @@ rebuilt process manager, no composer; see [docs/updates.md](docs/updates.md)).
   off, old sign-in logs (90 days) and expired tokens purged.
 - Refuses to start with unsafe settings ([`start.sh`](start.sh)).
 - nginx ([`config/nginx.conf`](config/nginx.conf)): no access log, security
-  headers, self-service recovery routes blocked so "passkey only" cannot be
+  headers (2FAuth's nonce-based Content-Security-Policy on the app page, a
+  strict fallback on everything else), self-service recovery routes blocked so "passkey only" cannot be
   switched off by email.
 - Logs: warning level and above only, no secrets or personal data (checked
   in CI).

@@ -361,6 +361,7 @@ class T01Configuration(unittest.TestCase):
             "LOG_LEVEL": "info",
             "SESSION_DRIVER": "file",
             "DB_CONNECTION": "sqlite",
+            "CONTENT_SECURITY_POLICY": "false",
         }
         for name, value in cases.items():
             with self.subTest(name=name):
@@ -487,6 +488,33 @@ class T04Security(unittest.TestCase):
         self.assertEqual(resp.header("referrer-policy"), "no-referrer")
         self.assertEqual(resp.header("x-frame-options"), "DENY")
         self.assertIsNone(resp.header("x-powered-by"))
+
+    def test_content_security_policy(self):
+        # App page: exactly one policy, 2FAuth's own, with a per-request nonce
+        # that every script tag carries; no inline scripts allowed.
+        page = client().get("/", headers={"Accept": "text/html"})
+        policies = page.headers.get("content-security-policy", [])
+        self.assertEqual(len(policies), 1, policies)
+        csp = policies[0]
+        nonce = re.search(r"script-src 'nonce-([^']+)'", csp)
+        self.assertIsNotNone(nonce, csp)
+        script_src = re.search(r"script-src [^;]*", csp).group(0)
+        self.assertNotIn("'unsafe-inline'", script_src)
+        self.assertNotIn("'unsafe-eval'", script_src)
+        self.assertIn("frame-ancestors 'none'", csp)
+        self.assertIn("object-src 'none'", csp)
+        self.assertNotEqual(client().get("/", headers={"Accept": "text/html"}).header("content-security-policy"), csp,
+                            "nonce must change per request")
+        scripts = re.findall(r"<script\b[^>]*>", page.text())
+        self.assertTrue(scripts, "no script tags on the app page")
+        for tag in scripts:
+            self.assertRegex(tag, r"nonce=['\"]" + re.escape(nonce.group(1)) + r"['\"]", tag)
+        # Every other response: the strict nginx fallback, once.
+        fallback = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        for path in ("/up", "/api/v1/user", "/manifest.json", "/healthcheck.css"):
+            with self.subTest(path=path):
+                resp = client().get(path)
+                self.assertEqual(resp.headers.get("content-security-policy"), [fallback], path)
 
     def test_self_service_recovery_is_blocked(self):
         paths = [
