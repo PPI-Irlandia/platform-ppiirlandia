@@ -26,8 +26,11 @@ ENV \
 # Alpine security fixes published after the upstream image was built
 # (busybox, sqlite, nginx, ...). Same Alpine release, patch updates only.
 USER root
+# Composer is a build tool; the running app never calls it, and the copy in
+# the upstream image has known vulnerabilities. Remove it.
 # hadolint ignore=DL3017
-RUN apk upgrade --no-cache
+RUN apk upgrade --no-cache \
+ && rm -f /usr/bin/composer
 
 # nginx: no access log, security headers, self-service recovery routes blocked.
 COPY --chown=1000:1000 --chmod=0444 config/nginx.conf /etc/nginx/nginx.conf
