@@ -75,10 +75,12 @@ class Client:
         if body is not None:
             data = json.dumps(body).encode("utf-8")
             all_headers["Content-Type"] = "application/json"
-        if method.upper() not in ("GET", "HEAD", "OPTIONS"):
-            token = self.xsrf_token()
-            if token:
-                all_headers["X-XSRF-TOKEN"] = token
+        # Like the 2FAuth web app (axios), send the XSRF token on every request:
+        # Laravel checks it on changes, and Passport checks it on every API
+        # call authenticated with the laravel_token cookie, reads included.
+        token = self.xsrf_token()
+        if token:
+            all_headers["X-XSRF-TOKEN"] = token
         if self.cookies:
             all_headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.cookies.items())
         all_headers.update(headers or {})

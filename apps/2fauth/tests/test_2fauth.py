@@ -467,7 +467,8 @@ class T03Data(unittest.TestCase):
     def test_nothing_important_on_container_disk(self):
         out = docker("exec", APP, "sh", "-c",
                      "find /2fauth -type f ! -path '*/framework/views/*' ! -name '.gitignore' | sort").stdout
-        files = [f for f in out.splitlines() if f.strip()]
+        # noicon.svg is a stock file shipped in the image's storage folder.
+        files = [f for f in out.splitlines() if f.strip() and f != "/2fauth/storage/app/public/noicon.svg"]
         self.assertEqual(files, ["/2fauth/installed"], f"unexpected files: {files}")
 
 
@@ -507,10 +508,13 @@ class T04Security(unittest.TestCase):
         statuses = []
         for i in range(12):
             c = client(ip=f"10.9.8.{i}, 203.0.113.9")
+            c.start_session()
             statuses.append(c.post("/user/login", {"email": f"nobody{i}@example.com", "password": "wrong-password"}).status)
         self.assertIn(429, statuses[:11], f"no rate limit: {statuses}")
         # Another visitor is not affected.
-        other = client(ip="203.0.113.10").post("/user/login", {"email": "nobody@example.com", "password": "wrong-password"})
+        other_client = client(ip="203.0.113.10")
+        other_client.start_session()
+        other = other_client.post("/user/login", {"email": "nobody@example.com", "password": "wrong-password"})
         self.assertNotEqual(other.status, 429)
 
 
@@ -603,7 +607,9 @@ class T07BackupRestore(unittest.TestCase):
     def test_backup_and_restore_round_trip(self):
         work = S.tmp / "backup"
         work.mkdir()
-        work.chmod(0o777)  # the backup container runs as another user
+        # Run the backup containers as the CI user, so files they write
+        # (mode 0600) can be read back by the test.
+        as_me = f"{os.getuid()}:{os.getgid()}"
 
         # Read-only backup role, exactly as in docs/backup-restore.md.
         sql = (APP_DIR / "backup" / "readonly-role.sql").read_text()
@@ -612,11 +618,11 @@ class T07BackupRestore(unittest.TestCase):
 
         keygen = docker("run", "--rm", "--entrypoint", "age-keygen", BACKUP_IMAGE)
         (work / "key.txt").write_text(keygen.stdout)
-        (work / "key.txt").chmod(0o644)
+        (work / "key.txt").chmod(0o600)
         recipient = re.search(r"public key: (age1[0-9a-z]+)", keygen.stdout + keygen.stderr).group(1)
 
         pgurl = f"postgresql://twofauth_backup:{S.db_backup_password}@{DB}:5432/twofauth?sslmode=verify-full&sslrootcert=/certs/ca.crt"
-        out = docker("run", "--rm", "--network", NET, "-v", f"{work}:/out", "-v", f"{S.tmp / 'certs'}:/certs:ro",
+        out = docker("run", "--rm", "--user", as_me, "--network", NET, "-v", f"{work}:/out", "-v", f"{S.tmp / 'certs'}:/certs:ro",
                      "-e", f"PGURL={pgurl}", "-e", f"AGE_RECIPIENT={recipient}", "-e", "BACKUP_DIR=/out", BACKUP_IMAGE)
         self.assertIn("ppi-backup: wrote", out.stdout)
         self.assertNotIn(S.db_backup_password, out.stdout + out.stderr)
@@ -634,7 +640,7 @@ class T07BackupRestore(unittest.TestCase):
 
         psql("CREATE DATABASE twofauth_restore OWNER twofauth_app;", "postgres")
         target = f"postgresql://twofauth_app:{S.db_app_password}@{DB}:5432/twofauth_restore?sslmode=verify-full&sslrootcert=/certs/ca.crt"
-        out = docker("run", "--rm", "--network", NET, "-v", f"{work}:/in:ro", "-v", f"{S.tmp / 'certs'}:/certs:ro",
+        out = docker("run", "--rm", "--user", as_me, "--network", NET, "-v", f"{work}:/in:ro", "-v", f"{S.tmp / 'certs'}:/certs:ro",
                      "-e", f"TARGET_PGURL={target}", "--entrypoint", "/usr/local/bin/ppi-restore.sh",
                      BACKUP_IMAGE, f"/in/{backups[0].name}", "/in/key.txt")
         self.assertIn("restore finished", out.stdout)
