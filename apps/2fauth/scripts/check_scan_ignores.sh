@@ -16,20 +16,26 @@ if [ "$rules" != "$dates" ]; then
   status=1
 fi
 
-for id in $(sed -n 's/^  - vulnerability: *//p' "$file"); do
-  if ! grep -q "$id" "$exceptions"; then
+while IFS= read -r id; do
+  [ -n "$id" ] || continue
+  if ! grep -qF -- "$id" "$exceptions"; then
     echo "$file: $id has no recorded exception in $exceptions"
     status=1
   fi
-done
+done <<IDS
+$(sed -n 's/^  - vulnerability: *//p' "$file")
+IDS
 
-for expiry in $(sed -n 's/^  # ppi-expires: *//p' "$file"); do
+while IFS= read -r expiry; do
+  [ -n "$expiry" ] || continue
   # ISO dates compare correctly as text.
   if [ "$(printf '%s\n%s\n' "$expiry" "$today" | sort | tail -n 1)" = "$today" ] && [ "$today" != "$expiry" ]; then
     echo "$file: an ignore rule expired on $expiry (today is $today). Remove it, or ask a human to renew the exception."
     status=1
   fi
-done
+done <<DATES
+$(sed -n 's/^  # ppi-expires: *//p' "$file")
+DATES
 
 [ "$status" -eq 0 ] && echo "scan ignores OK ($rules rule(s), today $today)"
 exit "$status"
