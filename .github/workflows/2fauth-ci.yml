@@ -1,0 +1,66 @@
+# Tests for apps/2fauth. Runs only when that app (or its workflows) changes.
+name: 2fauth-ci
+
+on:
+  pull_request:
+    paths:
+      - "apps/2fauth/**"
+      - ".github/workflows/2fauth-ci.yml"
+      - ".github/workflows/2fauth-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: 2fauth-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Shell scripts (shellcheck)
+        run: shellcheck apps/2fauth/start.sh apps/2fauth/backup/backup.sh apps/2fauth/backup/restore.sh apps/2fauth/tests/run.sh
+      - name: Python syntax
+        run: python -m py_compile apps/2fauth/scripts/*.py apps/2fauth/tests/*.py
+
+  test:
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Build images and run end-to-end tests (fake data only)
+        run: sh apps/2fauth/tests/run.sh
+      - name: PHP syntax
+        run: |
+          for f in apps/2fauth/setup.php apps/2fauth/tests/php/mail_tls_check.php; do
+            docker run --rm -i --entrypoint php ppi-2fauth:ci -l < "$f"
+          done
+      - name: Scan app image (fixable high and critical)
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ppi-2fauth:ci
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table
+      - name: Scan backup image (fixable high and critical)
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ppi-2fauth-backup:ci
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table

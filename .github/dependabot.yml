@@ -1,0 +1,20 @@
+version: 2
+updates:
+  # apps/2fauth: the official 2FAuth image and the backup image (PostgreSQL 18).
+  - package-ecosystem: "docker"
+    directories:
+      - "/apps/2fauth"
+      - "/apps/2fauth/backup"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "2fauth"
+      - "dependencies"
+    ignore:
+      # Stay on PostgreSQL 18 (Neon runs 18).
+      - dependency-name: "library/postgres"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

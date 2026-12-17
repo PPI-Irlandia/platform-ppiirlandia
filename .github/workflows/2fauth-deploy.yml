@@ -1,0 +1,98 @@
+# Deploys apps/2fauth to Cloud Run after a human merges to main.
+# Runs only when apps/2fauth changes, so other apps are never redeployed.
+# Uses Workload Identity Federation: no Google keys are stored in GitHub.
+# It never changes who may call the service (no --allow-unauthenticated).
+name: 2fauth-deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/2fauth/**"
+      - ".github/workflows/2fauth-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: 2fauth-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      REGION: europe-west1
+      SERVICE: ppi-ie-2fauth
+      BACKUP_JOB: ppi-ie-2fauth-backup
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Pull base images through the Docker Hub mirror (same digest)
+        run: |
+          set -eu
+          [ -n "$PROJECT" ] || { echo "GCP_PROJECT_ID is not set"; exit 1; }
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          mirror="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-dockerhub"
+          for f in apps/2fauth/Dockerfile apps/2fauth/backup/Dockerfile; do
+            before="$(grep -m1 '^FROM ' "$f" | sed 's/.*@//')"
+            sed -i "s#^FROM docker.io/#FROM ${mirror}/#" "$f"
+            after="$(grep -m1 '^FROM ' "$f" | sed 's/.*@//')"
+            grep -q "^FROM ${mirror}/" "$f" || { echo "$f: FROM is not on the mirror"; exit 1; }
+            case "$before" in sha256:*) ;; *) echo "$f: base image is not pinned by digest"; exit 1 ;; esac
+            [ "$before" = "$after" ] || { echo "$f: digest changed"; exit 1; }
+          done
+
+      - name: Build and push images
+        id: images
+        run: |
+          set -eu
+          repo="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-apps"
+          for name in 2fauth 2fauth-backup; do
+            ctx=apps/2fauth; [ "$name" = 2fauth-backup ] && ctx=apps/2fauth/backup
+            docker build -t "${repo}/${name}:${GITHUB_SHA}" "$ctx"
+            docker push "${repo}/${name}:${GITHUB_SHA}"
+          done
+          echo "app=$(docker inspect --format '{{index .RepoDigests 0}}' "${repo}/2fauth:${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
+          echo "backup=$(docker inspect --format '{{index .RepoDigests 0}}' "${repo}/2fauth-backup:${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy the service (stays private or public as it was)
+        env:
+          APP_IMAGE: ${{ steps.images.outputs.app }}
+        run: |
+          set -eu
+          secrets="$(grep -v -e '^#' -e '^$' apps/2fauth/deploy/secrets.txt | paste -sd, -)"
+          gcloud run deploy "$SERVICE" --project="$PROJECT" --region="$REGION" \
+            --image="$APP_IMAGE" \
+            --env-vars-file=apps/2fauth/deploy/env.yaml \
+            --set-secrets="$secrets" \
+            --quiet
+          echo "Deployed \`$APP_IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Update the backup job image (if the job exists)
+        env:
+          BACKUP_IMAGE: ${{ steps.images.outputs.backup }}
+        run: |
+          set -eu
+          if gcloud run jobs describe "$BACKUP_JOB" --project="$PROJECT" --region="$REGION" --format='value(name)' > /dev/null 2>&1; then
+            gcloud run jobs update "$BACKUP_JOB" --project="$PROJECT" --region="$REGION" --image="$BACKUP_IMAGE" --quiet
+            echo "Backup job image: \`$BACKUP_IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::notice::Backup job $BACKUP_JOB does not exist yet (docs/backup-restore.md). Skipped."
+          fi
