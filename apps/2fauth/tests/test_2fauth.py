@@ -528,7 +528,8 @@ class T05PasskeyOnly(unittest.TestCase):
             "password_confirmation": S.member_password, "is_admin": False,
         })
         self.assertEqual(resp.status, 201, resp.text()[:300])
-        S.member_id = unwrap(resp.json())["id"]
+        S.member_id = int(psql(f"SELECT id FROM users WHERE email = '{S.member_email}'"))
+        S.notes.append(f"POST /api/v1/users response keys: {sorted(unwrap(resp.json()))}")
 
         member = client()
         self.assertEqual(member.login(S.member_email, S.member_password).status, 200)
