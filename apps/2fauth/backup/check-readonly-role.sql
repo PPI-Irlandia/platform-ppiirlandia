@@ -48,8 +48,12 @@ BEGIN
 
   SELECT string_agg(c.relname, ', ' ORDER BY c.relname) INTO problem
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE n.nspname = 'public' AND c.relkind = 'S'
-    AND has_sequence_privilege('twofauth_backup'::name, c.oid, 'USAGE, UPDATE');
+  -- CASE: PostgreSQL may evaluate WHERE conditions in any order, and
+  -- has_sequence_privilege fails on anything that is not a sequence.
+  WHERE n.nspname = 'public'
+    AND CASE WHEN c.relkind = 'S'
+             THEN has_sequence_privilege('twofauth_backup'::name, c.oid, 'USAGE, UPDATE')
+             ELSE false END;
   IF problem IS NOT NULL THEN
     RAISE EXCEPTION 'twofauth_backup can change these sequences: %', problem;
   END IF;
