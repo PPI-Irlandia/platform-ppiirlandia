@@ -1,0 +1,73 @@
+# Updating Logto
+
+Logto is pinned to an exact version **and** image digest in
+[`deploy/image.txt`](../deploy/image.txt):
+
+```
+docker.io/svhd/logto:1.47.0@sha256:178f4382...
+```
+
+Cloud Run pulls exactly that digest from Docker Hub. The version number is
+also passed to `run.js`, which upgrades the database to it when the core
+service starts.
+
+There is no Dockerfile, so Dependabot does not watch this file. Check
+<https://github.com/logto-io/logto/releases> monthly, and at once for
+security releases. The weekly `sso-ci` run checks that the tag still points
+to the pinned digest and scans the image for known vulnerabilities.
+
+## How an update happens
+
+1. **Pull request** that changes the version and digest in `image.txt`. Get
+   the digest with:
+
+   ```sh
+   docker buildx imagetools inspect docker.io/svhd/logto:NEW_VERSION --format '{{json .Manifest.Digest}}'
+   ```
+
+2. **CI** (`sso-ci`) checks the digest, runs the end-to-end tests with fake
+   data on the new image (first start, upgrade, restart, host checks,
+   privacy page, SQL files, purge) and scans it.
+3. **A reviewer** reads the release notes between the two versions and
+   checks for:
+   - database changes ("alterations"). They run on start and cannot be undone
+     by going back to the old image;
+   - changes to how Logto picks the admin console by host, trusts proxy
+     headers, or uses `ADMIN_DISABLE_LOCALHOST`. `run.js` depends on them;
+   - changes to the `seed` or `alteration` commands, or to the start command
+     (`run.js` runs them);
+   - new outgoing connections or third-party scripts and images (update
+     [data-map.md](data-map.md));
+   - new tables that hold personal data and are never cleaned up (extend
+     [`sql/purge-role.sql`](../sql/purge-role.sql));
+   - features that moved behind the paid licence.
+4. **Before merging**: make a restore point. Today that is a Neon branch of
+   the production branch (Neon console > Branches > Create branch, name
+   `before-logto-NEW_VERSION`). When the backup job exists
+   ([backup-plan.md](backup-plan.md)), take a fresh backup too.
+5. **A human merges** and approves the `sso-deploy` run. The core service
+   upgrades the database first, then the admin service follows.
+6. Check: sign in to the console through IAP, open the sign-in page of a test
+   app, send a test code to an IT team address.
+7. Delete the Neon restore branch after a week (it holds a full copy of the
+   data).
+
+## Rolling back
+
+- **No database change in the update:** send traffic back to the previous
+  revision on **both** services:
+
+  ```sh
+  for s in ppi-ie-sso ppi-ie-sso-admin; do
+    gcloud run revisions list --service=$s --region=europe-west1 --project=PROJECT --limit=3
+  done
+  gcloud run services update-traffic SERVICE --region=europe-west1 --project=PROJECT \
+    --to-revisions=PREVIOUS_REVISION=100
+  ```
+
+  Then revert the pull request, so the next deploy does not bring it back.
+- **With a database change:** the old version may refuse to start on the new
+  schema. Restore the database from the Neon branch made in step 4 (Neon
+  console > Branches > Restore), then roll back both revisions, then revert
+  the pull request. Changes made since the upgrade (new members, deletions)
+  are lost: re-apply deletions by hand.

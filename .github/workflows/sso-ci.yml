@@ -1,0 +1,109 @@
+# Tests for apps/sso. Runs when that app or its workflows change, and weekly
+# on main so that a re-published image tag or new vulnerabilities are caught
+# even when nobody changes the app.
+name: sso-ci
+
+on:
+  pull_request:
+    paths:
+      - "apps/sso/**"
+      - ".github/workflows/sso-*.yml"
+      - "GUARDRAIL-EXCEPTIONS.md"
+      - "apps/2fauth/scripts/check_scan_ignores.sh"
+  schedule:
+    - cron: "23 6 * * 1" # Mondays 06:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sso-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Shell scripts (shellcheck)
+        run: shellcheck apps/sso/scripts/*.sh apps/sso/tests/run.sh
+      - name: No secrets or build output committed
+        run: |
+          bad="$(git ls-files | grep -E '(^|/)\.env(\..*)?$|(^|/)__pycache__/|\.pyc$|\.pem$|\.key$' | grep -v '\.env\.example$' || true)"
+          if [ -n "$bad" ]; then echo "Remove these files from git:"; echo "$bad"; exit 1; fi
+          # Placeholders (USER:PASSWORD@HOST) are fine; anything with lower case or digits is not.
+          if git grep -n -I -E 'postgres(ql)?://[^:/@ ]+:[^@ $<{]*[a-z0-9][^@ ]*@' -- apps/sso ':!apps/sso/tests/test_sso.py'; then
+            echo "A connection string with a password is committed."; exit 1
+          fi
+      - name: Scan ignore rules have recorded, unexpired exceptions (SEC-15)
+        run: |
+          check=apps/2fauth/scripts/check_scan_ignores.sh
+          sh "$check" apps/sso/.grype.yaml GUARDRAIL-EXCEPTIONS.md
+          # Self-test: the same file must fail the day after its expiry date.
+          last="$(sed -n 's/^  # ppi-expires: *//p' apps/sso/.grype.yaml | sort | tail -n 1)"
+          if [ -n "$last" ]; then
+            after="$(date -u -d "$last + 1 day" +%Y-%m-%d)"
+            if sh "$check" apps/sso/.grype.yaml GUARDRAIL-EXCEPTIONS.md "$after" >/dev/null; then
+              echo "expiry check did not fail on $after"; exit 1
+            fi
+          fi
+      - name: Settings render for both services
+        run: |
+          set -eu
+          for role in core admin; do
+            bash apps/sso/scripts/render_env.sh "$role" > "$RUNNER_TEMP/$role.yaml"
+            yq -o=json '.' "$RUNNER_TEMP/$role.yaml" > "$RUNNER_TEMP/$role.json"
+            # Every value is a string, the runtime is copied exactly.
+            [ "$(jq '[.[] | select(type != "string")] | length' "$RUNNER_TEMP/$role.json")" = 0 ]
+            jq -j '.PPI_RUN_JS' "$RUNNER_TEMP/$role.json" | cmp - apps/sso/runtime/run.js
+            [ "$(jq -r '.PPI_ROLE' "$RUNNER_TEMP/$role.json")" = "$role" ]
+            # No setting is both plain and secret.
+            for name in $(grep -v -e '^#' -e '^[[:space:]]*$' apps/sso/deploy/secrets.txt | cut -d= -f1); do
+              if jq -e --arg n "$name" 'has($n)' "$RUNNER_TEMP/$role.json" > /dev/null; then
+                echo "$name is in env.yaml and secrets.txt"; exit 1
+              fi
+            done
+          done
+          jq -j '.PPI_PRIVACY_HTML' "$RUNNER_TEMP/core.json" | cmp - apps/sso/runtime/privacy.html
+          [ "$(jq 'has("PPI_PRIVACY_HTML")' "$RUNNER_TEMP/admin.json")" = false ]
+          [ "$(jq -r '.ADMIN_DISABLE_LOCALHOST' "$RUNNER_TEMP/core.json")" = 1 ]
+          [ "$(jq -r '.LOGTO_OSS_SURVEY_ENDPOINT' "$RUNNER_TEMP/core.json")" = "" ]
+      - name: Runtime unit tests (Node)
+        run: |
+          node --check apps/sso/runtime/run.js
+          node apps/sso/tests/test_runjs.js
+      - name: Python syntax
+        run: python -m py_compile apps/sso/tests/*.py
+
+  test:
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Image tag still points to the pinned digest
+        run: bash apps/sso/scripts/check_image.sh
+      - name: End-to-end tests (fake data only)
+        run: sh apps/sso/tests/run.sh
+      - name: Scan the Logto image (fixable high and critical)
+        if: ${{ !cancelled() }}
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: docker.io/svhd/logto:1.47.0@sha256:178f43826ac7fca253e1bb730ad6b18a969bec17894fd462ad655f8de4cd8bbf
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table
+          # Ignore rules with recorded exceptions only (checked in the lint job).
+          config: apps/sso/.grype.yaml

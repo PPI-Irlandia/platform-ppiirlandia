@@ -1,0 +1,4 @@
+# The Logto image both services run, unchanged, straight from Docker Hub.
+# Pinned by digest: the deploy uses the digest, CI checks that the tag still
+# points to it. To update, follow docs/updates.md.
+docker.io/svhd/logto:1.47.0@sha256:178f43826ac7fca253e1bb730ad6b18a969bec17894fd462ad655f8de4cd8bbf

@@ -1,0 +1,286 @@
+# Grype ignore rules for the Logto image (used only by the image scan in
+# .github/workflows/sso-ci.yml).
+#
+# Every rule needs a human-approved exception in GUARDRAIL-EXCEPTIONS.md
+# (SEC-15) and a "ppi-expires: YYYY-MM-DD" line. CI fails after that date if
+# the rule is still here (apps/2fauth/scripts/check_scan_ignores.sh), and every
+# week on a schedule. Rules are pinned to the exact package version, so they
+# stop applying as soon as a Logto release changes the package.
+#
+# Exception: SEC-15, upstream Logto 1.47.0 image, approved by adityaldy on 2026-12-18.
+# https://github.com/PPI-Irlandia/platform-ppiirlandia/blob/main/GUARDRAIL-EXCEPTIONS.md#sec-15-upstream-logto-1470-image
+# Remove all rules when a Logto release fixes them (docs/updates.md).
+ignore:
+  # ppi-expires: 2027-01-15
+  - vulnerability: CVE-2026-124747
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: busybox
+      version: 1.38.0-r9
+      type: apk
+  # ppi-expires: 2027-01-15
+  - vulnerability: CVE-2026-38753
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: busybox
+      version: 1.38.0-r9
+      type: apk
+  # ppi-expires: 2027-01-15
+  - vulnerability: CVE-2026-38755
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: busybox
+      version: 1.38.0-r9
+      type: apk
+  # ppi-expires: 2027-01-15
+  - vulnerability: CVE-2026-124747
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: busybox-binsh
+      version: 1.38.0-r9
+      type: apk
+  # ppi-expires: 2027-01-15
+  - vulnerability: CVE-2026-38753
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: busybox-binsh
+      version: 1.38.0-r9
+      type: apk
+  # ppi-expires: 2027-01-15
+  - vulnerability: CVE-2026-38755
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: busybox-binsh
+      version: 1.38.0-r9
+      type: apk
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-hvp5-3mrg-q5hg
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: http-proxy-middleware
+      version: 3.0.7
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: CVE-2026-143941
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: node
+      version: 26.14.0
+      type: binary
+  # ppi-expires: 2027-01-15
+  - vulnerability: CVE-2026-143942
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: node
+      version: 26.14.0
+      type: binary
+  # ppi-expires: 2027-01-15
+  - vulnerability: CVE-2026-143943
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: node
+      version: 26.14.0
+      type: binary
+  # ppi-expires: 2027-01-15
+  - vulnerability: CVE-2026-143948
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: node
+      version: 26.14.0
+      type: binary
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-x8j4-g9rr-8j87
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: react-router
+      version: 6.30.6
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: CVE-2026-124747
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: ssl_client
+      version: 1.38.0-r9
+      type: apk
+  # ppi-expires: 2027-01-15
+  - vulnerability: CVE-2026-38753
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: ssl_client
+      version: 1.38.0-r9
+      type: apk
+  # ppi-expires: 2027-01-15
+  - vulnerability: CVE-2026-38755
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: ssl_client
+      version: 1.38.0-r9
+      type: apk
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-25mm-r35j-6hgm
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-343g-5v7x-x325
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-3wwj-8j6r-q339
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-4pf9-5fpx-xmr6
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-5qxq-cgm8-6j7r
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-6wwr-g865-f46r
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-72fp-85cc-g945
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-7c32-79xj-j3jp
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-9239-v992-p74f
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-98v3-7xjr-fg83
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-9hmx-4f52-v64x
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-ffhw-4r4q-5cwv
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-gvrf-jx37-rjv5
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-hqgx-p3r3-2cfg
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-jmj2-9c5q-vw73
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-mhqm-9wj8-w7r4
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-mpg7-vg3p-wc3m
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-ph3c-p786-j4rp
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-qv2w-fc3h-pm27
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-rgjp-p5j7-w36x
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-wpwg-r92p-fjjh
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-xm6h-2993-3ch9
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: tar
+      version: 7.5.22
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-37g9-w4hg-h9qr
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: ws
+      version: 8.21.0
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-mrhx-c7xc-m3w5
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: zod
+      version: 3.24.3
+      type: npm

@@ -1,0 +1,131 @@
+# Deploys apps/sso (Logto) to the two existing Cloud Run services after a
+# human merges to main: ppi-ie-sso (member sign-in) and ppi-ie-sso-admin
+# (admin console, behind IAP). Runs only when apps/sso changes.
+# Uses Workload Identity Federation: no Google keys are stored in GitHub.
+# It never creates services, never changes who may call them (no
+# --allow-unauthenticated) and never changes IAP (no --iap / --no-iap).
+# The image comes straight from Docker Hub, pinned by digest: nothing is
+# built or stored in Artifact Registry.
+name: sso-deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/sso/**"
+      - ".github/workflows/sso-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sso-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      REGION: europe-west1
+      CORE: ppi-ie-sso
+      ADMIN: ppi-ie-sso-admin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check settings and render them
+        id: render
+        env:
+          DEPLOY_SA: ${{ vars.SSO_DEPLOY_SA }}
+        run: |
+          set -eu
+          [ -n "$PROJECT" ] || { echo "::error::Variable GCP_PROJECT_ID is not set"; exit 1; }
+          [ -n "$DEPLOY_SA" ] || { echo "::error::Variable SSO_DEPLOY_SA is not set (apps/sso/docs/setup.md)"; exit 1; }
+          image="$(grep -v -e '^#' -e '^[[:space:]]*$' apps/sso/deploy/image.txt | head -n 1)"
+          # Deploy by digest only: repo@sha256:... (the tag is checked in CI).
+          echo "image=${image%%:*}@${image#*@}" >> "$GITHUB_OUTPUT"
+          for role in core admin; do
+            bash apps/sso/scripts/render_env.sh "$role" > "$RUNNER_TEMP/env-$role.yaml"
+          done
+          secrets="$(grep -v -e '^#' -e '^[[:space:]]*$' apps/sso/deploy/secrets.txt | paste -sd, -)"
+          echo "secrets=$secrets" >> "$GITHUB_OUTPUT"
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.SSO_DEPLOY_SA }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Both services exist; the admin console is not public
+        run: |
+          set -eu
+          for svc in "$CORE" "$ADMIN"; do
+            if ! gcloud run services describe "$svc" --project="$PROJECT" --region="$REGION" --format='value(metadata.name)' > /dev/null; then
+              echo "::error::Service $svc does not exist. The admin creates it (apps/sso/docs/setup.md); this workflow never does."
+              exit 1
+            fi
+          done
+          policy="$(gcloud run services get-iam-policy "$ADMIN" --project="$PROJECT" --region="$REGION" --format=json)"
+          if printf '%s' "$policy" | grep -q -e '"allUsers"' -e '"allAuthenticatedUsers"'; then
+            echo "::error::$ADMIN is public (allUsers or allAuthenticatedUsers). Remove that binding first: the admin console must never be public."
+            exit 1
+          fi
+
+      - name: Deploy the member sign-in (prepares and upgrades the database)
+        env:
+          IMAGE: ${{ steps.render.outputs.image }}
+          SECRETS: ${{ steps.render.outputs.secrets }}
+        run: |
+          set -eu
+          gcloud run deploy "$CORE" --project="$PROJECT" --region="$REGION" \
+            --image="$IMAGE" \
+            --command=sh --args='-c,exec node -e "$PPI_RUN_JS"' \
+            --port=8080 --memory=512Mi --cpu=1 --cpu-boost \
+            --min-instances=0 --max-instances=1 \
+            --service-account="ppi-ie-sso@${PROJECT}.iam.gserviceaccount.com" \
+            --env-vars-file="$RUNNER_TEMP/env-core.yaml" \
+            --set-secrets="$SECRETS" \
+            --quiet
+
+      - name: Deploy the admin console (IAP stays as it is)
+        env:
+          IMAGE: ${{ steps.render.outputs.image }}
+          SECRETS: ${{ steps.render.outputs.secrets }}
+        run: |
+          set -eu
+          gcloud run deploy "$ADMIN" --project="$PROJECT" --region="$REGION" \
+            --image="$IMAGE" \
+            --command=sh --args='-c,exec node -e "$PPI_RUN_JS"' \
+            --port=8080 --memory=512Mi --cpu=1 --cpu-boost \
+            --min-instances=0 --max-instances=1 \
+            --service-account="ppi-ie-sso@${PROJECT}.iam.gserviceaccount.com" \
+            --env-vars-file="$RUNNER_TEMP/env-admin.yaml" \
+            --set-secrets="$SECRETS" \
+            --quiet
+
+      - name: Summary
+        if: ${{ always() }}
+        env:
+          IMAGE: ${{ steps.render.outputs.image }}
+        run: |
+          set -u
+          rm -f "$RUNNER_TEMP"/env-*.yaml
+          iap="$(gcloud run services describe "$ADMIN" --project="$PROJECT" --region="$REGION" --format=json 2>/dev/null \
+            | jq -r '.metadata.annotations["run.googleapis.com/iap-enabled"] // "false"' || true)"
+          {
+            echo "Image: \`$IMAGE\`"
+            echo
+            echo "Admin console IAP enabled: \`${iap:-unknown}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$iap" != "true" ]; then
+            echo "::warning::IAP is not on for $ADMIN. Nobody can reach it until the admin session turns IAP on (apps/sso/docs/setup.md, step 3)."
+          fi

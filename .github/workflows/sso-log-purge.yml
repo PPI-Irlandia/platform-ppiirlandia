@@ -1,0 +1,45 @@
+# Daily clean-up of the SSO database: deletes Logto activity logs older than
+# 30 days, one-time email codes older than 1 day and sign-in sessions that
+# expired over 1 day ago. Logto never deletes these itself.
+#
+# Connects as logto_purge, a role that can only run ppi.purge_expired()
+# (apps/sso/sql/purge-role.sql). Its connection string is the only secret, in
+# the `sso-purge` environment. No Google access, no repository write access.
+name: sso-log-purge
+
+on:
+  schedule:
+    - cron: "41 3 * * *" # every day 03:41 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: sso-log-purge
+  cancel-in-progress: false
+
+jobs:
+  purge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: sso-purge
+    steps:
+      - name: Delete expired logs, codes and sessions
+        env:
+          SSO_PURGE_DB_URL: ${{ secrets.SSO_PURGE_DB_URL }}
+        run: |
+          set -eu
+          if [ -z "$SSO_PURGE_DB_URL" ]; then
+            echo "::warning::Secret SSO_PURGE_DB_URL is not set yet (apps/sso/docs/setup.md, step 8). Nothing deleted."
+            exit 0
+          fi
+          case "$SSO_PURGE_DB_URL" in
+            postgresql://logto_purge:*sslmode=verify-full*) ;;
+            *) echo "::error::SSO_PURGE_DB_URL must be for role logto_purge with sslmode=verify-full (apps/sso/docs/setup.md, step 8)"; exit 1 ;;
+          esac
+          result="$(psql "$SSO_PURGE_DB_URL" -X -v ON_ERROR_STOP=1 -tA -F ' ' \
+            -c 'select logs_deleted, codes_deleted, sessions_deleted, other_deleted from ppi.purge_expired()')"
+          read -r logs codes sessions other <<EOF
+          $result
+          EOF
+          echo "Deleted: $logs logs, $codes email codes, $sessions sessions, $other other sign-in records." | tee -a "$GITHUB_STEP_SUMMARY"
