@@ -316,6 +316,7 @@ class PlatformTests(unittest.TestCase):
                 mgmt("POST", f"/users/{S.users[user]}/roles", {"roleIds": [S.roles[role]]})
 
     def test_06_platform_starts(self) -> None:
+        S.env = platform_env()  # now with the app ID from test_04
         start_container(WEB, PLATFORM_IMAGE, S.env, WEB_PORT, "platform.test")
         S.notes.append(f"platform start: {wait_for(WEB, READY):.1f}s")
 
