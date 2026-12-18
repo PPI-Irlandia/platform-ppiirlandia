@@ -239,10 +239,12 @@ curl -s -o /dev/null -w '%{http_code}\n' https://sso.ppiirlandia.com/ppi/privacy
 If the forged header shows the admin issuer, make `ppi-ie-sso` private again
 at once (`remove-iam-policy-binding`, same arguments) and tell the IT team.
 
-## 7. First admin and admin MFA
+## 7. First admin (IAP + Google 2-Step Verification)
 
 Follow [first-admin.md](first-admin.md). Do it right after step 6: until the
 first admin exists, anyone that IAP lets in could register as the admin.
+Every Google account on the IAP allow list must have 2-Step Verification on:
+that is the console's second factor (no Logto MFA).
 
 ## 8. Daily clean-up job
 

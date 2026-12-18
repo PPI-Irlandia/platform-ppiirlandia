@@ -22,7 +22,7 @@ Everything Logto knows lives in the one Neon database `logto`:
 | Cookie keys (`logto_configs`) | Lets someone forge Logto sessions |
 | Brevo SMTP key (`connectors`) | Lets someone send email as PPI Irlandia |
 | App secrets (`applications`) | Lets someone act as a connected app |
-| Activity logs (90 days), sessions, email codes (1 day) | Personal data: IP addresses, emails |
+| Activity logs (30 days), sessions, email codes (1 day) | Personal data: IP addresses, emails |
 
 So **a copy of the database is as sensitive as the live service**. Anyone
 with a readable dump can impersonate every member in every connected app.

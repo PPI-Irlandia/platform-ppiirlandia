@@ -17,8 +17,6 @@ data may be imported until the blockers below are cleared.
    ([runtime/privacy.html](runtime/privacy.html)) is a placeholder. Replace it
    with the approved notice, matching the data map, including a contact
    address for data requests.
-3. **Admin MFA decision**: the IT lead picks option A or B in
-   [docs/first-admin.md](docs/first-admin.md#admin-mfa).
 
 ## How it runs
 
@@ -48,8 +46,8 @@ admin ──IAP──────> ppi-ie-sso-admin (super-sso.ppiirlandia.com) 
     out of Cloud Logging.
 - Logto runs on port 3001 with `ADMIN_DISABLE_LOCALHOST=1`, so the admin
   console exists only at `ADMIN_ENDPOINT`, never on a second port.
-- A daily GitHub Actions job deletes old activity logs, used email codes and
-  expired sessions ([sql/purge-role.sql](sql/purge-role.sql)).
+- A daily GitHub Actions job deletes activity logs after 30 days, and used
+  email codes and expired sessions after 1 day ([sql/purge-role.sql](sql/purge-role.sql)).
 
 ## Files
 
@@ -63,7 +61,6 @@ admin ──IAP──────> ppi-ie-sso-admin (super-sso.ppiirlandia.com) 
 | `scripts/render_env.sh` | Builds the full settings file for one service |
 | `scripts/check_image.sh` | Checks the tag still points to the pinned digest |
 | `sql/setup.sql` | Turns member self-registration off, links the privacy page |
-| `sql/admin-mfa.sql` | Makes two-step sign-in required for the admin account (decision pending) |
 | `sql/purge-role.sql` | Limited role and function for the daily clean-up |
 | `tests/` | Node unit tests for run.js, end-to-end tests with Docker |
 
@@ -73,7 +70,7 @@ after merge, needs `production` approval), `sso-log-purge.yml` (daily).
 ## Docs
 
 1. [setup.md](docs/setup.md): from "deployed" to "in use", in order. Start here.
-2. [first-admin.md](docs/first-admin.md): the first admin account and admin MFA.
+2. [first-admin.md](docs/first-admin.md): the first admin account and its second factor (IAP + Google 2-Step Verification).
 3. [email.md](docs/email.md): Brevo SMTP and sign-in by email code.
 4. [branding.md](docs/branding.md): logo, colours, texts.
 5. [backup-plan.md](docs/backup-plan.md): what a backup must cover (plan only).

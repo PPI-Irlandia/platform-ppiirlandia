@@ -9,6 +9,7 @@ on:
       - "apps/sso/**"
       - ".github/workflows/sso-*.yml"
       - "GUARDRAIL-EXCEPTIONS.md"
+      - "apps/2fauth/scripts/check_scan_ignores.sh"
   schedule:
     - cron: "23 6 * * 1" # Mondays 06:23 UTC
   workflow_dispatch:
@@ -40,6 +41,18 @@ jobs:
           # Placeholders (USER:PASSWORD@HOST) are fine; anything with lower case or digits is not.
           if git grep -n -I -E 'postgres(ql)?://[^:/@ ]+:[^@ $<{]*[a-z0-9][^@ ]*@' -- apps/sso ':!apps/sso/tests/test_sso.py'; then
             echo "A connection string with a password is committed."; exit 1
+          fi
+      - name: Scan ignore rules have recorded, unexpired exceptions (SEC-15)
+        run: |
+          check=apps/2fauth/scripts/check_scan_ignores.sh
+          sh "$check" apps/sso/.grype.yaml GUARDRAIL-EXCEPTIONS.md
+          # Self-test: the same file must fail the day after its expiry date.
+          last="$(sed -n 's/^  # ppi-expires: *//p' apps/sso/.grype.yaml | sort | tail -n 1)"
+          if [ -n "$last" ]; then
+            after="$(date -u -d "$last + 1 day" +%Y-%m-%d)"
+            if sh "$check" apps/sso/.grype.yaml GUARDRAIL-EXCEPTIONS.md "$after" >/dev/null; then
+              echo "expiry check did not fail on $after"; exit 1
+            fi
           fi
       - name: Settings render for both services
         run: |
@@ -92,3 +105,5 @@ jobs:
           severity-cutoff: high
           only-fixed: true
           output-format: table
+          # Ignore rules with recorded exceptions only (checked in the lint job).
+          config: apps/sso/.grype.yaml

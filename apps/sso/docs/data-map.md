@@ -13,7 +13,6 @@ dashboard and article writing). The IT team decides which apps each role
 > 1. **Lawful basis: not decided.** The board writes it here.
 > 2. **Privacy notice: placeholder.** `https://sso.ppiirlandia.com/ppi/privacy`
 >    must be replaced with the approved notice, matching this page.
-> 3. **Admin MFA decision** ([first-admin.md](first-admin.md#admin-mfa)).
 >
 > Also before the first real member: a backup job that follows
 > [backup-plan.md](backup-plan.md), and the logo moved off logto.io
@@ -28,8 +27,8 @@ passwords).
 | Data | Whose | Table | Why | Kept for |
 | --- | --- | --- | --- | --- |
 | Email, name, roles, custom data (for example student or alumni), created and last sign-in time | Members | `users`, `users_roles`, `organization_*` | Account and app access | Until an admin deletes the account |
-| Admin: username, password hash, MFA secrets, backup codes | Admin | `users` (tenant `admin`) | Console sign-in | Until deleted |
-| Activity log: event, time, **IP address, browser (user agent), email** for code requests and sign-ins | Members, admin, anyone trying to sign in | `logs` | Security monitoring and support (SEC-17) | **90 days** (daily purge) |
+| Admin: username, password hash | Admin | `users` (tenant `admin`) | Console sign-in | Until deleted |
+| Activity log: event, time, **IP address, browser (user agent), email** for code requests and sign-ins | Members, admin, anyone trying to sign in | `logs` | Security monitoring and support (SEC-17). [Recorded GDPR-07 exception](../../../GUARDRAIL-EXCEPTIONS.md#gdpr-07-logto-activity-log-in-the-database) | **30 days** (daily purge) |
 | One-time email codes, with the email | Anyone requesting a code | `passcodes` | Sign-in | Valid 10 minutes, deleted after **1 day** |
 | Sessions, grants, tokens (member ID, app, times) | Members, admin | `oidc_model_instances`, `oidc_session_extensions` | Staying signed in | Until expiry, deleted **1 day** after |
 | Verification records, one-time tokens (may hold the email) | Members | `verification_records`, `one_time_tokens` | Sign-in steps | Until expiry, deleted **1 day** after |
@@ -89,9 +88,9 @@ usage reporting. No analytics.
 
 | Data | Kept for |
 | --- | --- |
-| Activity logs (IP, email) | 90 days |
-| Daily active users | 90 days |
+| Activity logs (IP, email) | 30 days |
 | Brevo sending logs | 1 month |
+| Daily active users | 90 days |
 | Email codes, expired sessions and tokens, rate-limit records | 1 day |
 | Cloud Run request logs | Not kept |
 
@@ -102,4 +101,4 @@ usage reporting. No analytics.
 - **Correction:** the admin edits the account.
 - **Deletion:** the admin deletes the account. Logto deletes the member's
   sessions, consents and roles with it. Activity log entries stay until the
-  90-day purge. Encrypted backups (when they exist) keep it up to 30 days.
+  30-day purge. Encrypted backups (when they exist) keep it up to 30 days.

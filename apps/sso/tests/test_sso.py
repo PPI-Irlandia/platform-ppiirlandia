@@ -291,24 +291,6 @@ class SsoTests(unittest.TestCase):
         self.assertEqual(sie["signInMode"], "SignIn")
         self.assertEqual(sie["privacyPolicyUrl"], PRIVACY_URL)
 
-    def test_32_admin_mfa_needs_an_admin(self) -> None:
-        res = psql(sql_file("admin-mfa.sql"), user="logto", check=False)
-        self.assertNotEqual(res.returncode, 0)
-        self.assertIn("no admin account yet", res.stderr)
-
-    def test_33_admin_mfa_makes_mfa_mandatory(self) -> None:
-        query("insert into users (tenant_id, id, username) values ('admin', 'fake-admin-1', 'fake-admin')")
-        for _ in range(2):
-            psql(sql_file("admin-mfa.sql"), user="logto")
-        mfa = json.loads(query("select mfa from sign_in_experiences where tenant_id = 'admin'"))
-        self.assertEqual(mfa["policy"], "Mandatory")
-        self.assertEqual(mfa["factors"], ["Totp", "WebAuthn", "BackupCode"])
-        member = json.loads(query("select mfa from sign_in_experiences where tenant_id = 'default'"))
-        self.assertNotEqual(member.get("policy"), "Mandatory", "members are not affected")
-        sie = get_json(ADMIN_PORT, "/api/.well-known/sign-in-exp", ADMIN_HOST)
-        if "mfa" in sie:
-            self.assertEqual(sie["mfa"]["policy"], "Mandatory")
-
     # -------------------------------------------------------------- purge --
     def test_40_purge_role(self) -> None:
         for _ in range(2):  # safe to run again
@@ -316,9 +298,10 @@ class SsoTests(unittest.TestCase):
         self.assertEqual(query("select rolcanlogin::text || rolsuper::text || rolbypassrls::text from pg_roles where rolname = 'logto_purge'"), "truefalsefalse")
         query(
             """
+            insert into users (tenant_id, id, primary_email) values ('default', 'fake-member-1', 'member@example.com');
             insert into logs (tenant_id, id, key, created_at) values
-              ('default', 'ppi-old-log', 'Test.Old', now() - interval '91 days'),
-              ('default', 'ppi-new-log', 'Test.New', now() - interval '89 days'),
+              ('default', 'ppi-old-log', 'Test.Old', now() - interval '31 days'),
+              ('default', 'ppi-new-log', 'Test.New', now() - interval '29 days'),
               ('admin',   'ppi-old-alog', 'Test.Old', now() - interval '200 days');
             insert into passcodes (tenant_id, id, email, type, code, created_at) values
               ('default', 'ppi-old-code', 'old@example.com', 'SignIn', '123456', now() - interval '2 days'),
@@ -329,8 +312,8 @@ class SsoTests(unittest.TestCase):
               ('default', 'Session', 'ppi-just-expired', '{}', now() - interval '1 hour'),
               ('default', 'Session', 'ppi-live-uid-session', '{"uid": "ppi-live-uid"}', now() + interval '1 day');
             insert into oidc_session_extensions (tenant_id, session_uid, account_id, updated_at) values
-              ('default', 'ppi-gone-uid', 'fake-admin-1', now() - interval '2 days'),
-              ('default', 'ppi-live-uid', 'fake-admin-1', now() - interval '2 days');
+              ('default', 'ppi-gone-uid', 'fake-member-1', now() - interval '2 days'),
+              ('default', 'ppi-live-uid', 'fake-member-1', now() - interval '2 days');
             insert into verification_records (tenant_id, id, expires_at) values
               ('default', 'ppi-old-vr', now() - interval '2 days'),
               ('default', 'ppi-new-vr', now() + interval '1 hour');
@@ -342,8 +325,8 @@ class SsoTests(unittest.TestCase):
               ('default', 'ppi-locked-sa', 'User', 'h2', 'Test', 'Failed', '{}', 'Blocked', now() + interval '1 hour', now() - interval '2 days'),
               ('default', 'ppi-new-sa', 'User', 'h3', 'Test', 'Failed', '{}', 'Allowed', now(), now());
             insert into daily_active_users (id, tenant_id, user_id, date) values
-              ('ppi-old-dau', 'default', 'fake-admin-1', now() - interval '91 days'),
-              ('ppi-new-dau', 'default', 'fake-admin-1', now() - interval '1 day');
+              ('ppi-old-dau', 'default', 'fake-member-1', now() - interval '91 days'),
+              ('ppi-new-dau', 'default', 'fake-member-1', now() - interval '1 day');
             """
         )
         out = query("select logs_deleted || ',' || codes_deleted || ',' || sessions_deleted || ',' || other_deleted from ppi.purge_expired()", user="logto_purge")

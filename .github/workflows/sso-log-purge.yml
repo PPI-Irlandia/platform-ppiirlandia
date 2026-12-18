@@ -1,5 +1,5 @@
 # Daily clean-up of the SSO database: deletes Logto activity logs older than
-# 90 days, one-time email codes older than 1 day and sign-in sessions that
+# 30 days, one-time email codes older than 1 day and sign-in sessions that
 # expired over 1 day ago. Logto never deletes these itself.
 #
 # Connects as logto_purge, a role that can only run ppi.purge_expired()

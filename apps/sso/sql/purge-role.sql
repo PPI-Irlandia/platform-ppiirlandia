@@ -17,13 +17,14 @@
 -- What the role can do: run ppi.purge_expired() and nothing else. It cannot
 -- read or change any table. The function runs with the owner's rights and
 -- deletes only:
---   - activity logs older than 90 days             (public.logs)
+--   - activity logs older than 30 days             (public.logs)
 --   - one-time email codes older than 1 day        (public.passcodes, valid 10 minutes)
 --   - sign-in sessions/tokens expired over 1 day   (public.oidc_model_instances)
 --   - "other": per-session sign-in data whose session is gone, expired
 --     verification records and one-time tokens, rate-limit records (hashed
 --     email) over 1 day old, daily active user records over 90 days old.
--- Logto never deletes any of these itself. Retention: docs/data-map.md.
+-- Logto never deletes any of these itself. Retention: docs/data-map.md and
+-- the GDPR-07 exception in GUARDRAIL-EXCEPTIONS.md (logs: 30 days).
 --
 -- Safe to run again: it updates the function and checks the role again, and
 -- never changes an existing role's password.
@@ -66,7 +67,7 @@ as $$
 declare
   n bigint;
 begin
-  delete from public.logs where created_at < now() - interval '90 days';
+  delete from public.logs where created_at < now() - interval '30 days';
   get diagnostics logs_deleted = row_count;
 
   delete from public.passcodes where created_at < now() - interval '1 day';
@@ -112,7 +113,7 @@ end;
 $$;
 
 comment on function ppi.purge_expired() is
-  'PPI Irlandia: deletes logs > 90 days, email codes > 1 day, sessions expired > 1 day and related sign-in records. apps/sso/sql/purge-role.sql';
+  'PPI Irlandia: deletes logs > 30 days, email codes > 1 day, sessions expired > 1 day and related sign-in records. apps/sso/sql/purge-role.sql';
 
 revoke all on function ppi.purge_expired() from public;
 grant usage on schema ppi to logto_purge;
