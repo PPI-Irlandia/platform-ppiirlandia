@@ -35,7 +35,6 @@ only used after a pull request changes that file.
 | `ppi-ie-2fauth-app-key` | `APP_KEY` | `echo "base64:$(openssl rand -base64 32)"`. Also put it in the offline escrow: [app-key-recovery.md](app-key-recovery.md). |
 | `ppi-ie-2fauth-db-url` | `DB_URL` | `pgsql://USER:PASSWORD@HOST:5432/twofauth?sslmode=verify-full&sslrootcert=system` |
 | `ppi-ie-2fauth-passport-private-key` | `PASSPORT_PRIVATE_KEY` | `openssl genrsa -out oauth-private.key 4096` (whole file, PEM) |
-| `ppi-ie-2fauth-mail-username` | `MAIL_USERNAME` | Brevo SMTP login |
 | `ppi-ie-2fauth-mail-password` | `MAIL_PASSWORD` | Brevo SMTP key |
 
 Delete the local key file after uploading it (`shred -u oauth-private.key`).
@@ -54,6 +53,31 @@ stops using a Secret Manager slot:
 `gcloud secrets delete ppi-ie-2fauth-passport-public-key --project=PROJECT`.
 Older Cloud Run revisions still point to it, so after that, roll back by
 reverting the pull request, not by sending traffic to an old revision.
+
+There is **no secret for the Brevo SMTP login** either. `MAIL_USERNAME` is a
+plain setting in [`deploy/env.yaml`](../deploy/env.yaml): it identifies the
+Brevo SMTP account and is useless without the SMTP key, which stays a secret
+(`MAIL_PASSWORD`). A test checks that no setting is in both `env.yaml` and
+`secrets.txt`.
+
+**If `ppi-ie-2fauth-mail-username` exists from an earlier setup:** Cloud Run
+cannot turn a secret variable into a plain one in a single deploy, so the
+deploy workflow first removes the `MAIL_USERNAME` secret from the live
+service (a short-lived revision with the current image), then deploys with
+the plain value. Email cannot be sent during that minute or two, so do not
+send password resets while the deploy runs. After the deploy:
+
+1. Check that the new revision is serving and has `MAIL_USERNAME` as a plain
+   value:
+   `gcloud run services describe ppi-ie-2fauth --region=europe-west1 --project=PROJECT --format='yaml(spec.template.spec.containers[0].env)'`
+   (shows setting names and the secret names, never secret values).
+2. Send the admin test email from the 2FAuth admin settings and check it
+   arrives.
+3. Then delete the secret so it stops using a Secret Manager slot:
+   `gcloud secrets delete ppi-ie-2fauth-mail-username --project=PROJECT`.
+
+After that, older revisions cannot start, so roll back by reverting the pull
+request, not by sending traffic to an old revision.
 
 `sslrootcert=system` makes the app check Neon's certificate against the
 public certificate authorities, and `verify-full` checks the host name too.
@@ -275,9 +299,9 @@ off. Recovery goes through an admin instead:
 
 The tests run the same image with the same `deploy/env.yaml`, except:
 
-- Mailpit (a fake mail server) instead of Brevo, with a self-signed
-  certificate (`MAIL_VERIFY_SSL_PEER=false` in CI only). TLS is still
-  required.
+- Mailpit (a fake mail server) instead of Brevo, with a fake SMTP login
+  and a self-signed certificate (`MAIL_VERIFY_SSL_PEER=false` in CI only).
+  TLS is still required.
 - A local PostgreSQL 18 with a test certificate authority instead of Neon
   (`sslrootcert=/run/ppi-ci/ca.crt` instead of `system`).
 - Fake keys, passwords and accounts, generated for each run.

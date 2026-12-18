@@ -33,7 +33,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Shell scripts (shellcheck)
-        run: shellcheck apps/2fauth/start.sh apps/2fauth/backup/backup.sh apps/2fauth/backup/restore.sh apps/2fauth/tests/run.sh apps/2fauth/scripts/check_scan_ignores.sh
+        run: shellcheck apps/2fauth/start.sh apps/2fauth/backup/backup.sh apps/2fauth/backup/restore.sh apps/2fauth/tests/run.sh apps/2fauth/scripts/check_scan_ignores.sh apps/2fauth/scripts/moved_secrets.sh
       - name: No secrets or build output committed
         run: |
           bad="$(git ls-files | grep -E '(^|/)\.env(\..*)?$|(^|/)__pycache__/|\.pyc$|\.pem$|\.key$' | grep -v '\.env\.example$' || true)"
@@ -51,6 +51,21 @@ jobs:
               echo "expiry check did not fail on $after"; exit 1
             fi
           fi
+      - name: Deploy finds secrets that env.yaml now sets as plain settings
+        run: |
+          set -eu
+          check() {
+            got="$(printf '{"spec":{"template":{"spec":{"containers":[{%s}]}}}}' "$1" \
+              | sh apps/2fauth/scripts/moved_secrets.sh apps/2fauth/deploy/env.yaml)"
+            [ "$got" = "$2" ] || { echo "expected '$2', got '$got' for: $1"; exit 1; }
+          }
+          ref='"valueFrom":{"secretKeyRef":{"name":"s","key":"1"}}'
+          # MAIL_USERNAME is in env.yaml: a live secret with that name must go first.
+          check '"env":[{"name":"MAIL_USERNAME",'"$ref"'},{"name":"MAIL_PASSWORD",'"$ref"'},{"name":"APP_URL","value":"x"}]' MAIL_USERNAME
+          # Already plain, only real secrets, or no env at all: nothing to do.
+          check '"env":[{"name":"MAIL_USERNAME","value":"x"}]' ''
+          check '"env":[{"name":"APP_KEY",'"$ref"'}]' ''
+          check '' ''
       - name: Python syntax
         run: python -m py_compile apps/2fauth/scripts/*.py apps/2fauth/tests/*.py
 

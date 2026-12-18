@@ -64,6 +64,12 @@ library could contain personal data; treat Cloud Logging as personal data.
 Docker Hub (through the Artifact Registry mirror) supplies the official
 image; no personal data is sent.
 
+Brevo account access: the SMTP login (`MAIL_USERNAME`) is a plain setting in
+the public repository (`deploy/env.yaml`). It is an account identifier made
+by Brevo, not personal data, and cannot send mail without the SMTP key, which
+is kept in Secret Manager (`MAIL_PASSWORD`) and readable only by the Google
+Cloud project owners and the service.
+
 ## Retention summary
 
 | Data | Kept for |

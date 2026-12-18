@@ -74,6 +74,28 @@ jobs:
           echo "app=$(docker inspect --format '{{index .RepoDigests 0}}' "${repo}/2fauth:${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
           echo "backup=$(docker inspect --format '{{index .RepoDigests 0}}' "${repo}/2fauth-backup:${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
 
+      # gcloud cannot turn a secret variable into a plain one in one deploy.
+      # When env.yaml now sets something the live service reads from Secret
+      # Manager, remove that secret first (a short-lived revision with the
+      # current image), then the next step deploys with the plain value.
+      # Does nothing on normal deploys or when the service does not exist.
+      - name: Remove secrets that env.yaml now sets as plain settings
+        run: |
+          set -eu
+          service_json="$RUNNER_TEMP/service.json"
+          if ! gcloud run services describe "$SERVICE" --project="$PROJECT" --region="$REGION" --format=json > "$service_json"; then
+            echo "::notice::Service $SERVICE not found; nothing to move."
+            exit 0
+          fi
+          moved="$(sh apps/2fauth/scripts/moved_secrets.sh apps/2fauth/deploy/env.yaml < "$service_json")"
+          rm -f "$service_json"
+          if [ -n "$moved" ]; then
+            echo "Removing secret variables now set in env.yaml: $moved"
+            gcloud run services update "$SERVICE" --project="$PROJECT" --region="$REGION" \
+              --remove-secrets="$moved" --quiet
+            echo "Moved from Secret Manager to env.yaml: \`$moved\`" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Deploy the service (stays private or public as it was)
         env:
           APP_IMAGE: ${{ steps.images.outputs.app }}
