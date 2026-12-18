@@ -1,0 +1,11 @@
+{
+  "$comment": "Apps shown on the dashboard. A member sees an app only if one of their Logto roles has the permission app:<id> on the API resource https://platform.ppiirlandia.com/apps. Each app needs an icon at web/icons/<id>.svg. See docs/access-rules.md.",
+  "apps": [
+    {
+      "id": "2fauth",
+      "name": "2FAuth",
+      "description": "Shared two-factor codes for PPI accounts",
+      "url": "https://2fa.ppiirlandia.com/"
+    }
+  ]
+}
