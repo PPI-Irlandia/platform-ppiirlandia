@@ -10,7 +10,8 @@ test email. Nothing else.
 | Server | `smtp-relay.brevo.com:587`, STARTTLS required (`require_tls=true`) | `deploy/env.yaml` (`MAIL_URL`) |
 | Certificate check | on (`MAIL_VERIFY_SSL_PEER=true`) | `deploy/env.yaml` |
 | From | `PPI Irlandia <noreply@ppiirlandia.com>` | `deploy/env.yaml` |
-| Login | `MAIL_USERNAME`, `MAIL_PASSWORD` | Secret Manager |
+| SMTP login | `MAIL_USERNAME` (not a secret: useless without the SMTP key) | `deploy/env.yaml` |
+| SMTP key | `MAIL_PASSWORD` | Secret Manager (`ppi-ie-2fauth-mail-password`) |
 
 `ppiirlandia.com` is authenticated in Brevo and the sender exists.
 
@@ -71,5 +72,7 @@ there, including the required Cloud Run request log exclusion
 
 Use an EU-hosted SMTP provider with a data processing agreement and click
 tracking turned off if possible. Change `MAIL_URL` (keep
-`require_tls=true`) and the two secrets, update [data-map.md](data-map.md),
+`require_tls=true`) and `MAIL_USERNAME` in `deploy/env.yaml`, add a new
+version of the `MAIL_PASSWORD` secret and pin it in `deploy/secrets.txt`,
+update [data-map.md](data-map.md),
 then send the admin test email from the admin settings.

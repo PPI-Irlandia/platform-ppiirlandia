@@ -180,7 +180,8 @@ def db_url(database: str = "twofauth", rootcert: str = "/run/ppi-ci/ca.crt") -> 
 def app_env(database: str = "twofauth", app_key: str | None = None, **overrides: str) -> dict[str, str]:
     env = production_env()
     # Test-only differences from production (documented in docs/setup.md):
-    # Mailpit instead of Brevo, and its certificate is self-signed.
+    # Mailpit instead of Brevo (with a fake SMTP login), and its certificate
+    # is self-signed.
     env["MAIL_URL"] = env["MAIL_URL"].replace("smtp-relay.brevo.com:587", f"{MAIL}:1025")
     env["MAIL_VERIFY_SSL_PEER"] = "false"
     env.update({
@@ -356,7 +357,10 @@ class T01Configuration(unittest.TestCase):
     def test_production_env_has_no_secrets(self):
         env = production_env()
         for key in env:
+            if key == "MAIL_USERNAME":
+                continue  # The Brevo SMTP login: useless without MAIL_PASSWORD.
             self.assertNotRegex(key, r"KEY$|PASSWORD|SECRET|TOKEN|^DB_URL$|USERNAME", f"{key} belongs in Secret Manager")
+        self.assertEqual(env["MAIL_USERNAME"], "c916be001@smtp-brevo.com")
         self.assertEqual(env["APP_URL"], "https://2fa.ppiirlandia.com")
         self.assertEqual(env["WEBAUTHN_ID"], "2fa.ppiirlandia.com")
         self.assertEqual(env["TRUSTED_PROXIES"], "169.254.0.0/16")
@@ -365,11 +369,15 @@ class T01Configuration(unittest.TestCase):
 
     def test_secret_list_is_pinned(self):
         lines = [l for l in (APP_DIR / "deploy" / "secrets.txt").read_text().splitlines() if l and not l.startswith("#")]
-        self.assertEqual(len(lines), 5)
+        names = {l.split("=", 1)[0] for l in lines}
+        self.assertEqual(names, {"APP_KEY", "DB_URL", "PASSPORT_PRIVATE_KEY", "MAIL_PASSWORD"})
         # The public key is derived from the private key at start (start.sh).
-        self.assertFalse([l for l in lines if l.startswith("PASSPORT_PUBLIC_KEY=")])
+        # The SMTP login is a plain setting in env.yaml.
         for line in lines:
             self.assertRegex(line, r"^[A-Z_]+=ppi-ie-2fauth-[a-z-]+:[0-9]+$")
+        # A setting comes from exactly one place: gcloud refuses a deploy
+        # that sets the same variable as both a plain value and a secret.
+        self.assertFalse(names & set(production_env()), "set in both env.yaml and secrets.txt")
 
     def test_unsafe_settings_are_refused(self):
         cases = {
