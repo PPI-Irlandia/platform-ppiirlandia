@@ -102,6 +102,8 @@ jobs:
         run: |
           set -eu
           # --clear-secrets: this service must never read Secret Manager.
+          # --timeout=60: a request may wait up to 45 s for a cold SSO
+          # (KEY_WAIT_MS in apps/platform/server/auth.js).
           gcloud run deploy "$SERVICE" --project="$PROJECT" --region="$REGION" \
             --image="$IMAGE" \
             --service-account="${RUNTIME_SA_NAME}@${PROJECT}.iam.gserviceaccount.com" \
@@ -109,7 +111,7 @@ jobs:
             --clear-secrets \
             --port=8080 \
             --cpu=1 --memory=256Mi \
-            --concurrency=80 --timeout=30 \
+            --concurrency=80 --timeout=60 \
             --min-instances=0 --max-instances=2 \
             --cpu-throttling \
             --quiet

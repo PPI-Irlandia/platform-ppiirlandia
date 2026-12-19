@@ -27,6 +27,7 @@ import os
 import secrets
 import subprocess
 import sys
+import threading
 import time
 import unittest
 import urllib.parse
@@ -53,8 +54,10 @@ NET = "ppiplat-net"
 DB = "ppiplat-db"
 SSO = "ppiplat-sso"
 WEB = "ppiplat-web"
+COLD = "ppiplat-web-cold"
 SSO_PORT = 18180
 WEB_PORT = 18190
+COLD_PORT = 18191
 # Inside the docker network the containers reach each other by these names,
 # on the container port 8080. From the host we connect to 127.0.0.1 and send
 # the same Host header.
@@ -111,8 +114,9 @@ def yaml_to_dict(text: str) -> dict[str, str]:
     return data
 
 
-def request(port: int, host: str, path: str, method: str = "GET", headers: dict | None = None, body: bytes | None = None) -> tuple[int, dict, bytes]:
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+def request(port: int, host: str, path: str, method: str = "GET", headers: dict | None = None, body: bytes | None = None,
+            timeout: int = 30) -> tuple[int, dict, bytes]:
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
         conn.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
         conn.putheader("Host", host)
@@ -224,7 +228,7 @@ def platform_env() -> dict[str, str]:
 
 
 def cleanup() -> None:
-    for name in (WEB, SSO, DB):
+    for name in (COLD, WEB, SSO, DB):
         run("docker", "rm", "-f", "-v", name, check=False)
     run("docker", "network", "rm", NET, check=False)
 
@@ -458,6 +462,28 @@ class PlatformTests(unittest.TestCase):
         res = docker(*args, PLATFORM_IMAGE, env={**os.environ, **env}, check=False, timeout=60)
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("LOGTO_ENDPOINT must use https://", res.stderr)
+
+    def test_45_waits_for_a_cold_sso(self) -> None:
+        """The SSO scales to zero: a fresh platform instance (no keys cached)
+        waits for Logto to start instead of answering 503."""
+        token = member_token("fake-student")
+        docker("stop", "-t", "10", SSO)
+        start_container(COLD, PLATFORM_IMAGE, S.env, COLD_PORT, "platform-cold.test")
+        wait_for(COLD, READY)
+        waking = threading.Timer(3, lambda: docker("start", SSO))
+        started = time.time()
+        waking.start()
+        try:
+            status, _, body = request(COLD_PORT, WEB_HOST, "/api/apps",
+                                      headers={"Authorization": f"Bearer {token}"}, timeout=70)
+        finally:
+            waking.join()
+        waited = time.time() - started
+        self.assertEqual(status, 200, body[:300])
+        self.assertIn("2fauth", [app["id"] for app in json.loads(body)["apps"]])
+        self.assertGreater(waited, 3, "answered before Logto was started")
+        self.assertLess(waited, 46)
+        S.notes.append(f"cold SSO: apps after {waited:.0f}s")
 
 
 if __name__ == "__main__":
