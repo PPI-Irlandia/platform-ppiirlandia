@@ -17,6 +17,10 @@ browser ──sign in (PKCE)──> sso.ppiirlandia.com (Logto)
 - **Deny by default.** No token, a wrong token or no permission: no apps.
 - App list: [`config/apps.json`](config/apps.json), one icon per app in
   [`web/icons/`](web/icons). The server refuses to start if either is wrong.
+- **Cold starts.** The SSO scales to zero and takes about 30 s to wake up.
+  The server waits up to 45 s for Logto's signing keys (`KEY_WAIT_MS` in
+  `server/auth.js`; Cloud Run's request timeout is 60 s), and the page shows
+  "Waking up, one moment…" and retries instead of an error.
 
 ## Folders
 

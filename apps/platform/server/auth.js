@@ -44,15 +44,68 @@ export function bearerToken(header) {
   return token;
 }
 
+// The SSO scales to zero, and a cold Logto takes about 30 s to start. While it
+// starts, a request waits up to KEY_WAIT_MS for the key set, trying again
+// every KEY_RETRY_MS, instead of failing at once. Cloud Run's request timeout
+// (--timeout in .github/workflows/platform-deploy.yml) must stay above it.
+export const KEY_WAIT_MS = 45_000;
+const KEY_RETRY_MS = 2_000;
+// One download attempt. A cold Cloud Run service usually holds the request
+// until it is ready; a stuck attempt is dropped and tried again.
+const KEY_ATTEMPT_MS = 10_000;
+
+/** Logto unreachable or its key set unreadable (not a bad token). */
+function keySetUnavailable(error) {
+  // jose reports a failed download as its JWKSTimeout or JWKSInvalid, its
+  // generic JOSEError (for example a 503 answer), or a network TypeError.
+  return error instanceof errors.JWKSTimeout || error instanceof errors.JWKSInvalid
+    || error?.constructor === errors.JOSEError
+    || (error instanceof TypeError && /fetch/i.test(error.message));
+}
+
+/**
+ * Wraps a jose key resolver: while the key set is unavailable, tries again
+ * every `retryMs` until `waitMs` has passed in total. Any other error (wrong
+ * key, bad signature) fails at once, without waiting.
+ */
+export function waitForKeys(keySet, { waitMs = KEY_WAIT_MS, retryMs = KEY_RETRY_MS } = {}) {
+  return async function keys(protectedHeader, token) {
+    const deadline = Date.now() + waitMs;
+    for (;;) {
+      const attempt = keySet(protectedHeader, token);
+      attempt.catch(() => {}); // may settle after the deadline below
+      let timer;
+      const outOfTime = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new errors.JWKSTimeout()), Math.max(deadline - Date.now(), 0));
+      });
+      try {
+        return await Promise.race([attempt, outOfTime]);
+      } catch (error) {
+        if (!keySetUnavailable(error) || Date.now() + retryMs >= deadline) {
+          throw error;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+      await new Promise((resolve) => { setTimeout(resolve, retryMs); });
+    }
+  };
+}
+
+/** Logto's key set from `jwksUrl`, cached, and waited for while Logto starts. */
+export function remoteKeySet(jwksUrl, wait = {}) {
+  return waitForKeys(createRemoteJWKSet(new URL(jwksUrl), {
+    timeoutDuration: KEY_ATTEMPT_MS,
+    cooldownDuration: 30_000,
+    cacheMaxAge: 10 * 60_000,
+  }), wait);
+}
+
 /**
  * Makes the token checker. `keySet` is a jose key resolver; production uses
  * Logto's remote key set, tests pass a local one.
  */
-export function createVerifier(settings, keySet = createRemoteJWKSet(new URL(settings.jwksUrl), {
-  timeoutDuration: 5000,
-  cooldownDuration: 30_000,
-  cacheMaxAge: 10 * 60_000,
-})) {
+export function createVerifier(settings, keySet = remoteKeySet(settings.jwksUrl)) {
   return async function verify(token) {
     let payload;
     try {
@@ -65,12 +118,9 @@ export function createVerifier(settings, keySet = createRemoteJWKSet(new URL(set
         clockTolerance: 5,
       }));
     } catch (error) {
-      // Logto unreachable or its key set unreadable: not the member's fault,
-      // say so (503). Still a denial. jose reports a failed download as a
-      // network TypeError or as its generic JOSEError.
-      if (error instanceof errors.JWKSTimeout || error instanceof errors.JWKSInvalid
-        || error?.constructor === errors.JOSEError
-        || (error instanceof TypeError && /fetch/i.test(error.message))) {
+      // Logto still unreachable after the wait: not the member's fault, say
+      // so (503). Still a denial.
+      if (keySetUnavailable(error)) {
         throw new AuthError('unavailable', 'key set unavailable');
       }
       throw new AuthError('invalid', error?.code ?? 'verification failed');

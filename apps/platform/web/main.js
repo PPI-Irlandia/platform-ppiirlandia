@@ -16,10 +16,54 @@ import LogtoClient from '@logto/browser';
 const SCOPES_KEY = 'ppi-platform:scopes';
 const byId = (id) => document.getElementById(id);
 
+// The SSO and this service scale to zero, so the first visit after a quiet
+// spell can take about 30 s while they start. Say so instead of an error:
+// after SLOW_MS show WAKING_UP, and retry a "not ready" answer (502, 503,
+// 504, or no answer) every RETRY_MS for up to GIVE_UP_MS.
+const WAKING_UP = 'Waking up, one moment…';
+const SLOW_MS = 2_000;
+const RETRY_MS = 3_000;
+const GIVE_UP_MS = 90_000;
+const NOT_READY = new Set([502, 503, 504]);
+
 function setStatus(message) {
   const status = byId('status');
   status.textContent = message;
   status.hidden = message === '';
+}
+
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/** Shows WAKING_UP if `promise` takes longer than SLOW_MS. */
+async function wakingUpWhile(promise) {
+  const timer = setTimeout(() => setStatus(WAKING_UP), SLOW_MS);
+  try {
+    return await promise;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** GET /api/apps, retried while the services start. null = no answer. */
+async function fetchApps(token) {
+  const started = Date.now();
+  for (;;) {
+    let response = null;
+    try {
+      response = await fetch('/api/apps', {
+        cache: 'no-store',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    } catch {
+      // network error or cold start cut off: try again below
+    }
+    if ((response && !NOT_READY.has(response.status))
+      || Date.now() - started + RETRY_MS > GIVE_UP_MS) {
+      return response;
+    }
+    setStatus(WAKING_UP);
+    await sleep(RETRY_MS);
+  }
 }
 
 function showSignedOut(message) {
@@ -116,23 +160,21 @@ async function main() {
   byId('sign-out').hidden = false;
   let token;
   try {
-    token = await client.getAccessToken(config.resource);
+    // May refresh the token at the SSO, which can be starting up.
+    token = await wakingUpWhile(client.getAccessToken(config.resource));
   } catch {
     await client.clearAllTokens();
     showSignedOut('Your session has ended. Please sign in again.');
     return;
   }
 
-  const appsResponse = await fetch('/api/apps', {
-    cache: 'no-store',
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (appsResponse.status === 401) {
+  const appsResponse = await wakingUpWhile(fetchApps(token));
+  if (appsResponse?.status === 401) {
     await client.clearAllTokens();
     showSignedOut('Your session has ended. Please sign in again.');
     return;
   }
-  if (!appsResponse.ok) {
+  if (!appsResponse?.ok) {
     setStatus('The sign-in service is not available right now. Try again later.');
     return;
   }

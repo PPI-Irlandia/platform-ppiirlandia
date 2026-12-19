@@ -3,10 +3,10 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 
-import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
+import { SignJWT, createLocalJWKSet, errors, exportJWK, generateKeyPair } from 'jose';
 
 import { checkApps } from '../../server/apps.js';
-import { createVerifier } from '../../server/auth.js';
+import { KEY_WAIT_MS, createVerifier, remoteKeySet, waitForKeys } from '../../server/auth.js';
 import { startServer } from '../../server/server.js';
 import { loadSettings } from '../../server/settings.js';
 
@@ -72,6 +72,7 @@ before(async () => {
   const rs = await makeKey('RS256', 'k-rs');
   const other = await makeKey('ES384', 'k-es');
   keys.es = es.privateKey;
+  keys.esJwk = es.jwk;
   keys.rs = rs.privateKey;
   keys.other = other.privateKey; // same kid, not in the key set
   const keySet = createLocalJWKSet({ keys: [es.jwk, rs.jwk] });
@@ -171,19 +172,62 @@ test('refusals are logged with a reason only: no token, no member ID', async () 
   assert.ok(!logged[0].includes('fakeuser-secret-id'), 'member ID logged');
 });
 
-test('Logto unreachable: 503, still no apps', async () => {
-  const unreachable = createVerifier({ ...settings, jwksUrl: 'http://127.0.0.1:9/oidc/jwks' });
+test('Logto unreachable for the whole wait: 503, still no apps', async () => {
+  const unreachable = createVerifier(settings, remoteKeySet('http://127.0.0.1:9/oidc/jwks', { waitMs: 600, retryMs: 100 }));
   const local = startServer({ settings, apps, verify: unreachable, files, log: () => {} });
   await new Promise((resolve) => local.listen(0, '127.0.0.1', resolve));
   try {
+    const started = Date.now();
     const res = await fetch(`http://127.0.0.1:${local.address().port}/api/apps`, {
       headers: { Authorization: `Bearer ${await token({ scope: 'app:fake-a' })}` },
     });
     assert.equal(res.status, 503);
+    assert.equal(res.headers.get('retry-after'), '5');
     assert.deepEqual(await res.json(), { error: 'sign_in_unavailable' });
+    assert.ok(Date.now() - started >= 450, 'gave up without waiting');
   } finally {
     await new Promise((resolve) => local.close(resolve));
   }
+});
+
+// ------------------------------------------------- cold SSO (scale to 0) --
+test('production waits 45 s for the key set', () => {
+  assert.equal(KEY_WAIT_MS, 45_000);
+});
+
+test('cold SSO: the key set arrives after a few failed tries, the member gets the apps', async () => {
+  let calls = 0;
+  const local = createLocalJWKSet({ keys: [keys.esJwk] });
+  const starting = async (...args) => {
+    calls += 1;
+    if (calls === 1) throw new TypeError('fetch failed'); // not listening yet
+    if (calls === 2) throw new errors.JOSEError('Expected 200 OK from the JSON Web Key Set HTTP response'); // 503
+    return local(...args);
+  };
+  const verify = createVerifier(settings, waitForKeys(starting, { waitMs: 2000, retryMs: 50 }));
+  const payload = await verify(await token({ scope: 'app:fake-a' }));
+  assert.equal(payload.scope, 'app:fake-a');
+  assert.equal(calls, 3);
+});
+
+test('cold SSO: a stuck download stops at the wait limit', async () => {
+  const stuck = () => new Promise(() => {});
+  const verify = createVerifier(settings, waitForKeys(stuck, { waitMs: 300, retryMs: 50 }));
+  const started = Date.now();
+  await assert.rejects(verify(await token()), (error) => error.kind === 'unavailable');
+  const took = Date.now() - started;
+  assert.ok(took >= 250 && took < 2000, `took ${took} ms`);
+});
+
+test('a wrong key fails at once, without waiting', async () => {
+  let calls = 0;
+  const local = createLocalJWKSet({ keys: [keys.esJwk] });
+  const counting = (...args) => { calls += 1; return local(...args); };
+  const verify = createVerifier(settings, waitForKeys(counting, { waitMs: 5000, retryMs: 50 }));
+  const started = Date.now();
+  await assert.rejects(verify(await token({}, { key: keys.other })), (error) => error.kind === 'invalid');
+  assert.equal(calls, 1);
+  assert.ok(Date.now() - started < 1000);
 });
 
 test('an unexpected error gives a generic 500', async () => {

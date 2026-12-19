@@ -90,7 +90,7 @@ export function createApp({ settings, apps, verify, files, log = logEvent }) {
     } catch (error) {
       if (error instanceof AuthError && error.kind === 'unavailable') {
         log('sso_unavailable', { reason: error.reason });
-        return json(req, res, 503, { error: 'sign_in_unavailable' });
+        return json(req, res, 503, { error: 'sign_in_unavailable' }, { 'Retry-After': '5' });
       }
       const kind = error instanceof AuthError ? error.kind : 'invalid';
       // SEC-17: a rejected token is a security event. Only the reason is
