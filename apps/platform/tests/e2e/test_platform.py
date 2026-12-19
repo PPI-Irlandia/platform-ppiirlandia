@@ -1,0 +1,467 @@
+#!/usr/bin/env python3
+"""End-to-end tests for the PPI Irlandia platform dashboard (apps/platform).
+
+Runs the real pieces together: PostgreSQL 17, the pinned Logto image the way
+the SSO deploys it (apps/sso/scripts/render_env.sh), and the platform image
+built from apps/platform with the settings from deploy/env.yaml. Logto is set
+up through its Management API exactly as docs/setup.md tells the admin
+(API resource, permission app:2fauth, roles, Single page app), with fake users.
+
+Member tokens come from Logto's token exchange (a test-only switch on the
+test app), because a browser sign-in cannot run here. The token is issued by
+the same code path and carries the same claims and role-filtered permissions.
+Production keeps token exchange off (docs/setup.md).
+
+Every value is made up: *.test host names, fake user names, random secrets
+made for this run. Run with tests/run.sh (needs docker, yq or PyYAML and
+Python 3.10+). Tests run in order and share one set of containers.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import http.client
+import json
+import os
+import secrets
+import subprocess
+import sys
+import time
+import unittest
+import urllib.parse
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+APP_DIR = HERE.parent.parent
+SSO_DIR = APP_DIR.parent / "sso"
+
+PG_IMAGE = "docker.io/library/postgres:17.12-alpine3.25@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
+PLATFORM_IMAGE = os.environ.get("PLATFORM_IMAGE", "ppi-platform:ci")
+
+
+def _logto_image() -> str:
+    for line in (SSO_DIR / "deploy" / "image.txt").read_text().splitlines():
+        if line.strip() and not line.startswith("#"):
+            return line.strip()
+    raise AssertionError("apps/sso/deploy/image.txt has no image")
+
+
+LOGTO_IMAGE = _logto_image()
+
+NET = "ppiplat-net"
+DB = "ppiplat-db"
+SSO = "ppiplat-sso"
+WEB = "ppiplat-web"
+SSO_PORT = 18180
+WEB_PORT = 18190
+# Inside the docker network the containers reach each other by these names,
+# on the container port 8080. From the host we connect to 127.0.0.1 and send
+# the same Host header.
+SSO_HOST = "sso.test:8080"
+WEB_HOST = "platform.test:8080"
+ENDPOINT = f"http://{SSO_HOST}"
+PUBLIC_URL = f"http://{WEB_HOST}"
+MGMT_RESOURCE = "https://default.logto.app/api"
+TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"
+START_TIMEOUT = 300
+READY = '"event":"ready"'
+
+
+class S:
+    """Shared state for the whole run (made-up values only)."""
+
+    db_password = secrets.token_hex(16)
+    pg_password = secrets.token_hex(16)
+    m2m_id = "ppitestm2m" + secrets.token_hex(4)
+    m2m_secret = secrets.token_hex(24)
+    mgmt_token = ""
+    env: dict[str, str] = {}
+    resource = ""
+    resource_id = ""
+    scope_2fauth = ""
+    roles: dict[str, str] = {}
+    users: dict[str, str] = {}
+    spa_id = ""
+    other_spa_id = ""
+    notes: list[str] = []
+
+
+# ---------------------------------------------------------------- helpers --
+def run(*args: str, check: bool = True, timeout: int = 600, input_text: str | None = None, env: dict | None = None) -> subprocess.CompletedProcess:
+    proc = subprocess.run(list(args), capture_output=True, text=True, timeout=timeout, input=input_text, env=env)
+    if check and proc.returncode != 0:
+        # Command name and stderr tail only: arguments may hold (fake) secrets.
+        raise AssertionError(f"`{args[0]} {args[1] if len(args) > 1 else ''}` failed ({proc.returncode}): {proc.stderr[-2000:]}")
+    return proc
+
+
+def docker(*args: str, **kw) -> subprocess.CompletedProcess:
+    return run("docker", *args, **kw)
+
+
+def yaml_to_dict(text: str) -> dict[str, str]:
+    try:
+        data = json.loads(run("yq", "-o=json", ".", input_text=text).stdout)
+    except FileNotFoundError:
+        import yaml  # type: ignore[import-not-found]
+
+        data = yaml.safe_load(text)
+    assert all(isinstance(v, str) for v in data.values()), "every setting must be a string"
+    return data
+
+
+def request(port: int, host: str, path: str, method: str = "GET", headers: dict | None = None, body: bytes | None = None) -> tuple[int, dict, bytes]:
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+    try:
+        conn.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+        conn.putheader("Host", host)
+        for name, value in (headers or {}).items():
+            conn.putheader(name, value)
+        if body is not None:
+            conn.putheader("Content-Length", str(len(body)))
+        conn.endheaders(body)
+        res = conn.getresponse()
+        return res.status, {k.lower(): v for k, v in res.getheaders()}, res.read()
+    finally:
+        conn.close()
+
+
+def sso(path: str, method: str = "GET", headers: dict | None = None, body: bytes | None = None):
+    return request(SSO_PORT, SSO_HOST, path, method, headers, body)
+
+
+def web(path: str, method: str = "GET", headers: dict | None = None):
+    return request(WEB_PORT, WEB_HOST, path, method, headers)
+
+
+def form(data: dict[str, str]) -> bytes:
+    return urllib.parse.urlencode(data).encode()
+
+
+def token_request(data: dict[str, str], basic: tuple[str, str] | None = None) -> dict:
+    headers = {"Content-Type": "application/x-www-form-urlencoded"}
+    if basic:
+        headers["Authorization"] = "Basic " + base64.b64encode(f"{basic[0]}:{basic[1]}".encode()).decode()
+    status, _, body = sso("/oidc/token", "POST", headers, form(data))
+    if status != 200:
+        raise AssertionError(f"token request failed: {status} {body[:400]!r}")
+    return json.loads(body)
+
+
+def mgmt(method: str, path: str, payload: object | None = None, expect: tuple[int, ...] = (200, 201, 204)) -> object:
+    headers = {"Authorization": f"Bearer {S.mgmt_token}"}
+    body = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        body = json.dumps(payload).encode()
+    status, _, raw = sso(f"/api{path}", method, headers, body)
+    if status not in expect:
+        raise AssertionError(f"{method} /api{path}: {status} {raw[:400]!r}")
+    return json.loads(raw) if raw else None
+
+
+def member_token(user: str, client_id: str | None = None, scopes: str = "app:2fauth", resource: str | None = None) -> str:
+    """An access token for a fake member, as the dashboard would get it."""
+    subject = mgmt("POST", "/subject-tokens", {"userId": S.users[user]})["subjectToken"]  # type: ignore[index]
+    result = token_request({
+        "grant_type": TOKEN_EXCHANGE,
+        "client_id": client_id or S.spa_id,
+        "subject_token": subject,
+        "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+        "resource": resource or S.resource,
+        "scope": scopes,
+    })
+    return result["access_token"]
+
+
+def claims(token: str) -> dict:
+    part = token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+
+
+def apps_for(token: str) -> tuple[int, list[str] | None]:
+    status, _, body = web("/api/apps", headers={"Authorization": f"Bearer {token}"})
+    if status != 200:
+        return status, None
+    return status, [app["id"] for app in json.loads(body)["apps"]]
+
+
+def logs(name: str) -> str:
+    out = docker("logs", name, check=False)
+    return out.stdout + out.stderr
+
+
+def wait_for(name: str, marker: str) -> float:
+    started = time.time()
+    while time.time() - started < START_TIMEOUT:
+        text = logs(name)
+        if marker in text:
+            return time.time() - started
+        state = docker("inspect", "-f", "{{.State.Running}}", name, check=False).stdout.strip()
+        if state != "true":
+            raise AssertionError(f"{name} stopped while starting:\n{text[-3000:]}")
+        time.sleep(2)
+    raise AssertionError(f"{name} not ready after {START_TIMEOUT}s:\n{logs(name)[-3000:]}")
+
+
+def start_container(name: str, image: str, env: dict[str, str], port: int, alias: str,
+                    extra: list[str] | None = None, command: list[str] | None = None) -> None:
+    args = ["run", "-d", "--name", name, "--network", NET, "--network-alias", alias, "-p", f"127.0.0.1:{port}:8080"]
+    for key in env:
+        args += ["-e", key]  # value comes from the environment, not the command line
+    args += extra or []
+    args.append(image)
+    args += command or []
+    docker(*args, env={**os.environ, **env})
+
+
+def platform_env() -> dict[str, str]:
+    """deploy/env.yaml plus what the deploy adds, with test addresses."""
+    env = yaml_to_dict((APP_DIR / "deploy" / "env.yaml").read_text())
+    env.update(LOGTO_ENDPOINT=ENDPOINT, PUBLIC_URL=PUBLIC_URL, LOGTO_APP_ID=S.spa_id)
+    return env
+
+
+def cleanup() -> None:
+    for name in (WEB, SSO, DB):
+        run("docker", "rm", "-f", "-v", name, check=False)
+    run("docker", "network", "rm", NET, check=False)
+
+
+# ------------------------------------------------------------------ tests --
+class PlatformTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cleanup()
+        docker("network", "create", NET)
+        docker("run", "-d", "--name", DB, "--network", NET, "-e", "POSTGRES_PASSWORD", PG_IMAGE,
+               env={**os.environ, "POSTGRES_PASSWORD": S.pg_password})
+        for _ in range(2):  # the image restarts postgres once after init
+            for _ in range(60):
+                if docker("exec", DB, "pg_isready", "-U", "postgres", check=False).returncode == 0:
+                    break
+                time.sleep(1)
+            time.sleep(2)
+        docker("exec", "-i", DB, "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-f", "-", input_text=(
+            f"create role logto login createrole password '{S.db_password}';\n"
+            "create database logto owner logto;\n"
+        ))
+        sso_env = yaml_to_dict(run("bash", str(SSO_DIR / "scripts" / "render_env.sh"), "core").stdout)
+        sso_env.update(ENDPOINT=ENDPOINT, ADMIN_ENDPOINT="http://super-sso.test:8081")
+        sso_env["DB_URL"] = f"postgresql://logto:{S.db_password}@{DB}:5432/logto"
+        start_container(SSO, LOGTO_IMAGE, sso_env, SSO_PORT, "sso.test",
+                        extra=["--memory", "1g", "--entrypoint", "sh"],
+                        command=["-c", 'exec node -e "$PPI_RUN_JS"'])
+        S.notes.append(f"logto start: {wait_for(SSO, 'ppi-run: core ready on port 8080'):.0f}s")
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        if os.environ.get("KEEP_CONTAINERS") != "1":
+            cleanup()
+
+    # -------------------------------------------- Logto set-up (setup.md) --
+    def test_01_management_access_for_the_test(self) -> None:
+        """A test-only machine app with the seeded Management API role. The
+        real admin uses the Logto console instead."""
+        sql = (
+            "insert into applications (tenant_id, id, name, secret, type, oidc_client_metadata) values "
+            "('default', :'id', 'Test only M2M', :'secret', 'MachineToMachine', '{\"redirectUris\":[],\"postLogoutRedirectUris\":[]}');\n"
+            "insert into application_secrets (tenant_id, application_id, name, value) values ('default', :'id', 'test', :'secret');\n"
+            "insert into applications_roles (tenant_id, id, application_id, role_id) "
+            "select 'default', 'ppitestm2mrole', :'id', id from roles where tenant_id = 'default' and name = 'Logto Management API access';\n"
+        )
+        docker("exec", "-i", DB, "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "logto",
+               "-v", f"id={S.m2m_id}", "-v", f"secret={S.m2m_secret}", "-f", "-", input_text=sql)
+        result = token_request({"grant_type": "client_credentials", "resource": MGMT_RESOURCE, "scope": "all"},
+                               basic=(S.m2m_id, S.m2m_secret))
+        S.mgmt_token = result["access_token"]
+        self.assertIn("all", result.get("scope", ""))
+
+    def test_02_api_resource_and_permission(self) -> None:
+        S.env = platform_env()
+        S.resource = S.env["APPS_RESOURCE"]
+        resource = mgmt("POST", "/resources", {"name": "PPI Platform apps", "indicator": S.resource})
+        S.resource_id = resource["id"]  # type: ignore[index]
+        self.assertEqual(resource["accessTokenTtl"], 3600)  # type: ignore[index]
+        scope = mgmt("POST", f"/resources/{S.resource_id}/scopes", {"name": "app:2fauth", "description": "Show 2FAuth on the dashboard"})
+        S.scope_2fauth = scope["id"]  # type: ignore[index]
+
+    def test_03_roles(self) -> None:
+        for name, scope_ids in (("student", [S.scope_2fauth]), ("alumni", []), ("board", [S.scope_2fauth])):
+            role = mgmt("POST", "/roles", {"name": name, "description": f"Fake {name} role", "type": "User", **({"scopeIds": scope_ids} if scope_ids else {})})
+            S.roles[name] = role["id"]  # type: ignore[index]
+            self.assertFalse(role.get("isDefault", False))  # type: ignore[union-attr]
+
+    def test_04_single_page_apps(self) -> None:
+        def spa(name: str) -> str:
+            app = mgmt("POST", "/applications", {
+                "name": name,
+                "type": "SPA",
+                "oidcClientMetadata": {"redirectUris": [f"{PUBLIC_URL}/callback"], "postLogoutRedirectUris": [f"{PUBLIC_URL}/"]},
+                # Test only (see module docstring). Off in production.
+                "customClientMetadata": {"allowTokenExchange": True},
+            })
+            self.assertEqual(app["type"], "SPA")  # type: ignore[index]
+            return app["id"]  # type: ignore[index,return-value]
+
+        S.spa_id = spa("PPI Platform")
+        S.other_spa_id = spa("Some other app")
+
+    def test_05_fake_members(self) -> None:
+        for user, role in (("fake-student", "student"), ("fake-alumni", "alumni"), ("fake-board", "board"), ("fake-norole", None)):
+            created = mgmt("POST", "/users", {"username": user.replace("-", "_") + secrets.token_hex(2)})
+            S.users[user] = created["id"]  # type: ignore[index]
+            if role:
+                mgmt("POST", f"/users/{S.users[user]}/roles", {"roleIds": [S.roles[role]]})
+
+    def test_06_platform_starts(self) -> None:
+        S.env = platform_env()  # now with the app ID from test_04
+        start_container(WEB, PLATFORM_IMAGE, S.env, WEB_PORT, "platform.test")
+        S.notes.append(f"platform start: {wait_for(WEB, READY):.1f}s")
+
+    # ------------------------------------------------------ access rules --
+    def test_10_student_and_board_see_2fauth(self) -> None:
+        for user in ("fake-student", "fake-board"):
+            token = member_token(user)
+            self.assertIn("app:2fauth", claims(token)["scope"].split(), user)
+            self.assertEqual(apps_for(token), (200, ["2fauth"]), user)
+
+    def test_11_alumni_and_members_without_role_see_nothing(self) -> None:
+        for user in ("fake-alumni", "fake-norole"):
+            token = member_token(user)
+            self.assertNotIn("app:2fauth", claims(token).get("scope", "").split(), user)
+            self.assertEqual(apps_for(token), (200, []), user)
+
+    def test_12_ticking_a_permission_in_logto_shows_the_app(self) -> None:
+        """What IT does in the console (Roles > alumni > Permissions)."""
+        mgmt("POST", f"/roles/{S.roles['alumni']}/scopes", {"scopeIds": [S.scope_2fauth]})
+        self.assertEqual(apps_for(member_token("fake-alumni")), (200, ["2fauth"]))
+        mgmt("DELETE", f"/roles/{S.roles['alumni']}/scopes/{S.scope_2fauth}")
+        self.assertEqual(apps_for(member_token("fake-alumni")), (200, []))
+
+    def test_13_removing_a_role_from_a_member(self) -> None:
+        mgmt("DELETE", f"/users/{S.users['fake-board']}/roles/{S.roles['board']}")
+        self.assertEqual(apps_for(member_token("fake-board")), (200, []))
+
+    def test_14_permission_not_yet_in_logto(self) -> None:
+        """apps.json lists an app before IT created its permission."""
+        try:
+            token = member_token("fake-student", scopes="app:2fauth app:not-created-yet")
+        except AssertionError as error:
+            S.notes.append(f"unknown permission refused by Logto: {str(error)[:200]}")
+            return
+        self.assertNotIn("app:not-created-yet", claims(token)["scope"].split())
+        self.assertEqual(apps_for(token), (200, ["2fauth"]))
+
+    # ------------------------------------------------------ token checks --
+    def test_20_token_format(self) -> None:
+        token = member_token("fake-student")
+        header = json.loads(base64.urlsafe_b64decode(token.split(".")[0] + "=="))
+        S.notes.append(f"access token alg={header.get('alg')} typ={header.get('typ')}")
+        self.assertIn(header["alg"], ("ES384", "RS256"))
+        self.assertEqual(header["typ"], "at+jwt")
+        body = claims(token)
+        self.assertEqual(body["iss"], f"{ENDPOINT}/oidc")
+        self.assertEqual(body["aud"], S.resource)
+        self.assertEqual(body["client_id"], S.spa_id)
+        self.assertEqual(body["sub"], S.users["fake-student"])
+        self.assertLessEqual(body["exp"] - body["iat"], 3600)
+
+    def test_21_token_for_another_app_is_refused(self) -> None:
+        token = member_token("fake-student", client_id=S.other_spa_id)
+        self.assertIn("app:2fauth", claims(token)["scope"].split())
+        self.assertEqual(apps_for(token), (401, None))
+
+    def test_22_other_logto_tokens_are_refused(self) -> None:
+        self.assertEqual(apps_for(S.mgmt_token), (401, None))
+        machine = token_request({"grant_type": "client_credentials", "resource": MGMT_RESOURCE, "scope": "all"},
+                                basic=(S.m2m_id, S.m2m_secret))["access_token"]
+        self.assertEqual(apps_for(machine), (401, None))
+        self.assertEqual(apps_for("not.a.token"), (401, None))
+        status, headers, _ = web("/api/apps")
+        self.assertEqual(status, 401)
+        self.assertEqual(headers.get("www-authenticate"), "Bearer")
+
+    # ------------------------------------------- sign-in set-up in Logto --
+    def test_30_sign_in_redirect_is_registered(self) -> None:
+        verifier = secrets.token_urlsafe(48)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+
+        def authorize(redirect_uri: str) -> tuple[int, str]:
+            query = urllib.parse.urlencode({
+                "client_id": S.spa_id, "redirect_uri": redirect_uri, "response_type": "code",
+                "scope": "openid offline_access profile app:2fauth", "resource": S.resource,
+                "code_challenge": challenge, "code_challenge_method": "S256", "state": "fake-state",
+                "prompt": "consent",
+            })
+            status, headers, _ = sso(f"/oidc/auth?{query}")
+            return status, headers.get("location", "")
+
+        status, location = authorize(f"{PUBLIC_URL}/callback")
+        self.assertIn(status, (302, 303))
+        self.assertIn("/sign-in", location)
+        status, location = authorize("http://evil.test/callback")
+        self.assertNotIn("/sign-in", location)
+        self.assertNotIn("evil.test", location)
+
+    def test_31_logto_allows_the_dashboard_origin_only(self) -> None:
+        """The page calls Logto's token endpoint from the browser (CORS)."""
+        def token_call(origin: str) -> tuple[str | None, bytes]:
+            _, headers, body = sso("/oidc/token", "POST", {"Origin": origin, "Content-Type": "application/x-www-form-urlencoded"},
+                                   form({"grant_type": "refresh_token", "client_id": S.spa_id, "refresh_token": "fake-refresh-token"}))
+            return headers.get("access-control-allow-origin"), body
+
+        allowed, _ = token_call(PUBLIC_URL)
+        self.assertEqual(allowed, PUBLIC_URL)
+        other, body = token_call("http://evil.test")
+        self.assertTrue(other != "http://evil.test" or b"origin" in body.lower(), body[:300])
+
+    # ---------------------------------------------------------- platform --
+    def test_40_page_config_and_headers(self) -> None:
+        status, headers, body = web("/")
+        self.assertEqual(status, 200)
+        self.assertIn(b'<script type="module" src="/app.js">', body)
+        self.assertIn(f"connect-src 'self' {ENDPOINT}", headers["content-security-policy"])
+        status, _, body = web("/config.json")
+        self.assertEqual(json.loads(body), {"endpoint": ENDPOINT, "appId": S.spa_id, "resource": S.resource, "scopes": ["app:2fauth"]})
+        status, headers, body = web("/app.js")
+        self.assertEqual(status, 200)
+        self.assertGreater(len(body), 10_000)
+        status, _, _ = web("/icons/2fauth.svg")
+        self.assertEqual(status, 200)
+
+    def test_41_runs_as_non_root_with_read_only_code(self) -> None:
+        self.assertNotEqual(docker("exec", WEB, "id", "-u").stdout.strip(), "0")
+        for path in ("/app/server/index.js", "/app/config/apps.json", "/app/dist/app.js"):
+            self.assertNotEqual(docker("exec", WEB, "test", "-w", path, check=False).returncode, 0, path)
+        self.assertNotEqual(docker("exec", WEB, "sh", "-c", "command -v npm", check=False).returncode, 0, "npm is in the image")
+
+    def test_42_no_member_data_in_logs(self) -> None:
+        text = logs(WEB)
+        for user_id in S.users.values():
+            self.assertNotIn(user_id, text)
+        self.assertNotIn("eyJ", text)  # no JWT
+        self.assertIn('"event":"token_rejected"', text)
+
+    def test_43_stops_quickly(self) -> None:
+        started = time.time()
+        docker("stop", "-t", "15", WEB)
+        self.assertLess(time.time() - started, 11, "must stop within Cloud Run's 10 s")
+        self.assertEqual(docker("inspect", "-f", "{{.State.ExitCode}}", WEB).stdout.strip(), "0", logs(WEB)[-2000:])
+
+    def test_44_bad_settings_refuse_to_start(self) -> None:
+        env = {**S.env, "LOGTO_ENDPOINT": "http://sso.example.com"}
+        args = ["run", "--rm"]
+        for key in env:
+            args += ["-e", key]
+        res = docker(*args, PLATFORM_IMAGE, env={**os.environ, **env}, check=False, timeout=60)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("LOGTO_ENDPOINT must use https://", res.stderr)
+
+
+if __name__ == "__main__":
+    result = unittest.main(exit=False, verbosity=2, failfast=True).result
+    for note in S.notes:
+        print("note:", note)
+    sys.exit(0 if result.wasSuccessful() else 1)

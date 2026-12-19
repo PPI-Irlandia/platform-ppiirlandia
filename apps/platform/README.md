@@ -1,0 +1,57 @@
+# Platform: PPI Irlandia member dashboard (`platform.ppiirlandia.com`)
+
+Members sign in with the PPI account ([apps/sso](../sso), Logto) and see the
+icons of the apps their role allows. Clicking an icon opens the app. Each
+app keeps its own login (2FAuth too); the dashboard only shows the way.
+
+```
+browser ──sign in (PKCE)──> sso.ppiirlandia.com (Logto)
+   │   <── access token: aud=https://platform.ppiirlandia.com/apps,
+   │                     scope = app:<id> for the member's roles only
+   └──GET /api/apps (Bearer token)──> ppi-ie-platform (this app)
+           checks the token, returns the apps whose permission it holds
+```
+
+- **No database, no secrets, no cookies.** Who sees what lives in Logto:
+  roles and their permissions ([docs/access-rules.md](docs/access-rules.md)).
+- **Deny by default.** No token, a wrong token or no permission: no apps.
+- App list: [`config/apps.json`](config/apps.json), one icon per app in
+  [`web/icons/`](web/icons). The server refuses to start if either is wrong.
+
+## Folders
+
+| Path | What |
+| --- | --- |
+| `server/` | Node server (no framework): settings, app list, token check, routes and security headers |
+| `web/` | The page: `index.html`, `style.css`, `main.js` (bundled with the Logto browser SDK into `dist/app.js`), icons |
+| `config/apps.json` | The apps the dashboard knows |
+| `deploy/env.yaml` | Plain Cloud Run settings (the deploy adds `LOGTO_APP_ID`) |
+| `tests/unit/` | Unit tests (`npm test`) |
+| `tests/e2e/` | End-to-end tests with a real Logto and fake users (`sh tests/run.sh`, needs Docker) |
+| `docs/` | [setup](docs/setup.md), [access rules](docs/access-rules.md), [data map](docs/data-map.md) |
+
+## Run locally
+
+Needs Node 26. Settings are in [`.env.example`](.env.example) (none is a
+secret).
+
+```sh
+npm ci --ignore-scripts
+npm run build
+npm test
+node --env-file=.env.example server/index.js   # http://localhost:8080
+```
+
+Sign-in needs a Logto with a matching Single page app; the end-to-end tests
+set one up in Docker.
+
+## Deploy
+
+`platform-deploy` runs after a human merges a change in `apps/platform` to
+`main`, and waits for approval in the `production` environment. It builds the
+image (base image through the Docker Hub mirror, same digest), pushes it to
+`ppi-ie-apps` and deploys the existing service `ppi-ie-platform` as the
+runtime account `ppi-ie-platform`. It never creates the service, never makes
+it public and sets no secrets. One-time admin steps: [docs/setup.md](docs/setup.md).
+
+Cost: Cloud Run free tier (scale to zero, at most 2 instances, 256 MiB).

@@ -14,6 +14,24 @@ updates:
       # Stay on PostgreSQL 18 (Neon runs 18).
       - dependency-name: "library/postgres"
         update-types: ["version-update:semver-major"]
+  # apps/platform: the Node base image and the npm packages (jose for the
+  # server; the Logto browser SDK and esbuild for the page script).
+  - package-ecosystem: "docker"
+    directory: "/apps/platform"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+    ignore:
+      # Stay on the Node LTS line; moving to the next LTS is a planned change.
+      - dependency-name: "library/node"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: "npm"
+    directory: "/apps/platform"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

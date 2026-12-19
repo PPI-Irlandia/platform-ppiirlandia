@@ -1,0 +1,96 @@
+# Tests for apps/platform (the member dashboard). Runs when the app, its
+# workflows or the Logto version and settings it is tested against change,
+# and weekly on main so that new vulnerabilities are caught even when nobody
+# changes the app.
+name: platform-ci
+
+on:
+  pull_request:
+    paths:
+      - "apps/platform/**"
+      - ".github/workflows/platform-*.yml"
+      - "apps/sso/deploy/**"
+      - "apps/sso/scripts/render_env.sh"
+      - "apps/sso/runtime/**"
+  schedule:
+    - cron: "41 6 * * 1" # Mondays 06:41 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: apps/platform
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Node version from the Dockerfile
+        id: node
+        run: |
+          set -eu
+          version="$(sed -n 's#^FROM docker.io/library/node:\([0-9.]*\)-.*#\1#p' Dockerfile | sort -u)"
+          [ "$(printf '%s\n' "$version" | wc -l)" = 1 ] || { echo "Both stages must use the same Node image"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+      - name: No secrets or build output committed
+        run: |
+          bad="$(git ls-files . | grep -E '(^|/)\.env(\..*)?$|(^|/)__pycache__/|\.pyc$|\.pem$|\.key$|(^|/)node_modules/|(^|/)dist/' | grep -v '\.env\.example$' || true)"
+          if [ -n "$bad" ]; then echo "Remove these files from git:"; echo "$bad"; exit 1; fi
+          # This service has no secrets: nothing may point it at Secret Manager.
+          if git grep -n -I -i -E 'secretmanager|--set-secrets|--update-secrets|secrets\.txt' -- . ../../.github/workflows/platform-*.yml ':!../../.github/workflows/platform-ci.yml'; then
+            echo "The platform must use no secrets."; exit 1
+          fi
+      - name: Shell scripts (shellcheck)
+        run: shellcheck tests/run.sh
+      - name: Install (exact versions, no install scripts)
+        run: npm ci --ignore-scripts --no-fund
+      - name: Known vulnerabilities in packages (high and critical)
+        run: npm audit --audit-level=high
+      - name: Syntax
+        run: |
+          npm run check
+          python -m py_compile tests/e2e/test_platform.py
+      - name: Unit tests
+        run: npm test
+      - name: Page script builds without eval (CSP script-src 'self')
+        run: |
+          npm run build
+          if grep -E -q '\beval\(|new Function\(' dist/app.js; then echo "dist/app.js uses eval or new Function"; exit 1; fi
+
+  test:
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: End-to-end tests with Logto (fake data only)
+        run: sh tests/run.sh
+      - name: Scan the platform image (fixable high and critical)
+        if: ${{ !cancelled() }}
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ppi-platform:ci
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table

@@ -1,0 +1,281 @@
+// Routes, security headers and the access-token check (SEC-10, SEC-19).
+// Uses keys and tokens made for this run; no real Logto, no real members.
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+
+import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
+
+import { checkApps } from '../../server/apps.js';
+import { createVerifier } from '../../server/auth.js';
+import { startServer } from '../../server/server.js';
+import { loadSettings } from '../../server/settings.js';
+
+const settings = loadSettings({
+  LOGTO_ENDPOINT: 'https://sso.example.com',
+  LOGTO_APP_ID: 'fakeplatformapp0001',
+  APPS_RESOURCE: 'https://platform.example.com/apps',
+  PUBLIC_URL: 'https://platform.example.com',
+});
+const ICON = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>');
+const apps = checkApps({
+  apps: [
+    { id: 'fake-a', name: 'Fake A', url: 'https://a.example.com/' },
+    { id: 'fake-b', name: 'Fake B', description: 'Second fake app', url: 'https://b.example.com/' },
+  ],
+}, () => ICON);
+const files = {
+  html: Buffer.from('<!doctype html><title>fake page</title>'),
+  css: Buffer.from('body{}'),
+  js: Buffer.from('console.log(1)'),
+};
+
+const keys = {};
+const logged = [];
+let server;
+let base;
+
+async function makeKey(alg, kid) {
+  const { privateKey, publicKey } = await generateKeyPair(alg);
+  return { privateKey, jwk: { ...(await exportJWK(publicKey)), kid, alg, use: 'sig' } };
+}
+
+function token(claims = {}, { key = keys.es, alg = 'ES384', kid = 'k-es', typ = 'at+jwt', exp = '10m' } = {}) {
+  const payload = {
+    iss: settings.issuer,
+    aud: settings.resource,
+    sub: 'fakeuser0001',
+    client_id: settings.appId,
+    scope: '',
+    ...claims,
+  };
+  for (const [name, value] of Object.entries(payload)) {
+    if (value === undefined) delete payload[name];
+  }
+  let jwt = new SignJWT(payload).setProtectedHeader({ alg, kid, typ }).setIssuedAt();
+  if (exp) jwt = jwt.setExpirationTime(exp);
+  return jwt.sign(key);
+}
+
+async function get(path, { method = 'GET', headers = {} } = {}) {
+  const res = await fetch(`${base}${path}`, { method, headers, redirect: 'manual' });
+  const body = await res.text();
+  return { status: res.status, headers: res.headers, body };
+}
+
+async function appsFor(bearer) {
+  const res = await get('/api/apps', { headers: { Authorization: `Bearer ${bearer}` } });
+  return { ...res, json: res.status === 200 ? JSON.parse(res.body) : null };
+}
+
+before(async () => {
+  const es = await makeKey('ES384', 'k-es');
+  const rs = await makeKey('RS256', 'k-rs');
+  const other = await makeKey('ES384', 'k-es');
+  keys.es = es.privateKey;
+  keys.rs = rs.privateKey;
+  keys.other = other.privateKey; // same kid, not in the key set
+  const keySet = createLocalJWKSet({ keys: [es.jwk, rs.jwk] });
+  server = startServer({
+    settings,
+    apps,
+    verify: createVerifier(settings, keySet),
+    files,
+    log: (event, fields) => logged.push(JSON.stringify({ event, ...fields })),
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(() => new Promise((resolve) => server.close(resolve)));
+
+// ------------------------------------------------------------ apps list --
+test('a token with app:fake-a shows only Fake A', async () => {
+  const res = await appsFor(await token({ scope: 'app:fake-a' }));
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.json, {
+    apps: [{ id: 'fake-a', name: 'Fake A', description: '', url: 'https://a.example.com/', icon: '/icons/fake-a.svg' }],
+  });
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+});
+
+test('both permissions show both apps; RS256 keys work too', async () => {
+  const res = await appsFor(await token({ scope: 'app:fake-a app:fake-b' }, { key: keys.rs, alg: 'RS256', kid: 'k-rs' }));
+  assert.deepEqual(res.json.apps.map((a) => a.id), ['fake-a', 'fake-b']);
+});
+
+test('deny by default: no, unknown or look-alike permissions show nothing', async () => {
+  for (const scope of [undefined, '', 'openid profile', 'app:nope', 'app:fake-a2', 'APP:FAKE-A', 'app:fake', 'all']) {
+    const res = await appsFor(await token({ scope }));
+    assert.equal(res.status, 200, String(scope));
+    assert.deepEqual(res.json.apps, [], String(scope));
+  }
+});
+
+// -------------------------------------------------------- token refused --
+test('no token: 401 with WWW-Authenticate, nothing logged', async () => {
+  const before = logged.length;
+  const res = await get('/api/apps');
+  assert.equal(res.status, 401);
+  assert.equal(res.headers.get('www-authenticate'), 'Bearer');
+  assert.deepEqual(JSON.parse(res.body), { error: 'sign_in_required' });
+  assert.equal(logged.length, before);
+});
+
+test('tokens that are not ours are refused (401)', async () => {
+  const cases = {
+    'wrong issuer': await token({ iss: 'https://evil.example.com/oidc' }),
+    'wrong audience': await token({ aud: 'https://default.logto.app/api', scope: 'app:fake-a' }),
+    'no audience (ID token-like)': await token({ aud: undefined, scope: 'app:fake-a' }),
+    'other Logto app': await token({ client_id: 'someotherapp0001', scope: 'app:fake-a' }),
+    'no client_id': await token({ client_id: undefined, scope: 'app:fake-a' }),
+    'no subject (machine token)': await token({ sub: undefined, scope: 'app:fake-a' }),
+    'empty subject': await token({ sub: '', scope: 'app:fake-a' }),
+    'expired': await token({ scope: 'app:fake-a' }, { exp: Math.floor(Date.now() / 1000) - 60 }),
+    'no expiry': await token({ scope: 'app:fake-a' }, { exp: null }),
+    'ID token type': await token({ scope: 'app:fake-a' }, { typ: 'JWT' }),
+    'unknown key': await token({ scope: 'app:fake-a' }, { key: keys.other }),
+    'symmetric HS256': await new SignJWT({ iss: settings.issuer, aud: settings.resource, sub: 'x', client_id: settings.appId, scope: 'app:fake-a' })
+      .setProtectedHeader({ alg: 'HS256', kid: 'k-es', typ: 'at+jwt' }).setIssuedAt().setExpirationTime('10m')
+      .sign(new TextEncoder().encode('fake-shared-secret-for-tests-only-0000')),
+  };
+  const unsigned = `${Buffer.from(JSON.stringify({ alg: 'none', typ: 'at+jwt' })).toString('base64url')}.${Buffer.from(JSON.stringify({ iss: settings.issuer, aud: settings.resource, sub: 'x', client_id: settings.appId, scope: 'app:fake-a', exp: 9999999999 })).toString('base64url')}.`;
+  cases['alg none'] = unsigned;
+  const good = await token({ scope: 'app:fake-a' });
+  const [h, p, s] = good.split('.');
+  const forged = JSON.parse(Buffer.from(p, 'base64url'));
+  forged.scope = 'app:fake-a app:fake-b';
+  cases['changed payload'] = `${h}.${Buffer.from(JSON.stringify(forged)).toString('base64url')}.${s}`;
+
+  for (const [name, bad] of Object.entries(cases)) {
+    const res = await appsFor(bad);
+    assert.equal(res.status, 401, name);
+    assert.equal(res.body, '{"error":"sign_in_required"}', name);
+  }
+});
+
+test('malformed Authorization headers are refused (401)', async () => {
+  const good = await token({ scope: 'app:fake-a' });
+  for (const header of [`Basic ${good}`, `bearer ${good}`, `Bearer  ${good}`, `Bearer ${good} extra`, 'Bearer abc', `Bearer ${'a'.repeat(9000)}.b.c`, 'Bearer a.b.c$']) {
+    const res = await get('/api/apps', { headers: { Authorization: header } });
+    assert.equal(res.status, 401, header.slice(0, 30));
+  }
+});
+
+test('refusals are logged with a reason only: no token, no member ID', async () => {
+  logged.length = 0;
+  const bad = await token({ iss: 'https://evil.example.com/oidc', sub: 'fakeuser-secret-id' });
+  await appsFor(bad);
+  assert.equal(logged.length, 1);
+  assert.match(logged[0], /"event":"token_rejected"/);
+  assert.ok(!logged[0].includes(bad.split('.')[1]), 'token logged');
+  assert.ok(!logged[0].includes('fakeuser-secret-id'), 'member ID logged');
+});
+
+test('Logto unreachable: 503, still no apps', async () => {
+  const unreachable = createVerifier({ ...settings, jwksUrl: 'http://127.0.0.1:9/oidc/jwks' });
+  const local = startServer({ settings, apps, verify: unreachable, files, log: () => {} });
+  await new Promise((resolve) => local.listen(0, '127.0.0.1', resolve));
+  try {
+    const res = await fetch(`http://127.0.0.1:${local.address().port}/api/apps`, {
+      headers: { Authorization: `Bearer ${await token({ scope: 'app:fake-a' })}` },
+    });
+    assert.equal(res.status, 503);
+    assert.deepEqual(await res.json(), { error: 'sign_in_unavailable' });
+  } finally {
+    await new Promise((resolve) => local.close(resolve));
+  }
+});
+
+test('an unexpected error gives a generic 500', async () => {
+  const broken = startServer({
+    settings,
+    apps,
+    verify: async () => ({ get scope() { throw new Error('internal detail /srv/secret/path'); } }),
+    files,
+    log: () => {},
+  });
+  await new Promise((resolve) => broken.listen(0, '127.0.0.1', resolve));
+  try {
+    const res = await fetch(`http://127.0.0.1:${broken.address().port}/api/apps`, {
+      headers: { Authorization: `Bearer ${await token()}` },
+    });
+    assert.equal(res.status, 500);
+    const body = await res.text();
+    assert.equal(body, 'Something went wrong\n');
+  } finally {
+    await new Promise((resolve) => broken.close(resolve));
+  }
+});
+
+// --------------------------------------------------------------- routes --
+test('page, callback, script, styles, config and icons', async () => {
+  for (const path of ['/', '/callback', '/callback?code=fake&state=fake']) {
+    const res = await get(path);
+    assert.equal(res.status, 200, path);
+    assert.equal(res.body, files.html.toString(), path);
+    assert.match(res.headers.get('content-type'), /^text\/html/);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+  }
+  assert.equal((await get('/app.js')).body, files.js.toString());
+  assert.match((await get('/app.js')).headers.get('content-type'), /^text\/javascript/);
+  assert.equal((await get('/style.css')).body, files.css.toString());
+  const icon = await get('/icons/fake-a.svg');
+  assert.equal(icon.status, 200);
+  assert.equal(icon.headers.get('content-type'), 'image/svg+xml');
+  const config = JSON.parse((await get('/config.json')).body);
+  assert.deepEqual(config, {
+    endpoint: 'https://sso.example.com',
+    appId: 'fakeplatformapp0001',
+    resource: 'https://platform.example.com/apps',
+    scopes: ['app:fake-a', 'app:fake-b'],
+  });
+});
+
+test('security headers on every response', async () => {
+  for (const path of ['/', '/api/apps', '/nope', '/icons/fake-a.svg', '/config.json']) {
+    const { headers } = await get(path);
+    const csp = headers.get('content-security-policy');
+    assert.match(csp, /default-src 'none'/, path);
+    assert.match(csp, /script-src 'self'(;|$)/, path);
+    assert.match(csp, /connect-src 'self' https:\/\/sso\.example\.com(;|$)/, path);
+    assert.match(csp, /frame-ancestors 'none'/, path);
+    assert.ok(!csp.includes('unsafe'), path);
+    assert.equal(headers.get('strict-transport-security'), 'max-age=31536000', path);
+    assert.equal(headers.get('x-content-type-options'), 'nosniff', path);
+    assert.equal(headers.get('referrer-policy'), 'no-referrer', path);
+    assert.equal(headers.get('x-frame-options'), 'DENY', path);
+    assert.equal(headers.get('access-control-allow-origin'), null, path);
+    assert.equal(headers.get('set-cookie'), null, path);
+  }
+});
+
+test('anything else is 404; no path reaches a file', async () => {
+  for (const path of [
+    '/index.html', '/web/index.html', '/server/index.js', '/package.json', '/config/apps.json',
+    '/icons/nope.svg', '/icons/../server/index.js', '/icons/%2e%2e/server/index.js', '/icons/fake-a.svg/',
+    '/icons/FAKE-A.svg', '/%2e%2e/%2e%2e/etc/passwd', '/config.json/', '/api/apps/', '/api', '/dist/app.js',
+  ]) {
+    assert.equal((await get(path)).status, 404, path);
+  }
+});
+
+test('only GET and HEAD', async () => {
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
+    for (const path of ['/', '/api/apps']) {
+      const res = await get(path, { method });
+      assert.equal(res.status, 405, `${method} ${path}`);
+      assert.equal(res.headers.get('allow'), 'GET, HEAD');
+    }
+  }
+  const head = await get('/', { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.body, '');
+});
+
+test('plain http goes to the fixed public address (no open redirect)', async () => {
+  for (const path of ['/', '//evil.example.com/', '/callback?code=x']) {
+    const res = await get(path, { headers: { 'X-Forwarded-Proto': 'http' } });
+    assert.equal(res.status, 301, path);
+    assert.equal(res.headers.get('location'), 'https://platform.example.com/', path);
+  }
+});

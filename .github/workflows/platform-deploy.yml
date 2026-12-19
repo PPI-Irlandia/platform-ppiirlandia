@@ -1,0 +1,122 @@
+# Deploys apps/platform (the member dashboard) to the existing Cloud Run
+# service ppi-ie-platform after a human merges to main. Runs only when
+# apps/platform changes, so other apps are never redeployed.
+# Uses Workload Identity Federation: no Google keys are stored in GitHub.
+# It never creates the service, never changes who may call it (no
+# --allow-unauthenticated) and sets no secrets: this service has none.
+name: platform-deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/platform/**"
+      - ".github/workflows/platform-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      REGION: europe-west1
+      SERVICE: ppi-ie-platform
+      RUNTIME_SA_NAME: ppi-ie-platform
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check settings and render them
+        env:
+          DEPLOY_SA: ${{ vars.PLATFORM_DEPLOY_SA }}
+          LOGTO_APP_ID: ${{ vars.PLATFORM_LOGTO_APP_ID }}
+        run: |
+          set -eu
+          [ -n "$PROJECT" ] || { echo "::error::Variable GCP_PROJECT_ID is not set"; exit 1; }
+          [ -n "$DEPLOY_SA" ] || { echo "::error::Variable PLATFORM_DEPLOY_SA is not set (apps/platform/docs/setup.md)"; exit 1; }
+          # The Logto app ID is public (it is in every sign-in link). Same
+          # rule as server/settings.js, so a typo fails here, not at sign-in.
+          if ! printf '%s' "$LOGTO_APP_ID" | grep -Eqx '[a-z0-9]{8,64}'; then
+            echo "::error::Variable PLATFORM_LOGTO_APP_ID is missing or not a Logto app ID (apps/platform/docs/setup.md)"; exit 1
+          fi
+          if grep -q '^LOGTO_APP_ID:' apps/platform/deploy/env.yaml; then
+            echo "::error::LOGTO_APP_ID belongs in the GitHub variable, not deploy/env.yaml"; exit 1
+          fi
+          { cat apps/platform/deploy/env.yaml; printf 'LOGTO_APP_ID: "%s"\n' "$LOGTO_APP_ID"; } > "$RUNNER_TEMP/env.yaml"
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.PLATFORM_DEPLOY_SA }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: The service exists
+        run: |
+          set -eu
+          if ! gcloud run services describe "$SERVICE" --project="$PROJECT" --region="$REGION" --format='value(metadata.name)' > /dev/null; then
+            echo "::error::Service $SERVICE does not exist. The admin creates it (apps/platform/docs/setup.md); this workflow never does."
+            exit 1
+          fi
+
+      - name: Pull the base image through the Docker Hub mirror (same digest)
+        run: |
+          set -eu
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          mirror="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-dockerhub"
+          f=apps/platform/Dockerfile
+          # Every FROM line must be pinned by digest, move to the mirror, and
+          # keep the same digest.
+          before="$(grep '^FROM ' "$f" | sed 's/.*@//')"
+          if grep '^FROM ' "$f" | grep -qv '@sha256:'; then echo "$f: base image is not pinned by digest"; exit 1; fi
+          sed -i "s#^FROM docker.io/#FROM ${mirror}/#" "$f"
+          after="$(grep '^FROM ' "$f" | sed 's/.*@//')"
+          if grep '^FROM ' "$f" | grep -qv "^FROM ${mirror}/"; then echo "$f: FROM is not on the mirror"; exit 1; fi
+          [ "$before" = "$after" ] || { echo "$f: digest changed"; exit 1; }
+
+      - name: Build and push the image
+        id: image
+        run: |
+          set -eu
+          ref="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-apps/platform:${GITHUB_SHA}"
+          docker build -t "$ref" apps/platform
+          docker push "$ref"
+          echo "digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$ref")" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy (stays private or public as it was)
+        env:
+          IMAGE: ${{ steps.image.outputs.digest }}
+        run: |
+          set -eu
+          # --clear-secrets: this service must never read Secret Manager.
+          gcloud run deploy "$SERVICE" --project="$PROJECT" --region="$REGION" \
+            --image="$IMAGE" \
+            --service-account="${RUNTIME_SA_NAME}@${PROJECT}.iam.gserviceaccount.com" \
+            --env-vars-file="$RUNNER_TEMP/env.yaml" \
+            --clear-secrets \
+            --port=8080 \
+            --cpu=1 --memory=256Mi \
+            --concurrency=80 --timeout=30 \
+            --min-instances=0 --max-instances=2 \
+            --cpu-throttling \
+            --quiet
+          policy="$(gcloud run services get-iam-policy "$SERVICE" --project="$PROJECT" --region="$REGION" --format=json)"
+          if printf '%s' "$policy" | grep -q '"allUsers"'; then access="public"; else access="private (the admin makes it public after the first check, docs/setup.md)"; fi
+          {
+            echo "Deployed \`$IMAGE\`"
+            echo ""
+            echo "Service access: $access"
+          } >> "$GITHUB_STEP_SUMMARY"
