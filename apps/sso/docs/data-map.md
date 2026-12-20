@@ -54,7 +54,7 @@ that sign sign-in tokens and the Brevo SMTP key ([backup-plan.md](backup-plan.md
 | --- | --- | --- |
 | Cloud Run request logs (IP, full URL, browser) | Every request | **Not kept**: excluded before the service is public ([setup.md](setup.md) step 5) |
 | Cloud Logging, app output | Start-up and error messages. `run.js` removes Logto's request lines, email addresses and the base-role password before they are written | Bucket default (30 days). Treat as personal data: an unexpected error could still contain some |
-| GitHub Actions | `sso-log-purge`: only the number of deleted rows | GitHub's default (90 days) |
+| GitHub Actions | `sso-log-purge`: only the number of deleted rows. `sso-config`: names of apps, roles, permissions and sign-in settings, never users, secrets or Logto's error messages | GitHub's default (90 days) |
 
 ## Access
 
@@ -66,6 +66,7 @@ that sign sign-in tokens and the Brevo SMTP key ([backup-plan.md](backup-plan.md
 | Google Cloud project owners | Database URL secret, logs, services | Google Cloud console, audited |
 | Neon project members | The whole database | Neon console |
 | `logto_purge` role (GitHub Actions) | Can only run the clean-up function | `SSO_PURGE_DB_URL` secret |
+| `ppi-config-ci` app (GitHub Actions, `sso-config`) | Logto Management API, all of it (Logto OSS has no narrower key). The script only reads and changes apps, API resources, roles and sign-in settings, never users ([settings-as-code.md](settings-as-code.md)) | `SSO_CONFIG_APP_SECRET`, only in the `production` environment; every run needs a reviewer |
 | GitHub / CI | Code and **fake** test data only | Public repository |
 
 ## Third parties (processors and recipients)

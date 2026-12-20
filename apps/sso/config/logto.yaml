@@ -1,0 +1,64 @@
+# Logto settings for https://sso.ppiirlandia.com, as code.
+#
+# Change this file in a pull request. After the merge, the sso-config
+# workflow waits for approval in the `production` environment, prints what
+# will change, then applies it (../docs/settings-as-code.md).
+#
+# Only what is written here is managed. Anything else in Logto (other apps,
+# roles, permissions) is listed by the workflow and left as it is. Nothing is
+# deleted unless it is named under `remove:` at the end.
+#
+# Never here: users and their roles (member data, done in the console),
+# secrets (the Brevo SMTP key stays in the console, ../docs/email.md),
+# Logto's own Management API and machine-to-machine apps.
+
+signInExperience:
+  # Members are added by admins; no self-registration (setup.md step 4).
+  signInMode: SignIn
+  privacyPolicyUrl: https://sso.ppiirlandia.com/ppi/privacy
+  # Step 9 (docs/email.md, docs/branding.md) goes here once the email
+  # connector exists in the console: signUp / signIn for email codes, and
+  # branding.logoUrl / darkLogoUrl on a PPI-controlled https:// address.
+
+resources:
+  # Decides which apps a member sees on platform.ppiirlandia.com
+  # (apps/platform/docs/access-rules.md). Permission names are app:<id>,
+  # with the same id as in apps/platform/config/apps.json.
+  - name: PPI Platform apps
+    indicator: https://platform.ppiirlandia.com/apps
+    accessTokenTtl: 3600
+    permissions:
+      - name: "app:2fauth"
+        description: Show 2FAuth on the dashboard
+
+roles:
+  # User roles, never default roles (the script enforces both).
+  # Add `permissions:` to a role to manage its ticks from here, for example
+  #   permissions:
+  #     https://platform.ppiirlandia.com/apps: ["app:2fauth"]
+  # Only the resources listed under a role are compared; without
+  # `permissions:` the role keeps whatever is ticked in the console.
+  - name: student
+    description: Active Indonesian students in Ireland
+  - name: alumni
+    description: Former students (limited apps)
+  - name: board
+    description: PPI Irlandia board
+
+applications:
+  - name: PPI Platform
+    type: SPA
+    description: Member dashboard at platform.ppiirlandia.com
+    redirectUris:
+      - https://platform.ppiirlandia.com/callback
+    postLogoutRedirectUris:
+      - https://platform.ppiirlandia.com/
+    # Must stay off (apps/platform/docs/access-rules.md).
+    allowTokenExchange: false
+
+# remove:
+#   applications: ["Old app"]
+#   roles: ["old-role"]
+#   resources: ["https://old.example/api"]
+#   permissions:
+#     https://platform.ppiirlandia.com/apps: ["app:old"]
