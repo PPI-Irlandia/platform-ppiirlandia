@@ -3,6 +3,10 @@
 //
 //   GET /, /callback     the dashboard page (web/index.html)
 //   GET /app.js          the page's script (built from web/main.js)
+//   GET /akun/, /akun/pengaturan, /akun/callback (/akun redirects to /akun/)
+//                        the account pages: consent screen and settings
+//                        (web/akun.html, its own Logto app "PPI Akun")
+//   GET /akun.js         their script (built from web/akun.js)
 //   GET /style.css       styles
 //   GET /icons/<id>.svg  icon of an app in config/apps.json
 //   GET /config.json     Logto settings for the page (no secrets)
@@ -10,13 +14,16 @@
 //
 // Only GET and HEAD are accepted, so there is nothing to protect from CSRF.
 // /api/apps reads the token from the Authorization header, never a cookie.
-// The server sets no cookies and keeps nothing about members.
+// The server sets no cookies and keeps nothing about members. The account
+// pages save the member's choices straight at Logto (Account API) with the
+// member's own sign-in; nothing of it passes through this server.
 
 import { createServer } from 'node:http';
 
 import { AuthError, allowedApps, bearerToken } from './auth.js';
 
 const PAGE_ROUTES = new Set(['/', '/callback']);
+const ACCOUNT_ROUTES = new Set(['/akun/', '/akun/pengaturan', '/akun/callback']);
 const ICON_ROUTE = /^\/icons\/([a-z0-9][a-z0-9-]{1,30})\.svg$/;
 const MAX_URL_LENGTH = 2048;
 
@@ -56,7 +63,7 @@ export function logEvent(event, fields = {}) {
  * @param {object} options.settings from loadSettings()
  * @param {readonly object[]} options.apps from loadApps()
  * @param {(token: string) => Promise<object>} options.verify from createVerifier()
- * @param {{ html: Buffer, css: Buffer, js: Buffer }} options.files
+ * @param {{ html: Buffer, css: Buffer, js: Buffer, accountHtml: Buffer, accountJs: Buffer }} options.files
  * @param {(event: string, fields?: object) => void} [options.log]
  */
 export function createApp({ settings, apps, verify, files, log = logEvent }) {
@@ -65,6 +72,7 @@ export function createApp({ settings, apps, verify, files, log = logEvent }) {
   const pageConfig = Buffer.from(JSON.stringify({
     endpoint: settings.logtoEndpoint,
     appId: settings.appId,
+    accountAppId: settings.accountAppId,
     resource: settings.resource,
     scopes: apps.map((app) => app.permission),
   }));
@@ -125,8 +133,17 @@ export function createApp({ settings, apps, verify, files, log = logEvent }) {
     if (PAGE_ROUTES.has(path)) {
       return send(req, res, 200, 'text/html; charset=utf-8', files.html);
     }
+    if (path === '/akun') {
+      return text(req, res, 301, 'Moved', { Location: '/akun/' });
+    }
+    if (ACCOUNT_ROUTES.has(path)) {
+      return send(req, res, 200, 'text/html; charset=utf-8', files.accountHtml);
+    }
     if (path === '/app.js') {
       return send(req, res, 200, 'text/javascript; charset=utf-8', files.js, 'no-cache');
+    }
+    if (path === '/akun.js') {
+      return send(req, res, 200, 'text/javascript; charset=utf-8', files.accountJs, 'no-cache');
     }
     if (path === '/style.css') {
       return send(req, res, 200, 'text/css; charset=utf-8', files.css, 'no-cache');

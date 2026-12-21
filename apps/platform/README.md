@@ -10,8 +10,21 @@ browser ──sign in (PKCE)──> sso.ppiirlandia.com (Logto)
    │                     scope = app:<id> for the member's roles only
    └──GET /api/apps (Bearer token)──> ppi-ie-platform (this app)
            checks the token, returns the apps whose permission it holds
+
+/akun/ (consent screen, Pengaturan): its own Logto app "PPI Akun"
+browser ──sign in (PKCE, scope custom_data)──> sso.ppiirlandia.com
+   └──GET/PATCH /api/my-account (member's own token)──> Logto Account API
+           the member's own consents, phone and county; never via this server
 ```
 
+- **Consent screen first.** After sign-in, a member who has not read the
+  current privacy notice version sees part B1 at `/akun/` before the
+  dashboard; a later version shows only what is new. "Tidak sekarang" signs
+  out. Pengaturan (`/akun/pengaturan`) gives, changes or withdraws phone and
+  county; withdrawing deletes the value. The information bar (part C) shows
+  once per browser. Wording: the approved notice, word for word
+  (`tests/unit/wording.test.js`). Data model:
+  [member-data.md](../sso/docs/member-data.md).
 - **No database, no secrets, no cookies.** Who sees what lives in Logto:
   roles and their permissions ([docs/access-rules.md](docs/access-rules.md)).
 - **Deny by default.** No token, a wrong token or no permission: no apps.
@@ -19,17 +32,17 @@ browser ──sign in (PKCE)──> sso.ppiirlandia.com (Logto)
   [`web/icons/`](web/icons). The server refuses to start if either is wrong.
 - **Cold starts.** The SSO scales to zero and takes about 30 s to wake up.
   The server waits up to 45 s for Logto's signing keys (`KEY_WAIT_MS` in
-  `server/auth.js`; Cloud Run's request timeout is 60 s), and the page shows
-  "Waking up, one moment…" and retries instead of an error.
+  `server/auth.js`; Cloud Run's request timeout is 60 s), and the pages show
+  "Sedang dimulai, mohon tunggu sebentar…" and retry instead of an error.
 
 ## Folders
 
 | Path | What |
 | --- | --- |
 | `server/` | Node server (no framework): settings, app list, token check, routes and security headers |
-| `web/` | The page: `index.html`, `style.css`, `main.js` (bundled with the Logto browser SDK into `dist/app.js`), icons |
+| `web/` | The dashboard (`index.html`, `main.js` → `dist/app.js`), the account pages (`akun.html`, `akun.js` → `dist/akun.js`), shared `common.js` and `notice.js` (the member's choices), `style.css`, icons. Bundled with the Logto browser SDK by `npm run build` |
 | `config/apps.json` | The apps the dashboard knows |
-| `deploy/env.yaml` | Plain Cloud Run settings (the deploy adds `LOGTO_APP_ID`) |
+| `deploy/env.yaml` | Plain Cloud Run settings (the deploy adds `LOGTO_APP_ID` and `ACCOUNT_APP_ID`) |
 | `tests/unit/` | Unit tests (`npm test`) |
 | `tests/e2e/` | End-to-end tests with a real Logto and fake users (`sh tests/run.sh`, needs Docker) |
 | `docs/` | [setup](docs/setup.md), [access rules](docs/access-rules.md), [data map](docs/data-map.md) |
@@ -46,8 +59,8 @@ npm test
 node --env-file=.env.example server/index.js   # http://localhost:8080
 ```
 
-Sign-in needs a Logto with a matching Single page app; the end-to-end tests
-set one up in Docker.
+Sign-in needs a Logto with the two matching Single page apps; the end-to-end
+tests set them up in Docker.
 
 ## Deploy
 

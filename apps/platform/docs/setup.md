@@ -62,9 +62,10 @@ for `ppi-ie-sso-deploy`).
 | --- | --- |
 | `PLATFORM_DEPLOY_SA` | `ppi-ie-platform-deploy@PROJECT.iam.gserviceaccount.com` |
 | `PLATFORM_LOGTO_APP_ID` | The App ID from step 2.3 |
+| `PLATFORM_ACCOUNT_APP_ID` | The App ID of "PPI Akun" ([step 7](#7-account-pages-ppi-akun)) |
 
 `GCP_PROJECT_ID` and `GCP_WIF_PROVIDER` are already set. The deploy stops
-with a clear message if one is missing.
+with a clear message if one is missing, or if both app IDs are the same.
 
 ## 4. Request-log exclusion (GDPR-07)
 
@@ -109,3 +110,25 @@ gcloud run services add-iam-policy-binding ppi-ie-platform --project=PROJECT \
 Then open `https://platform.ppiirlandia.com`, sign in with an IT test
 account and check that the icons match its role. The deploy workflow never
 changes who may call the service.
+
+## 7. Account pages (PPI Akun)
+
+The consent screen and Pengaturan at `/akun/` sign in with their own Logto
+Single page app, **PPI Akun**, the only app that may ask for the member's
+`customData` ([member-data.md](../../sso/docs/member-data.md)). It is in
+[`apps/sso/config/logto.yaml`](../../sso/config/logto.yaml), together with
+the Account API switch, so `sso-config` creates it. Order after the merge:
+
+1. Approve the **`sso-config`** run in `production`. Its plan must show
+   exactly `+ application "PPI Akun" (SPA)` and
+   `~ account API: turn on`.
+2. Logto console > **Applications** > **PPI Akun**: copy the **App ID**
+   (public, not a secret) into the GitHub variable `PLATFORM_ACCOUNT_APP_ID`.
+   Check: redirect URI `https://platform.ppiirlandia.com/akun/callback`,
+   post sign-out URI `https://platform.ppiirlandia.com/`, token exchange off.
+3. Approve the **`platform-deploy`** run. Without the variable it stops with
+   "Variable PLATFORM_ACCOUNT_APP_ID is missing" and changes nothing; set
+   the variable, then re-run it.
+4. Sign in with an IT test account: the consent screen comes first, both
+   optional boxes unticked; "Aktifkan akun" opens the dashboard; Pengaturan
+   shows the choices. Fake or IT accounts only until real members are let in.

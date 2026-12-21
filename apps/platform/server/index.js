@@ -21,6 +21,8 @@ try {
     css: readFileSync(new URL('web/style.css', root)),
     // Built by "npm run build" (the Dockerfile does it).
     js: readFileSync(new URL('dist/app.js', root)),
+    accountHtml: readFileSync(new URL('web/akun.html', root)),
+    accountJs: readFileSync(new URL('dist/akun.js', root)),
   };
 } catch (error) {
   // Settings and file names only; no secrets exist in this service.

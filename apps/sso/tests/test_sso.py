@@ -511,10 +511,12 @@ class SsoTests(unittest.TestCase):
         out = self.sync_ok("--check", file="/cfg/logto.yaml")
         self.assertIn("Check only: nothing was changed.", out)
         self.assertIn('+ application "PPI Platform" (SPA)', out)
+        self.assertIn('+ application "PPI Akun" (SPA)', out)
         self.assertIn("Not in logto.yaml, left as they are:", out)
         self.assertIn('application "E2E dashboard"', out)
         self.assertIn('+ role "alumni-network"', out)
-        self.assertIn("~ account API: turn off", out)
+        # test_72 turned it on with customData Edit, as the real file does.
+        self.assertNotIn("account API", out)
         self.assertEqual(config_snapshot(), snapshot)
 
     def test_77_config_remove_only_what_is_named(self) -> None:

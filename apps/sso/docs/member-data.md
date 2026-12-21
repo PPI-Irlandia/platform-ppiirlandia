@@ -5,10 +5,12 @@ The one shape every PPI app uses for member data. Rules: guardrail
 approved [privacy notice v1.0](privacy-notice/v1.0.md). Where it is held and
 for how long: [data-map.md](data-map.md).
 
-**Status:** design. Today no member data exists (fake test accounts only).
-Built in this change: the `alumni-network` role and the Account API switch in
-[`config/logto.yaml`](../config/logto.yaml). Later pull requests: the Neon
-tables, the consent screen and the lifecycle jobs below.
+**Status:** partly built. Today no member data exists (fake test accounts
+only). Built: the `alumni-network` role, the Account API switch (on) and the
+app "PPI Akun" in [`config/logto.yaml`](../config/logto.yaml); the consent
+screen B1, Pengaturan and the information bar C at
+`platform.ppiirlandia.com/akun/` ([apps/platform](../../platform)). Later pull
+requests: the Neon tables, B2 and the lifecycle jobs below.
 
 ## Three places, three owners
 
@@ -69,7 +71,7 @@ role.
 | --- | --- | --- |
 | `schema` | `1` | Shape version of this object |
 | `noticeRead` | `{version, at}` | "Saya telah membaca Pemberitahuan Privasi (versi X)". An **acknowledgement, not consent** (MEM-02). A higher notice version shows the screen again, asking only about what is new (MEM-01) |
-| `consents.<choice>` | `{given, version, at}` | One per optional item: `phone`, `county`, `alumniNetwork`. `at` is UTC ISO 8601, `version` the notice version shown. A withdrawal is saved as `given: false` with its own time. Boxes start unticked |
+| `consents.<choice>` | `{given, version, at}` | One per optional item: `phone`, `county`, `alumniNetwork`. `at` is UTC ISO 8601 from the member's **device** (see "Official consent time" below), `version` the notice version shown. A withdrawal is saved as `given: false` with its own time. Changing a value keeps the record it was given under; giving again after a withdrawal is a new record. Boxes start unticked |
 | `phone` | E.164 text, like `+353870000000` | Only while `consents.phone.given` is true |
 | `county` | One of the 26 counties: Carlow, Cavan, Clare, Cork, Donegal, Dublin, Galway, Kerry, Kildare, Kilkenny, Laois, Leitrim, Limerick, Longford, Louth, Mayo, Meath, Monaghan, Offaly, Roscommon, Sligo, Tipperary, Waterford, Westmeath, Wexford, Wicklow | Only while `consents.county.given` is true |
 
@@ -86,16 +88,43 @@ Rules for every app:
 - **Changeable as easily as given** (MEM-02): the same settings screen that
   saves a consent withdraws it.
 
+### Official consent time
+
+Device clocks can be wrong, and anyone can send their own `customData` with
+any `at`. So `at` in `customData` is only the time the member's device
+reported. **The official time of a consent, withdrawal or notice
+acknowledgement is Logto's own server time**, taken like this:
+
+- Logto sets the user's `updatedAt` (`users.updated_at`, server clock) on
+  every save, also an Account API save. It has no history: a later change,
+  also a sign-in, moves it again.
+- The lifecycle job (later PR) reads each user through the Management API.
+  When a `noticeRead` or `consents.<choice>` record is **new or changed**
+  since its last run, it copies that user's `updatedAt` from the same answer
+  into `ppi.member_consents.recorded_at` (section 3), once, and never changes
+  it afterwards.
+- `recorded_at` is therefore never earlier than the real save, and at most
+  one job interval (a day) later. For proof of consent (GDPR Art. 7(1)) we
+  never claim a consent earlier than it was given.
+- `recorded_at` counts; `device_at` (the `at` above) is kept next to it for
+  reference only.
+
+Until the job exists, Logto's `updatedAt` is the best server time available,
+and only fake or IT test accounts exist.
+
 ### The Account API switch
 
 `accountCenter` in [`logto.yaml`](../config/logto.yaml) allows members to
 change **only** `customData`. Every other field (name, email, phone of the
 Logto account, password, username, social, MFA, passkeys, sessions...) is
-`Off`, and `sync.mjs` refuses any other value. It stays `enabled: false` until
-the consent screen ships.
+`Off`, and `sync.mjs` refuses any other value. It is `enabled: true` since the
+consent screen shipped.
 
 Using it needs a **first-party** app that asks for the `custom_data` scope.
-The platform never asks for it (it gets roles only, MEM-06).
+Only **PPI Akun** (the account pages at `platform.ppiirlandia.com/akun/`) asks
+for it. The dashboard app "PPI Platform" never does (it gets roles only,
+MEM-06). The pages check every value again before showing or saving it, and
+so must every app that reads `customData` (`GUARDRAIL-EXCEPTIONS.md`, SEC-03).
 
 ## 3. Neon, schema `ppi`: IT-held data (later PR)
 
@@ -130,7 +159,14 @@ days after IT decides, and with the account.
 name, email, phone or exact date. Kept permanently. Only counts leave the
 database, with groups under 5 merged into "Lainnya" (MEM-12).
 
-**One limited role** for the lifecycle job: read and write these three
+**`ppi.member_consents`**: the official record of each consent, withdrawal
+and notice acknowledgement (see "Official consent time"). Columns:
+`user_id`, `choice` (`notice`, `phone`, `county`, `alumniNetwork`), `given`,
+`version`, `device_at` (from `customData`), `recorded_at` (Logto's
+`updatedAt`, official), `seen_at` (when the job saw it). Only added to, never
+changed. Kept with the account (Art. 7(1)); deleted with it.
+
+**One limited role** for the lifecycle job: read and write these four
 tables, nothing in Logto's own tables. A later consent-screen backend gets its
 own role: read one member's row, add corrections.
 
@@ -141,8 +177,8 @@ Phone and county stay member-editable in `customData`; they are not copied to
 
 | App | Gets | Never gets |
 | --- | --- | --- |
-| Platform (`platform.ppiirlandia.com`) | Roles (`app:<id>` permissions) | `customData`, phone, county, Neon data |
-| Consent and settings screen (to build) | The member's own `customData` (Account API) and own `ppi.members` row (read), can add corrections | Other members' data |
+| Platform dashboard, Logto app "PPI Platform" (`platform.ppiirlandia.com/`) | Roles (`app:<id>` permissions) | `customData`, phone, county, Neon data |
+| Account pages, Logto app "PPI Akun" (`platform.ppiirlandia.com/akun/`) | The member's own `customData` (Account API, with the member's own sign-in, in the browser only). Corrections: an email to ppi.irlandia@ppi.id for now. Later: own `ppi.members` row (read), add corrections | Other members' data; the platform server never sees `customData` |
 | Lifecycle job (to build) | Users, roles and `customData` (Management API), the `ppi` tables | Anything outside its tasks |
 | Any later app | Only what its own row in [data-map.md](data-map.md) lists | The rest |
 
@@ -194,10 +230,11 @@ How it runs (same idea as `sso-log-purge`):
 
 ## 6. Open points
 
-1. The consent and settings screen: where it lives (a small first-party app,
-   not the platform), how it shows the member their IT-held data
-   (notice §4: check, correct or ask for deletion at first sign-in), and its
-   Neon backend role.
+1. ~~Where the consent and settings screen lives~~: decided, the account
+   pages at `platform.ppiirlandia.com/akun/` with their own Logto app "PPI
+   Akun". Still open: showing the member their IT-held data from Neon (today
+   "Periksa dan perbaiki data saya" is an email to ppi.irlandia@ppi.id), and
+   that backend's Neon role.
 2. How IT reviews `ppi.member_corrections` (console page or SQL in the admin
    session).
 3. `year` in `ppi.member_stats`: the year the account was deleted, or the

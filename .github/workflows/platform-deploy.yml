@@ -43,6 +43,7 @@ jobs:
         env:
           DEPLOY_SA: ${{ vars.PLATFORM_DEPLOY_SA }}
           LOGTO_APP_ID: ${{ vars.PLATFORM_LOGTO_APP_ID }}
+          ACCOUNT_APP_ID: ${{ vars.PLATFORM_ACCOUNT_APP_ID }}
         run: |
           set -eu
           [ -n "$PROJECT" ] || { echo "::error::Variable GCP_PROJECT_ID is not set"; exit 1; }
@@ -52,10 +53,21 @@ jobs:
           if ! printf '%s' "$LOGTO_APP_ID" | grep -Eqx '[a-z0-9]{8,64}'; then
             echo "::error::Variable PLATFORM_LOGTO_APP_ID is missing or not a Logto app ID (apps/platform/docs/setup.md)"; exit 1
           fi
-          if grep -q '^LOGTO_APP_ID:' apps/platform/deploy/env.yaml; then
-            echo "::error::LOGTO_APP_ID belongs in the GitHub variable, not deploy/env.yaml"; exit 1
+          # The account pages' own Logto app "PPI Akun" (created by sso-config).
+          if ! printf '%s' "$ACCOUNT_APP_ID" | grep -Eqx '[a-z0-9]{8,64}'; then
+            echo "::error::Variable PLATFORM_ACCOUNT_APP_ID is missing or not a Logto app ID (apps/platform/docs/setup.md)"; exit 1
           fi
-          { cat apps/platform/deploy/env.yaml; printf 'LOGTO_APP_ID: "%s"\n' "$LOGTO_APP_ID"; } > "$RUNNER_TEMP/env.yaml"
+          if [ "$ACCOUNT_APP_ID" = "$LOGTO_APP_ID" ]; then
+            echo "::error::PLATFORM_ACCOUNT_APP_ID must be the app \"PPI Akun\", not \"PPI Platform\""; exit 1
+          fi
+          if grep -Eq '^(LOGTO_APP_ID|ACCOUNT_APP_ID):' apps/platform/deploy/env.yaml; then
+            echo "::error::LOGTO_APP_ID and ACCOUNT_APP_ID belong in the GitHub variables, not deploy/env.yaml"; exit 1
+          fi
+          {
+            cat apps/platform/deploy/env.yaml
+            printf 'LOGTO_APP_ID: "%s"\n' "$LOGTO_APP_ID"
+            printf 'ACCOUNT_APP_ID: "%s"\n' "$ACCOUNT_APP_ID"
+          } > "$RUNNER_TEMP/env.yaml"
 
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:

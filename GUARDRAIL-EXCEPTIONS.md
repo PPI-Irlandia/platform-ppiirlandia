@@ -29,3 +29,15 @@
 - **Reason:** upstream behaviour, used for security monitoring and support (SEC-17).
 - **Conditions:** kept **30 days**, then deleted by the daily `sso-log-purge` job (`apps/sso/sql/purge-role.sql`). Readable only by the Logto admin (behind IAP) and database admins. Cloud Run request logs for both SSO services are excluded.
 - **Approved by:** adityaldy, 2026-12-18
+
+## Platform (apps/platform)
+
+### SEC-03: member's own customData is checked in the browser, not on a PPI server
+- **What:** the account pages (`platform.ppiirlandia.com/akun/`, Logto app "PPI Akun") save the member's consents, phone and county straight to Logto's Account API (`PATCH /api/my-account`) from the member's browser, with the member's own sign-in. Logto checks only that it is a JSON object; the type, format and allowed values (E.164 phone, one of the 26 counties, consent records) are checked by the page. A member can bypass the page and send any `customData` for their own account.
+- **Reason:** the platform must stay secret-free, and a PPI server in between would need the Logto Management API secret. A member can only ever change their own `customData`; every other Account API field is Off (`apps/sso/config/logto.yaml`), and no access decision or IT field comes from `customData` (`apps/sso/docs/member-data.md`).
+- **Conditions:** `customData` is treated as what the member says, never as proof, and is checked again in three places:
+  1. **The page:** `apps/platform/web/notice.js` (`readChoices`, `applyChanges`) checks every value before showing or saving it; unit tests in `apps/platform/tests/unit/notice.test.js`.
+  2. **Every app that reads it:** checks type, format and consent again with the same rules before use, and ignores keys not listed in `member-data.md`. Its data-map row must say so.
+  3. **The lifecycle job (later PR):** removes values without a current consent, keys not in `member-data.md` and values in the wrong format, and records the official consent time from Logto's server time.
+- **Review:** when a PPI server-side backend for the account pages is built (`member-data.md`, open point 1).
+- **Approved by:** adityaldy, 2026-12-21

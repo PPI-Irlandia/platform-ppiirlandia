@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Akun PPI Irlandia</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/akun.js"></script>
+</head>
+<body>
+  <!-- Wording of #b1 and #infobar: privacy notice v1.0, parts B1 and C, word
+       for word (tests/unit/wording.test.js). Elements with class "extra" are
+       fields and messages around it. -->
+  <header>
+    <h1>Platform PPI Irlandia</h1>
+  </header>
+  <main>
+    <p id="status" role="status">Memuat…</p>
+
+    <section id="b1" class="card" aria-labelledby="b1-title" hidden>
+      <h2 id="b1-title">Sebelum melanjutkan</h2>
+      <div id="b1-first">
+        <p>Halo, <strong id="b1-name"></strong>. Akun PPI Anda disiapkan oleh tim IT PPI Irlandia berdasarkan data verifikasi keanggotaan (AD Pasal 18, ART Pasal 4). Mengaktifkan akun ini <strong>sukarela</strong>, dan status keanggotaan Anda tidak bergantung pada akun ini.</p>
+        <h3>Data akun Anda <span class="muted">(diperlukan agar akun berfungsi)</span></h3>
+        <p>Nama · Email · Universitas · Jenjang studi · Perkiraan lulus</p>
+        <p><a class="mailto" href="mailto:ppi.irlandia@ppi.id?subject=Periksa%20dan%20perbaiki%20data%20saya&amp;body=Halo%20tim%20IT%20PPI%20Irlandia%2C%0D%0A%0D%0ASaya%20ingin%20memeriksa%20data%20akun%20PPI%20saya.%20Mohon%20perbaiki%20data%20berikut%20(isi%20yang%20perlu%20diperbaiki%20saja)%3A%0D%0A%0D%0ANama%3A%0D%0AUniversitas%3A%0D%0AJenjang%20studi%3A%0D%0APerkiraan%20lulus%3A%0D%0ALama%20program%20studi%3A%0D%0A%0D%0ASaya%20juga%20ingin%20(hapus%20yang%20tidak%20perlu)%3A%20menerima%20salinan%20data%20saya%20%2F%20menghapus%20akun%20saya.%0D%0A%0D%0ASaya%20mengirim%20email%20ini%20dari%20alamat%20email%20yang%20saya%20pakai%20untuk%20masuk%20ke%20akun%20PPI.%0D%0A%0D%0ATerima%20kasih.">Periksa dan perbaiki data saya</a></p>
+      </div>
+      <form id="b1-form" novalidate>
+        <fieldset id="b1-optional">
+          <legend><strong>Data tambahan (opsional)</strong>, dapat diubah kapan saja di Pengaturan:</legend>
+          <div class="choice" data-choice="phone">
+            <label><input type="checkbox" name="phone"> <strong>Nomor HP</strong>, agar pengurus dapat menghubungi saya terkait kegiatan PPI Irlandia</label>
+            <div class="extra value" hidden>
+              <label for="b1-phone-value">Nomor HP dalam format internasional</label>
+              <input id="b1-phone-value" name="phone-value" type="tel" inputmode="tel" autocomplete="tel" maxlength="40" placeholder="+353 87 000 0000">
+            </div>
+          </div>
+          <div class="choice" data-choice="county">
+            <label><input type="checkbox" name="county"> <strong>County domisili</strong>, untuk perencanaan kegiatan daerah dan PPI Cabang</label>
+            <div class="extra value" hidden>
+              <label for="b1-county-value">County</label>
+              <select id="b1-county-value" name="county-value"></select>
+            </div>
+          </div>
+        </fieldset>
+        <p class="ack"><label><input type="checkbox" name="acknowledge"> Saya telah membaca <strong><a href="https://sso.ppiirlandia.com/ppi/privacy" target="_blank" rel="noopener noreferrer">Pemberitahuan Privasi</a></strong> (versi 1.0) <em>(wajib dicentang)</em></label></p>
+        <p class="extra error" id="b1-error" role="alert" hidden></p>
+        <p class="buttons"><button type="submit" class="primary">Aktifkan akun</button> <button type="button" id="b1-later">Tidak sekarang</button></p>
+      </form>
+      <p class="note"><em>"Tidak sekarang" akan mengeluarkan Anda dari akun. Untuk menghapus data Anda, hubungi <a href="mailto:ppi.irlandia@ppi.id">ppi.irlandia@ppi.id</a>.</em></p>
+    </section>
+
+    <section id="pengaturan" class="card" aria-labelledby="settings-title" hidden>
+      <h2 id="settings-title">Pengaturan</h2>
+      <form id="settings-form" novalidate>
+        <fieldset>
+          <legend><strong>Data tambahan (opsional)</strong></legend>
+          <div class="choice" data-choice="phone">
+            <label><input type="checkbox" name="phone"> <strong>Nomor HP</strong>, agar pengurus dapat menghubungi saya terkait kegiatan PPI Irlandia</label>
+            <div class="extra value" hidden>
+              <label for="set-phone-value">Nomor HP dalam format internasional</label>
+              <input id="set-phone-value" name="phone-value" type="tel" inputmode="tel" autocomplete="tel" maxlength="40" placeholder="+353 87 000 0000">
+            </div>
+          </div>
+          <div class="choice" data-choice="county">
+            <label><input type="checkbox" name="county"> <strong>County domisili</strong>, untuk perencanaan kegiatan daerah dan PPI Cabang</label>
+            <div class="extra value" hidden>
+              <label for="set-county-value">County</label>
+              <select id="set-county-value" name="county-value"></select>
+            </div>
+          </div>
+        </fieldset>
+        <p class="muted">Hapus centang lalu tekan Simpan untuk mencabut persetujuan. Datanya langsung dihapus.</p>
+        <p class="error" id="settings-error" role="alert" hidden></p>
+        <p class="saved" id="settings-saved" role="status" hidden>Tersimpan.</p>
+        <p class="buttons"><button type="submit" class="primary">Simpan</button></p>
+      </form>
+      <h3>Data akun Anda</h3>
+      <p>Nama · Email · Universitas · Jenjang studi · Perkiraan lulus</p>
+      <p><a class="mailto" href="mailto:ppi.irlandia@ppi.id?subject=Periksa%20dan%20perbaiki%20data%20saya&amp;body=Halo%20tim%20IT%20PPI%20Irlandia%2C%0D%0A%0D%0ASaya%20ingin%20memeriksa%20data%20akun%20PPI%20saya.%20Mohon%20perbaiki%20data%20berikut%20(isi%20yang%20perlu%20diperbaiki%20saja)%3A%0D%0A%0D%0ANama%3A%0D%0AUniversitas%3A%0D%0AJenjang%20studi%3A%0D%0APerkiraan%20lulus%3A%0D%0ALama%20program%20studi%3A%0D%0A%0D%0ASaya%20juga%20ingin%20(hapus%20yang%20tidak%20perlu)%3A%20menerima%20salinan%20data%20saya%20%2F%20menghapus%20akun%20saya.%0D%0A%0D%0ASaya%20mengirim%20email%20ini%20dari%20alamat%20email%20yang%20saya%20pakai%20untuk%20masuk%20ke%20akun%20PPI.%0D%0A%0D%0ATerima%20kasih.">Periksa dan perbaiki data saya</a></p>
+      <p><a href="/">Kembali ke dashboard</a></p>
+    </section>
+  </main>
+  <footer>
+    <a href="https://sso.ppiirlandia.com/ppi/privacy">Pemberitahuan Privasi</a>
+  </footer>
+  <div id="infobar" role="region" aria-label="Cookie" hidden>
+    <p>🍪 Situs PPI Irlandia hanya memakai cookie dan penyimpanan browser yang diperlukan agar Anda tetap masuk. Tidak ada iklan, analitik, atau pelacakan. <a href="https://sso.ppiirlandia.com/ppi/privacy">Pemberitahuan Privasi</a> <button type="button" id="infobar-ok">Mengerti</button></p>
+  </div>
+  <noscript><p>Halaman ini memerlukan JavaScript untuk proses masuk.</p></noscript>
+</body>
+</html>

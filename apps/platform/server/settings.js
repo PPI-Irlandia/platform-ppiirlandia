@@ -61,6 +61,15 @@ export function loadSettings(env = process.env) {
   if (!APP_ID.test(appId)) {
     throw new Error('LOGTO_APP_ID must be the Logto application ID (8-64 lower-case letters and digits)');
   }
+  // The account pages' own Logto app ("PPI Akun"): the only app that may ask
+  // for the member's customData (apps/sso/docs/member-data.md).
+  const accountAppId = env.ACCOUNT_APP_ID ?? '';
+  if (!APP_ID.test(accountAppId)) {
+    throw new Error('ACCOUNT_APP_ID must be the Logto application ID of "PPI Akun" (8-64 lower-case letters and digits)');
+  }
+  if (accountAppId === appId) {
+    throw new Error('ACCOUNT_APP_ID must be a different Logto app than LOGTO_APP_ID');
+  }
   const port = Number(env.PORT ?? '8080');
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('PORT must be a port number');
@@ -73,6 +82,7 @@ export function loadSettings(env = process.env) {
     issuer: `${logtoEndpoint}/oidc`,
     jwksUrl: `${logtoEndpoint}/oidc/jwks`,
     appId,
+    accountAppId,
     resource: checkResource('APPS_RESOURCE', env.APPS_RESOURCE),
     publicUrl: checkOrigin('PUBLIC_URL', env.PUBLIC_URL),
   });
