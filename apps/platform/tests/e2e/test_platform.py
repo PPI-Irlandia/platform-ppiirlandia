@@ -525,7 +525,10 @@ class PlatformTests(unittest.TestCase):
         self.assertEqual(status, 200, me)
         self.assertNotIn("customData", me)
         status, _, body = my_account(plain, "PATCH", {"customData": {"phone": "+353870000001"}})
-        self.assertIn(status, (401, 403), body)
+        # Logto 1.47 answers a missing custom_data scope with 400 auth.unauthorized.
+        self.assertIn(status, (400, 401, 403), body)
+        self.assertEqual(body.get("code"), "auth.unauthorized", body)
+        self.assertEqual(mgmt("GET", f"/users/{S.users['fake-alumni']}")["customData"], {})  # type: ignore[index]
         status, _, _ = my_account("not-a-token")
         self.assertEqual(status, 401)
 
