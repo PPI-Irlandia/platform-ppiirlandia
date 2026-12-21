@@ -9,9 +9,11 @@
   <script type="module" src="/akun.js"></script>
 </head>
 <body>
-  <!-- Wording of #b1 and #infobar: privacy notice v1.0, parts B1 and C, word
-       for word (tests/unit/wording.test.js). Elements with class "extra" are
-       fields and messages around it. -->
+  <!-- Wording of #b1, the status lines, B3, #d, #reminder and #infobar:
+       privacy notice v1.2, parts B1, B3, D and C, word for word
+       (tests/unit/wording.test.js). Elements with class "extra" are fields
+       and messages around it; data-part marks notice text shown in more than
+       one place. -->
   <header>
     <h1>Platform PPI Irlandia</h1>
   </header>
@@ -19,18 +21,60 @@
     <p id="status" role="status">Memuat…</p>
 
     <section id="b1" class="card" aria-labelledby="b1-title" hidden>
-      <h2 id="b1-title">Sebelum melanjutkan</h2>
-      <div id="b1-first">
-        <p>Halo, <strong id="b1-name"></strong>. Akun PPI Anda disiapkan oleh tim IT PPI Irlandia berdasarkan data verifikasi keanggotaan (AD Pasal 18, ART Pasal 4). Mengaktifkan akun ini <strong>sukarela</strong>, dan status keanggotaan Anda tidak bergantung pada akun ini.</p>
-        <h3>Data akun Anda <span class="muted">(diperlukan agar akun berfungsi)</span></h3>
-        <p>Nama · Email · Universitas · Jenjang studi · Perkiraan lulus</p>
-        <p><a class="mailto" href="mailto:ppi.irlandia@ppi.id?subject=Periksa%20dan%20perbaiki%20data%20saya&amp;body=Halo%20tim%20IT%20PPI%20Irlandia%2C%0D%0A%0D%0ASaya%20ingin%20memeriksa%20data%20akun%20PPI%20saya.%20Mohon%20perbaiki%20data%20berikut%20(isi%20yang%20perlu%20diperbaiki%20saja)%3A%0D%0A%0D%0ANama%3A%0D%0AUniversitas%3A%0D%0AJenjang%20studi%3A%0D%0APerkiraan%20lulus%3A%0D%0ALama%20program%20studi%3A%0D%0A%0D%0ASaya%20juga%20ingin%20(hapus%20yang%20tidak%20perlu)%3A%20menerima%20salinan%20data%20saya%20%2F%20menghapus%20akun%20saya.%0D%0A%0D%0ASaya%20mengirim%20email%20ini%20dari%20alamat%20email%20yang%20saya%20pakai%20untuk%20masuk%20ke%20akun%20PPI.%0D%0A%0D%0ATerima%20kasih.">Periksa dan perbaiki data saya</a></p>
-      </div>
+      <h2 id="b1-title">Pendataan Anggota PPI Irlandia</h2>
+      <p>Halo, <strong id="b1-name"></strong>. Mengaktifkan akun ini <strong>sukarela</strong>, dan status keanggotaan Anda tidak bergantung pada akun ini (AD Pasal 18, ART Pasal 4). Mohon periksa dan lengkapi data Anda.</p>
       <form id="b1-form" novalidate>
+        <fieldset id="b1-details" class="details">
+          <legend><strong>Data akun Anda</strong> (diperlukan agar akun berfungsi)</legend>
+          <div class="field">
+            <label for="b1-fullname">Nama lengkap</label>
+            <input id="b1-fullname" name="fullname" type="text" autocomplete="name" maxlength="128">
+          </div>
+          <div class="field">
+            <span>Email kampus <span class="verified">· ✓ terverifikasi</span></span>
+            <output id="b1-campus-email" class="email"></output>
+          </div>
+          <div class="field">
+            <label for="b1-university">Universitas</label>
+            <input id="b1-university" name="university" type="text" autocomplete="organization" maxlength="200">
+          </div>
+          <div class="field">
+            <label for="b1-level">Jenjang studi</label>
+            <select id="b1-level" name="level"></select>
+            <p class="extra pending" data-pending="studyLevel" hidden></p>
+          </div>
+          <div class="field">
+            <label for="b1-graduation">Perkiraan lulus</label>
+            <input id="b1-graduation" name="graduation" type="month" placeholder="2027-06" maxlength="7">
+            <p class="extra pending" data-pending="expectedGraduation" hidden></p>
+          </div>
+          <p data-part="status" data-status="verified" class="status-line" hidden><strong>✓ Data Anda sudah terverifikasi.</strong></p>
+          <p data-part="status" data-status="waiting" class="status-line" hidden><strong>⏳ Menunggu verifikasi oleh tim IT. Aplikasi akan terbuka setelah data Anda diverifikasi.</strong></p>
+          <p class="note"><em>Perubahan perkiraan lulus yang lebih lambat atau jenjang studi yang berbeda diperiksa oleh tim IT sebelum berlaku. Perubahan lain langsung berlaku.</em></p>
+        </fieldset>
+        <fieldset id="b1-alt" class="alt-email">
+          <legend><strong>Email alternatif (opsional)</strong>, misalnya Gmail/Yahoo</legend>
+          <div class="extra field">
+            <label for="b1-alt-email">Email alternatif</label>
+            <input id="b1-alt-email" name="alt-email" type="email" autocomplete="email" maxlength="254">
+            <span class="verified" data-alt-verified hidden>✓ terverifikasi</span>
+          </div>
+          <p class="note"><em>Email ini bisa digunakan juga untuk login setelah email kampus terverifikasi.</em></p>
+          <p><button type="button" data-alt-send>Kirim kode verifikasi</button></p>
+          <div class="extra code" data-code hidden>
+            <p data-code-sent></p>
+            <p data-part="b3" class="b3">Email universitas bisa terlambat hingga 5 menit. Periksa juga folder Spam. Contoh email universitas: nama@tcd.ie</p>
+            <label for="b1-alt-code">Kode verifikasi</label>
+            <input id="b1-alt-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10">
+            <span class="buttons"><button type="button" data-code-check class="primary">Periksa kode</button> <button type="button" data-code-resend>Kirim ulang kode</button> <button type="button" data-code-cancel>Batal</button></span>
+            <span class="error" data-code-error role="alert" hidden></span>
+          </div>
+        </fieldset>
         <fieldset id="b1-optional">
           <legend><strong>Data tambahan (opsional)</strong>, dapat diubah kapan saja di Pengaturan:</legend>
           <div class="choice" data-choice="phone">
-            <label><input type="checkbox" name="phone"> <strong>Nomor HP</strong>, agar pengurus dapat menghubungi saya terkait kegiatan PPI Irlandia</label>
+            <label><input type="checkbox" name="phone"> <strong>Nomor HP</strong>, agar pengurus dapat menghubungi saya terkait kegiatan PPI Irlandia dan verifikasi akun</label>
+            <p class="extra hint" data-again hidden>Anda pernah memberikan nomor HP. Tujuannya kini juga untuk verifikasi akun, jadi centang lagi untuk tetap menyimpannya. Jika tidak dicentang, nomor HP Anda dihapus.</p>
             <div class="extra value" hidden>
               <label for="b1-phone-value">Nomor HP dalam format internasional</label>
               <input id="b1-phone-value" name="phone-value" type="tel" inputmode="tel" autocomplete="tel" maxlength="40" placeholder="+353 87 000 0000">
@@ -44,20 +88,68 @@
             </div>
           </div>
         </fieldset>
-        <p class="ack"><label><input type="checkbox" name="acknowledge"> Saya telah membaca <strong><a href="https://sso.ppiirlandia.com/ppi/privacy" target="_blank" rel="noopener noreferrer">Pemberitahuan Privasi</a></strong> (versi 1.0) <em>(wajib dicentang)</em></label></p>
+        <p class="ack"><label><input type="checkbox" name="acknowledge"> Saya telah membaca <strong><a href="https://sso.ppiirlandia.com/ppi/privacy" target="_blank" rel="noopener noreferrer">Pemberitahuan Privasi</a></strong> (versi 1.2) <em>(wajib dicentang)</em></label></p>
         <p class="extra error" id="b1-error" role="alert" hidden></p>
-        <p class="buttons"><button type="submit" class="primary">Aktifkan akun</button> <button type="button" id="b1-later">Tidak sekarang</button></p>
+        <p class="buttons"><button type="submit" class="primary"><strong>Simpan dan aktifkan akun</strong></button> <button type="button" id="b1-later">Tidak sekarang</button></p>
       </form>
       <p class="note"><em>"Tidak sekarang" akan mengeluarkan Anda dari akun. Untuk menghapus data Anda, hubungi <a href="mailto:ppi.irlandia@ppi.id">ppi.irlandia@ppi.id</a>.</em></p>
     </section>
 
     <section id="pengaturan" class="card" aria-labelledby="settings-title" hidden>
       <h2 id="settings-title">Pengaturan</h2>
+      <p class="saved" id="settings-saved" role="status" hidden>Tersimpan.</p>
       <form id="settings-form" novalidate>
+        <fieldset class="details">
+          <legend><strong>Data akun Anda</strong> (diperlukan agar akun berfungsi)</legend>
+          <div class="field">
+            <label for="set-fullname">Nama lengkap</label>
+            <input id="set-fullname" name="fullname" type="text" autocomplete="name" maxlength="128">
+          </div>
+          <div class="field">
+            <span>Email kampus <span class="verified">· ✓ terverifikasi</span></span>
+            <output id="set-campus-email" class="email"></output>
+          </div>
+          <div class="field">
+            <label for="set-university">Universitas</label>
+            <input id="set-university" name="university" type="text" autocomplete="organization" maxlength="200">
+          </div>
+          <div class="field">
+            <label for="set-level">Jenjang studi</label>
+            <select id="set-level" name="level"></select>
+            <p class="pending" data-pending="studyLevel" hidden></p>
+          </div>
+          <div class="field">
+            <label for="set-graduation">Perkiraan lulus</label>
+            <input id="set-graduation" name="graduation" type="month" placeholder="2027-06" maxlength="7">
+            <p class="pending" data-pending="expectedGraduation" hidden></p>
+          </div>
+          <p data-part="status" data-status="verified" class="status-line" hidden><strong>✓ Data Anda sudah terverifikasi.</strong></p>
+          <p data-part="status" data-status="waiting" class="status-line" hidden><strong>⏳ Menunggu verifikasi oleh tim IT. Aplikasi akan terbuka setelah data Anda diverifikasi.</strong></p>
+          <p class="note"><em>Perubahan perkiraan lulus yang lebih lambat atau jenjang studi yang berbeda diperiksa oleh tim IT sebelum berlaku. Perubahan lain langsung berlaku.</em></p>
+        </fieldset>
+        <fieldset class="alt-email">
+          <legend><strong>Email alternatif (opsional)</strong>, misalnya Gmail/Yahoo</legend>
+          <div class="field">
+            <label for="set-alt-email">Email alternatif</label>
+            <input id="set-alt-email" name="alt-email" type="email" autocomplete="email" maxlength="254">
+            <span class="verified" data-alt-verified hidden>✓ terverifikasi</span>
+          </div>
+          <p class="note" data-alt-signin hidden>Email ini sedang dipakai untuk masuk. Untuk mengubah atau menghapusnya, ganti dulu email untuk masuk ke email kampus.</p>
+          <p class="note"><em>Email ini bisa digunakan juga untuk login setelah email kampus terverifikasi.</em> Kosongkan kolom lalu tekan Simpan untuk menghapusnya.</p>
+          <p><button type="button" data-alt-send>Kirim kode verifikasi</button></p>
+          <div class="extra code" data-code hidden>
+            <p data-code-sent></p>
+            <p data-part="b3" class="b3">Email universitas bisa terlambat hingga 5 menit. Periksa juga folder Spam. Contoh email universitas: nama@tcd.ie</p>
+            <label for="set-alt-code">Kode verifikasi</label>
+            <input id="set-alt-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10">
+            <span class="buttons"><button type="button" data-code-check class="primary">Periksa kode</button> <button type="button" data-code-resend>Kirim ulang kode</button> <button type="button" data-code-cancel>Batal</button></span>
+            <span class="error" data-code-error role="alert" hidden></span>
+          </div>
+        </fieldset>
         <fieldset>
           <legend><strong>Data tambahan (opsional)</strong></legend>
           <div class="choice" data-choice="phone">
-            <label><input type="checkbox" name="phone"> <strong>Nomor HP</strong>, agar pengurus dapat menghubungi saya terkait kegiatan PPI Irlandia</label>
+            <label><input type="checkbox" name="phone"> <strong>Nomor HP</strong>, agar pengurus dapat menghubungi saya terkait kegiatan PPI Irlandia dan verifikasi akun</label>
             <div class="extra value" hidden>
               <label for="set-phone-value">Nomor HP dalam format internasional</label>
               <input id="set-phone-value" name="phone-value" type="tel" inputmode="tel" autocomplete="tel" maxlength="40" placeholder="+353 87 000 0000">
@@ -73,12 +165,34 @@
         </fieldset>
         <p class="muted">Hapus centang lalu tekan Simpan untuk mencabut persetujuan. Datanya langsung dihapus.</p>
         <p class="error" id="settings-error" role="alert" hidden></p>
-        <p class="saved" id="settings-saved" role="status" hidden>Tersimpan.</p>
         <p class="buttons"><button type="submit" class="primary">Simpan</button></p>
       </form>
-      <h3>Data akun Anda</h3>
-      <p>Nama · Email · Universitas · Jenjang studi · Perkiraan lulus</p>
-      <p><a class="mailto" href="mailto:ppi.irlandia@ppi.id?subject=Periksa%20dan%20perbaiki%20data%20saya&amp;body=Halo%20tim%20IT%20PPI%20Irlandia%2C%0D%0A%0D%0ASaya%20ingin%20memeriksa%20data%20akun%20PPI%20saya.%20Mohon%20perbaiki%20data%20berikut%20(isi%20yang%20perlu%20diperbaiki%20saja)%3A%0D%0A%0D%0ANama%3A%0D%0AUniversitas%3A%0D%0AJenjang%20studi%3A%0D%0APerkiraan%20lulus%3A%0D%0ALama%20program%20studi%3A%0D%0A%0D%0ASaya%20juga%20ingin%20(hapus%20yang%20tidak%20perlu)%3A%20menerima%20salinan%20data%20saya%20%2F%20menghapus%20akun%20saya.%0D%0A%0D%0ASaya%20mengirim%20email%20ini%20dari%20alamat%20email%20yang%20saya%20pakai%20untuk%20masuk%20ke%20akun%20PPI.%0D%0A%0D%0ATerima%20kasih.">Periksa dan perbaiki data saya</a></p>
+
+      <p id="reminder" class="reminder" hidden><strong>Email kampus Anda akan dinonaktifkan oleh universitas setelah lulus. Ganti email untuk masuk ke email alternatif agar Anda tetap dapat masuk.</strong></p>
+
+      <form id="d" class="switcher" novalidate hidden>
+        <fieldset>
+          <legend><strong>Email untuk masuk</strong></legend>
+          <p class="radio"><label><input type="radio" name="signin" value="campus"> <output data-email="campus" class="email"></output> · ✓ terverifikasi · Email kampus</label></p>
+          <p class="radio"><label><input type="radio" name="signin" value="alternative"> <output data-email="alternative" class="email"></output> · ✓ terverifikasi · Email alternatif</label></p>
+        </fieldset>
+        <p class="buttons"><button type="submit" class="primary">Simpan</button></p>
+        <p class="note"><em>Email alternatif bisa digunakan juga untuk login setelah email kampus terverifikasi.</em></p>
+        <div class="extra code" data-code hidden>
+          <p data-code-sent></p>
+          <p data-part="b3" class="b3">Email universitas bisa terlambat hingga 5 menit. Periksa juga folder Spam. Contoh email universitas: nama@tcd.ie</p>
+          <label for="d-code">Kode verifikasi</label>
+          <input id="d-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10">
+          <span class="buttons"><button type="button" data-code-check class="primary">Periksa kode</button> <button type="button" data-code-resend>Kirim ulang kode</button> <button type="button" data-code-cancel>Batal</button></span>
+          <span class="error" data-code-error role="alert" hidden></span>
+        </div>
+        <p class="extra error" id="d-error" role="alert" hidden></p>
+        <p class="extra saved" id="d-saved" role="status" hidden>Email untuk masuk sudah diganti.</p>
+      </form>
+
+      <h3>Data lain</h3>
+      <p class="muted">Lama program studi dan email kampus diperbaiki oleh tim IT. Tulis juga jika Anda ingin menerima salinan data Anda atau menghapus akun.</p>
+      <p><a class="mailto" href="mailto:ppi.irlandia@ppi.id?subject=Periksa%20dan%20perbaiki%20data%20saya&amp;body=Halo%20tim%20IT%20PPI%20Irlandia%2C%0D%0A%0D%0AMohon%20perbaiki%20data%20akun%20PPI%20saya%20berikut%20(isi%20yang%20perlu%20diperbaiki%20saja)%3A%0D%0A%0D%0ALama%20program%20studi%3A%0D%0AEmail%20kampus%3A%0D%0A%0D%0ASaya%20juga%20ingin%20(hapus%20yang%20tidak%20perlu)%3A%20menerima%20salinan%20data%20saya%20%2F%20menghapus%20akun%20saya.%0D%0A%0D%0ASaya%20mengirim%20email%20ini%20dari%20alamat%20email%20yang%20saya%20pakai%20untuk%20masuk%20ke%20akun%20PPI.%0D%0A%0D%0ATerima%20kasih.">Periksa dan perbaiki data saya</a></p>
       <p><a href="/">Kembali ke dashboard</a></p>
     </section>
   </main>

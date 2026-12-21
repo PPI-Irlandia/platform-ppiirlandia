@@ -30,7 +30,9 @@ test('counties: the 26 of Ireland, exact names', () => {
 
 test('a new member is asked everything, nothing is pre-ticked', () => {
   for (const empty of [undefined, null, {}, [], 'text']) {
-    assert.deepEqual(whatToAsk(empty), { firstTime: true, acknowledge: true, items: ['phone', 'county'] });
+    assert.deepEqual(whatToAsk(empty), {
+      firstTime: true, acknowledge: true, details: true, items: ['phone', 'county'],
+    });
     const choices = readChoices(empty);
     assert.equal(choices.phone.given, false);
     assert.equal(choices.county.given, false);
@@ -50,7 +52,7 @@ test('acknowledging only: optional items recorded as not given, no values', () =
       county: { given: false, version: NOTICE_VERSION, at: T1 },
     },
   });
-  assert.deepEqual(whatToAsk(data), { firstTime: false, acknowledge: false, items: [] });
+  assert.deepEqual(whatToAsk(data), { firstTime: false, acknowledge: false, details: false, items: [] });
 });
 
 test('giving both, then changing a value keeps the original consent record', () => {
@@ -106,7 +108,8 @@ test('readChoices checks what it reads again (SEC-03)', () => {
     consents: { phone: { given: true }, county: { given: false } },
   };
   const choices = readChoices(sneaky);
-  assert.deepEqual(choices.phone, { asked: true, given: false, value: null });
+  // A yes without a version is asked again (v1.2 widened the phone purpose).
+  assert.deepEqual(choices.phone, { asked: false, given: false, value: null });
   // A value without a consent does not count.
   assert.deepEqual(choices.county, { asked: true, given: false, value: null });
   const odd = readChoices({ consents: { phone: { given: 'true' } }, noticeRead: { version: 1 } });
@@ -117,16 +120,38 @@ test('readChoices checks what it reads again (SEC-03)', () => {
 test('a later notice version shows only what is new (MEM-01)', () => {
   const older = {
     schema: 1,
-    noticeRead: { version: '0.9', at: T1 },
-    consents: { phone: { given: true, version: '0.9', at: T1 } },
+    noticeRead: { version: '1.0', at: T1 },
+    consents: { county: { given: true, version: '1.0', at: T1 } },
+    county: 'Cork',
+  };
+  assert.deepEqual(whatToAsk(older), { firstTime: false, acknowledge: true, details: true, items: ['phone'] });
+  const done = applyChanges(older, { acknowledge: true, choices: { phone: { given: false } } }, T2);
+  assert.deepEqual(whatToAsk(done), { firstTime: false, acknowledge: false, details: false, items: [] });
+  // The earlier county consent and value stay as they were.
+  assert.deepEqual(done.consents.county, older.consents.county);
+  assert.equal(done.county, older.county);
+});
+
+test('v1.2 widened the phone purpose: a yes from v1.0 is asked again, a no is not', () => {
+  const yes = {
+    noticeRead: { version: '1.1', at: T1 },
+    consents: { phone: { given: true, version: '1.0', at: T1 }, county: { given: false, version: '1.0', at: T1 } },
     phone: '+353870000000',
   };
-  assert.deepEqual(whatToAsk(older), { firstTime: false, acknowledge: true, items: ['county'] });
-  const done = applyChanges(older, { acknowledge: true, choices: { county: { given: false } } }, T2);
-  assert.deepEqual(whatToAsk(done), { firstTime: false, acknowledge: false, items: [] });
-  // The earlier phone consent and value stay as they were.
-  assert.deepEqual(done.consents.phone, older.consents.phone);
-  assert.equal(done.phone, older.phone);
+  // Still given (for the earlier purpose) until the member answers again.
+  assert.deepEqual(readChoices(yes).phone, { asked: false, given: true, value: '+353870000000' });
+  assert.deepEqual(whatToAsk(yes).items, ['phone']);
+  // Ticked again (same number): a new record for the wider purpose.
+  const again = applyChanges(yes, { acknowledge: true, choices: { phone: { given: true, value: '+353870000000' } } }, T2);
+  assert.deepEqual(again.consents.phone, { given: true, version: NOTICE_VERSION, at: T2 });
+  assert.deepEqual(whatToAsk(again).items, []);
+  // Not ticked: withdrawn, the number is deleted in the same save.
+  const no = applyChanges(yes, { acknowledge: true, choices: { phone: { given: false } } }, T2);
+  assert.ok(!('phone' in no));
+  assert.deepEqual(no.consents.phone, { given: false, version: NOTICE_VERSION, at: T2 });
+  // A "no" from v1.0 stays a no.
+  const said = { consents: { phone: { given: false, version: '1.0', at: T1 } } };
+  assert.equal(readChoices(said).phone.asked, true);
 });
 
 test('forgetApp removes one app\'s sign-in data only', () => {

@@ -215,6 +215,9 @@ input[type="checkbox"] {
 }
 
 input[type="tel"],
+input[type="text"],
+input[type="email"],
+input[type="month"],
 select {
   font: inherit;
   max-width: 20rem;
@@ -264,6 +267,83 @@ button:disabled {
 .saved {
   color: #1a7f37;
   font-weight: 600;
+}
+
+/* Pendataan form (B1) and Pengaturan: data fields, codes, switcher D */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0.75rem 0;
+}
+
+.field > input,
+.field > select {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.email {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.verified,
+.status-line {
+  color: #1a7f37;
+}
+
+.status-line[data-status="waiting"] {
+  color: #9a6700;
+}
+
+.pending,
+.hint {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #9a6700;
+}
+
+.code {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0.75rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.code p {
+  margin: 0;
+}
+
+.code input {
+  max-width: 10rem;
+  letter-spacing: 0.2em;
+}
+
+.b3 {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.radio label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+}
+
+input[type="radio"] {
+  accent-color: var(--red);
+}
+
+.reminder {
+  padding: 0.75rem;
+  border-left: 4px solid #9a6700;
+  background: #fff8c5;
 }
 
 /* Information bar (privacy notice part C), fixed at the bottom */

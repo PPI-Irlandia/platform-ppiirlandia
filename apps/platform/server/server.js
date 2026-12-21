@@ -4,7 +4,7 @@
 //   GET /, /callback     the dashboard page (web/index.html)
 //   GET /app.js          the page's script (built from web/main.js)
 //   GET /akun/, /akun/pengaturan, /akun/callback (/akun redirects to /akun/)
-//                        the account pages: consent screen and settings
+//                        the account pages: pendataan form and settings
 //                        (web/akun.html, its own Logto app "PPI Akun")
 //   GET /akun.js         their script (built from web/akun.js)
 //   GET /style.css       styles

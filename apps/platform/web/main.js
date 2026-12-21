@@ -8,7 +8,7 @@
 // (guardrail MEM-06).
 //
 // A member with no apps sees message E1 (no role yet: the account waits for
-// IT, MEM-14) or E2 (a role, but no apps for it), privacy notice v1.1 part E.
+// IT, MEM-14) or E2 (a role, but no apps for it), privacy notice v1.2 part E.
 // The role names come fresh from the SSO's userinfo endpoint (scope "roles");
 // the page reads nothing else from that answer.
 //
@@ -21,6 +21,7 @@
 //   localStorage  ppi-platform:scopes    the app permissions asked for at
 //                                        sign-in, to notice new apps
 //   localStorage  ppi-akun:notice        set by the account pages
+//   localStorage  ppi-akun:scopes        set by the account pages
 //   localStorage  ppi:infobar            "1" after "Mengerti"
 
 import LogtoClient from '@logto/browser';
@@ -29,7 +30,9 @@ import {
   MESSAGES, byId, fetchWhileWaking, loadConfig, setStatus, showInfoBar, wakingUpWhile,
 } from './common.js';
 import { emptyMessage } from './empty.js';
-import { NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY, forgetApp } from './notice.js';
+import {
+  ACCOUNT_SCOPES_KEY, NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY, forgetApp,
+} from './notice.js';
 
 function showSignedOut(message) {
   setStatus(message);
@@ -97,8 +100,9 @@ async function main() {
     for (const storage of [window.localStorage, window.sessionStorage]) {
       forgetApp(storage, config.accountAppId);
     }
-    window.localStorage.removeItem(NOTICE_KEY);
-    window.localStorage.removeItem(PLATFORM_SCOPES_KEY);
+    for (const key of [NOTICE_KEY, PLATFORM_SCOPES_KEY, ACCOUNT_SCOPES_KEY]) {
+      window.localStorage.removeItem(key);
+    }
     client.signOut(home).catch(() => window.location.assign(home));
   });
 

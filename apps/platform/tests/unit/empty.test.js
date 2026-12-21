@@ -1,4 +1,4 @@
-// The "no apps" message (privacy notice v1.1, part E) depends on roles only.
+// The "no apps" message (privacy notice v1.2, part E) depends on roles only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

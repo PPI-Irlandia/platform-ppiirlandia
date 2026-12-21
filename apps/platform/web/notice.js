@@ -2,28 +2,37 @@
 // (web/main.js) and the account pages (web/akun.js). Pure functions only, so
 // tests/unit/notice.test.js can check them without a browser.
 //
-// Shape and rules: apps/sso/docs/member-data.md, section 2. Wording shown to
-// members: apps/sso/docs/privacy-notice/v1.0.md (B1, C), word for word.
+// Shape and rules: apps/sso/docs/member-data.md, sections 1a, 1b and 2.
+// Wording shown to members: apps/sso/docs/privacy-notice/v1.2.md (B1, B3, C,
+// D), word for word.
 //
 // customData is what the member says, never proof (anyone can send their own
 // customData to Logto with their own sign-in). Every app that reads it checks
-// it again with readChoices() or the same rules (GUARDRAIL-EXCEPTIONS.md,
-// SEC-03).
+// it again with the read* functions here or the same rules
+// (GUARDRAIL-EXCEPTIONS.md, SEC-03). Neon is the official record of the study
+// details; customData.display is only the member's copy for display.
 
 /** The privacy notice version the pages show. Raise it only together with
  * new approved wording (guardrail MEM-01). */
-export const NOTICE_VERSION = '1.0';
+export const NOTICE_VERSION = '1.2';
 
 /**
  * Optional data (consent, GDPR 6(1)(a), MEM-02). `since`: the notice
- * version that first asked for it. A member who has no answer on record is
- * asked at the next sign-in; nobody is asked twice (MEM-01: "only what is
- * new"). alumniNetwork is asked on its own screen (B2, later).
+ * version that last changed what the member agrees to. A member with no
+ * answer on record, or who said yes before `since`, is asked at the next
+ * sign-in; nobody is asked twice for the same purpose (MEM-01: "only what is
+ * new"). v1.2 widened the phone purpose ("... dan verifikasi akun"), so a
+ * "yes" from v1.0 or v1.1 is asked again; a "no" stays a no. alumniNetwork
+ * is asked on its own screen (B2, later).
  */
 export const CHOICES = Object.freeze([
-  Object.freeze({ key: 'phone', since: '1.0' }),
+  Object.freeze({ key: 'phone', since: '1.2' }),
   Object.freeze({ key: 'county', since: '1.0' }),
 ]);
+
+/** The notice version that added the study details and the alternative
+ * email to B1 (the pendataan form). */
+export const DETAILS_SINCE = '1.2';
 
 export const COUNTIES = Object.freeze([
   'Carlow', 'Cavan', 'Clare', 'Cork', 'Donegal', 'Dublin', 'Galway', 'Kerry',
@@ -32,8 +41,25 @@ export const COUNTIES = Object.freeze([
   'Waterford', 'Westmeath', 'Wexford', 'Wicklow',
 ]);
 
+/** Study levels (member-data.md section 2) and how the pages name them. */
+export const STUDY_LEVELS = Object.freeze([
+  Object.freeze({ value: 'foundation', label: 'Foundation' }),
+  Object.freeze({ value: 'bachelor', label: 'Sarjana (S1)' }),
+  Object.freeze({ value: 'master', label: 'Magister (S2)' }),
+  Object.freeze({ value: 'phd', label: 'Doktor (S3)' }),
+  Object.freeze({ value: 'other', label: 'Lainnya' }),
+]);
+
+/** Months before the expected graduation from which Pengaturan shows the
+ * reminder to switch the sign-in email (notice part D). */
+export const REMINDER_MONTHS = 6;
+
 // E.164: "+", country code, up to 15 digits in total.
 const E164 = /^\+[1-9][0-9]{7,14}$/;
+const CONTROL = /[\u0000-\u001f\u007f]/;
+// Same address check as the import tool (apps/sso/tools/import/lib.mjs).
+const EMAIL = /^[^@\s"<>,;]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
+const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
 /** Browser storage key: "<member ID>:<notice version>" once that member has
  * read the current notice in this browser. Lets the dashboard skip the
@@ -46,8 +72,22 @@ export const INFOBAR_KEY = 'ppi:infobar';
 /** Browser storage key of the dashboard: the app permissions asked for at
  * sign-in, to notice new apps (no personal data). */
 export const PLATFORM_SCOPES_KEY = 'ppi-platform:scopes';
+/** Browser storage key of the account pages: the scopes asked for at
+ * sign-in, to sign in again when they change (no personal data). */
+export const ACCOUNT_SCOPES_KEY = 'ppi-akun:scopes';
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Compares "1.2"-style versions: negative, 0 or positive. */
+export function compareVersions(a, b) {
+  const pa = String(a).split('.').map(Number);
+  const pb = String(b).split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
 
 /**
  * Turns what the member typed into E.164, or null if it is not a phone
@@ -65,11 +105,49 @@ export function isCounty(value) {
   return typeof value === 'string' && COUNTIES.includes(value);
 }
 
+/** An email address lowercased and trimmed, or null. At most 254
+ * characters (member-data.md section 2). */
+export function normalizeEmail(input) {
+  if (typeof input !== 'string') return null;
+  const email = input.trim().toLowerCase();
+  return email.length <= 254 && EMAIL.test(email) ? email : null;
+}
+
+/** The full name as Logto keeps it: spaces collapsed, 1 to 128 characters
+ * (the import tool's rule). */
+export function normalizeName(input) {
+  if (typeof input !== 'string') return null;
+  const name = input.trim().replace(/\s+/g, ' ');
+  return name && name.length <= 128 && !CONTROL.test(name) ? name : null;
+}
+
+/** University: spaces collapsed, 1 to 200 characters. */
+export function normalizeUniversity(input) {
+  if (typeof input !== 'string') return null;
+  const university = input.trim().replace(/\s+/g, ' ');
+  return university && university.length <= 200 && !CONTROL.test(university) ? university : null;
+}
+
+export const isStudyLevel = (value) => STUDY_LEVELS.some((level) => level.value === value);
+
+/** "YYYY-MM", within 30 years back and 10 ahead of `today` (the import
+ * tool's rule). */
+export function isMonth(value, today = new Date()) {
+  const match = typeof value === 'string' ? MONTH.exec(value) : null;
+  if (!match) return false;
+  const year = Number(match[1]);
+  const thisYear = today.getUTCFullYear();
+  return year >= thisYear - 30 && year <= thisYear + 10;
+}
+
 const VALID = { phone: (v) => typeof v === 'string' && E164.test(v), county: isCounty };
 
 /**
  * What the member has said so far, checked again (SEC-03): a value counts
  * only if its consent is given and the value has the right format.
+ * `asked`: the member answered for the current purpose (a "yes" given
+ * before the item's `since` version is asked again). `given` stays true for
+ * an earlier "yes" until the member answers again.
  * @returns {{ noticeVersion: string|null, phone: {asked, given, value}, county: {asked, given, value} }}
  */
 export function readChoices(customData) {
@@ -80,27 +158,102 @@ export function readChoices(customData) {
       ? data.noticeRead.version
       : null,
   };
-  for (const { key } of CHOICES) {
+  for (const { key, since } of CHOICES) {
     const consent = consents[key];
-    const asked = isObject(consent) && typeof consent.given === 'boolean';
-    const given = asked && consent.given === true && VALID[key](data[key]);
+    const answered = isObject(consent) && typeof consent.given === 'boolean';
+    const asked = answered && (consent.given === false
+      || (typeof consent.version === 'string' && compareVersions(consent.version, since) >= 0));
+    const given = answered && consent.given === true && VALID[key](data[key]);
     result[key] = { asked, given, value: given ? data[key] : null };
   }
   return result;
 }
 
 /**
- * What the consent screen (B1) must show: the acknowledgement when the
- * member has not read the current notice, and only the optional items they
- * were never asked about.
+ * The member's study details for display and their open requests
+ * (member-data.md section 1b), checked again: a value that fails the rules
+ * is left out (null). Never official: Neon is.
+ */
+export function readStudy(customData, today = new Date()) {
+  const data = isObject(customData) ? customData : {};
+  const display = isObject(data.display) ? data.display : {};
+  const requests = isObject(data.requests) ? data.requests : {};
+  const campusEmail = normalizeEmail(display.campusEmail);
+  const university = normalizeUniversity(display.university);
+  const result = {
+    display: {
+      campusEmail: campusEmail === display.campusEmail ? campusEmail : null,
+      university: university === display.university ? university : null,
+      studyLevel: isStudyLevel(display.studyLevel) ? display.studyLevel : null,
+      expectedGraduation: isMonth(display.expectedGraduation, today) ? display.expectedGraduation : null,
+    },
+    requests: {},
+  };
+  const level = requests.studyLevel;
+  if (isObject(level) && isStudyLevel(level.value) && level.value !== result.display.studyLevel) {
+    result.requests.studyLevel = level.value;
+  }
+  const graduation = requests.expectedGraduation;
+  if (isObject(graduation) && isMonth(graduation.value, today)
+    && (result.display.expectedGraduation === null || graduation.value > result.display.expectedGraduation)) {
+    result.requests.expectedGraduation = graduation.value;
+  }
+  return result;
+}
+
+/** The alternative email the member gave (checked with a code by the
+ * page, but not proof: member-data.md section 1a), or null. */
+export function readAlternativeEmail(customData) {
+  const data = isObject(customData) ? customData : {};
+  const given = isObject(data.alternativeEmail) ? data.alternativeEmail.address : null;
+  const address = normalizeEmail(given);
+  return address !== null && address === given ? address : null;
+}
+
+/**
+ * What the pendataan form (B1) must show: the acknowledgement when the
+ * member has not read the current notice, the study details and the
+ * alternative email when they were added after the version the member read,
+ * and only the optional items they were never asked about.
  */
 export function whatToAsk(customData) {
   const choices = readChoices(customData);
   return {
     firstTime: choices.noticeVersion === null,
     acknowledge: choices.noticeVersion !== NOTICE_VERSION,
+    details: choices.noticeVersion === null || compareVersions(choices.noticeVersion, DETAILS_SINCE) < 0,
     items: CHOICES.filter(({ key }) => !choices[key].asked).map(({ key }) => key),
   };
+}
+
+/**
+ * Splits the study details the member typed into what changes straight
+ * away and what waits for IT (MEM-02, notice v1.2 section 4). Waits: a
+ * later expected graduation, or a different study level. A first value
+ * (nothing shown yet) is not a change. Programme length and the campus email
+ * are not on the pages.
+ *
+ * @param {{university, studyLevel, expectedGraduation}} shown readStudy().display
+ * @param {{university, studyLevel, expectedGraduation}} wanted checked values
+ * @returns {{ direct: object, requests: object }} only the fields that differ
+ *          from what is shown
+ */
+export function splitStudyChange(shown, wanted) {
+  const direct = {};
+  const requests = {};
+  if (wanted.university !== shown.university) direct.university = wanted.university;
+  if (wanted.studyLevel !== shown.studyLevel) {
+    if (shown.studyLevel === null) direct.studyLevel = wanted.studyLevel;
+    else requests.studyLevel = wanted.studyLevel;
+  }
+  if (wanted.expectedGraduation !== shown.expectedGraduation) {
+    if (shown.expectedGraduation !== null && wanted.expectedGraduation > shown.expectedGraduation) {
+      requests.expectedGraduation = wanted.expectedGraduation;
+    } else {
+      direct.expectedGraduation = wanted.expectedGraduation;
+    }
+  }
+  return { direct, requests };
 }
 
 /**
@@ -109,12 +262,20 @@ export function whatToAsk(customData) {
  * @param {object} current customData read from Logto just before saving
  * @param {object} change
  * @param {boolean} [change.acknowledge] the member ticked "Saya telah membaca..."
- * @param {Record<string, {given: boolean, value?: string}>} change.choices
+ * @param {Record<string, {given: boolean, value?: string}>} [change.choices]
  *        phone / county, with already checked values
+ * @param {{university, studyLevel, expectedGraduation}} [change.study] the
+ *        study details as the member wants them, already checked
+ * @param {string} [change.campusEmail] the campus email to record in the
+ *        display copy when it has none yet (a self sign-up's sign-in email)
+ * @param {string|null} [change.alternativeEmail] an address the member
+ *        confirmed with a code, or null to remove it
  * @param {string} now device time, ISO 8601 UTC (see member-data.md: Logto's
  *        own time of the save is the official one)
  */
-export function applyChanges(current, { acknowledge = false, choices = {} }, now) {
+export function applyChanges(current, {
+  acknowledge = false, choices = {}, study, campusEmail, alternativeEmail,
+}, now) {
   const data = isObject(current) ? { ...current } : {};
   const before = readChoices(data);
   data.schema = 1;
@@ -130,8 +291,9 @@ export function applyChanges(current, { acknowledge = false, choices = {} }, now
       if (!VALID[key](choice.value)) throw new TypeError(`${key}: value is not valid`);
       data[key] = choice.value;
       // A changed value keeps the consent it was given under; a new consent
-      // (or one given again after a withdrawal) gets a new record.
-      if (!before[key].given || !isObject(consents[key]) || consents[key].given !== true) {
+      // (given again after a withdrawal, or for a wider purpose) gets a new
+      // record.
+      if (!before[key].given || !before[key].asked) {
         consents[key] = { given: true, version: NOTICE_VERSION, at: now };
       }
     } else {
@@ -143,7 +305,102 @@ export function applyChanges(current, { acknowledge = false, choices = {} }, now
     }
   }
   data.consents = consents;
+
+  if (study !== undefined || campusEmail !== undefined) {
+    const shown = readStudy(data).display;
+    const display = { ...shown };
+    const requests = isObject(data.requests) ? { ...data.requests } : {};
+    let changed = false;
+    if (campusEmail !== undefined && shown.campusEmail === null) {
+      if (normalizeEmail(campusEmail) !== campusEmail) throw new TypeError('campusEmail: not valid');
+      display.campusEmail = campusEmail;
+      changed = true;
+    }
+    if (study !== undefined) {
+      if (normalizeUniversity(study.university) !== study.university) throw new TypeError('university: not valid');
+      if (!isStudyLevel(study.studyLevel)) throw new TypeError('studyLevel: not valid');
+      if (!isMonth(study.expectedGraduation, new Date(now))) throw new TypeError('expectedGraduation: not valid');
+      const split = splitStudyChange(shown, study);
+      Object.assign(display, split.direct);
+      if (Object.keys(split.direct).length > 0) changed = true;
+      for (const field of ['studyLevel', 'expectedGraduation']) {
+        if (field in split.requests) {
+          const open = requests[field];
+          // The same request again keeps its time.
+          if (!(isObject(open) && open.value === split.requests[field])) {
+            requests[field] = { value: split.requests[field], at: now };
+          }
+        } else {
+          // Back to the shown value, or changed straight away: nothing waits.
+          delete requests[field];
+        }
+      }
+    }
+    if (changed) {
+      // Values that failed the checks are dropped, never sent back.
+      data.display = {
+        ...Object.fromEntries(Object.entries(display).filter(([, value]) => value !== null)),
+        at: now,
+      };
+    }
+    if (Object.keys(requests).length > 0) data.requests = requests;
+    else delete data.requests;
+  }
+
+  if (alternativeEmail === null) {
+    delete data.alternativeEmail;
+  } else if (alternativeEmail !== undefined) {
+    if (normalizeEmail(alternativeEmail) !== alternativeEmail) throw new TypeError('alternativeEmail: not valid');
+    if (readAlternativeEmail(data) !== alternativeEmail) {
+      data.alternativeEmail = { address: alternativeEmail, at: now };
+    }
+  }
   return data;
+}
+
+/** "YYYY-MM" of a date, in UTC. */
+const monthOf = (date) => date.toISOString().slice(0, 7);
+
+/** "YYYY-MM" plus `months` (may be negative). */
+function addMonths(month, months) {
+  const [year, m] = month.split('-').map(Number);
+  const total = year * 12 + (m - 1) + months;
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`;
+}
+
+/**
+ * Which address is the campus email: the display copy's, or (none
+ * recorded yet) the sign-in email unless that is the alternative email.
+ */
+export function campusEmailOf(customData, signInEmail) {
+  const recorded = readStudy(customData).display.campusEmail;
+  if (recorded) return recorded;
+  const signIn = normalizeEmail(signInEmail);
+  return signIn && signIn !== readAlternativeEmail(customData) ? signIn : null;
+}
+
+/**
+ * The graduation reminder of notice part D: while the campus email signs
+ * in, from REMINDER_MONTHS before the expected graduation in the display
+ * copy (and after it). Without a date, whenever the campus email signs in.
+ */
+export function showGraduationReminder(customData, signInEmail, today = new Date()) {
+  const signIn = normalizeEmail(signInEmail);
+  if (!signIn || signIn !== campusEmailOf(customData, signInEmail)) return false;
+  const graduation = readStudy(customData, today).display.expectedGraduation;
+  return graduation === null || monthOf(today) >= addMonths(graduation, -REMINDER_MONTHS);
+}
+
+/**
+ * The sign-in email switcher (notice part D): offered only once the
+ * campus email is verified (the account has a role; MEM-02) and there is a
+ * different alternative email to switch between.
+ */
+export function canSwitchSignIn(customData, signInEmail, roles) {
+  const verified = Array.isArray(roles) && roles.length > 0;
+  const alternative = readAlternativeEmail(customData);
+  const campus = campusEmailOf(customData, signInEmail);
+  return verified && alternative !== null && campus !== null && alternative !== campus;
 }
 
 /** Removes one Logto app's sign-in data from browser storage (the SDK keeps

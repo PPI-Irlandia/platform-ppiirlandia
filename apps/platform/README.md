@@ -11,20 +11,23 @@ browser ──sign in (PKCE)──> sso.ppiirlandia.com (Logto)
    └──GET /api/apps (Bearer token)──> ppi-ie-platform (this app)
            checks the token, returns the apps whose permission it holds
 
-/akun/ (consent screen, Pengaturan): its own Logto app "PPI Akun"
-browser ──sign in (PKCE, scope custom_data)──> sso.ppiirlandia.com
-   └──GET/PATCH /api/my-account (member's own token)──> Logto Account API
-           the member's own consents, phone and county; never via this server
+/akun/ (pendataan form, Pengaturan): its own Logto app "PPI Akun"
+browser ──sign in (PKCE, scopes custom_data email roles)──> sso.ppiirlandia.com
+   └──/api/my-account, /api/verifications (member's own token)──> Logto Account API
+           the member's own name, sign-in email and customData; never via this server
 ```
 
-- **Consent screen first.** After sign-in, a member who has not read the
+- **Pendataan form first.** After sign-in, a member who has not read the
   current privacy notice version sees part B1 at `/akun/` before the
-  dashboard; a later version shows only what is new. "Tidak sekarang" signs
-  out. Pengaturan (`/akun/pengaturan`) gives, changes or withdraws phone and
-  county; withdrawing deletes the value. The information bar (part C) shows
-  once per browser. Wording: the approved notice, word for word
-  (`tests/unit/wording.test.js`). Data model:
-  [member-data.md](../sso/docs/member-data.md).
+  dashboard: their data (pre-filled from the display copy for imported
+  accounts), an optional alternative email checked with a code, phone and
+  county (never pre-filled) and the acknowledgement; a later version shows
+  only what is new. "Tidak sekarang" signs out. Pengaturan
+  (`/akun/pengaturan`) changes all of it, and switches the sign-in email
+  (part D). A later graduation or a different study level waits for IT
+  (MEM-02). The information bar (part C) shows once per browser. Wording: the
+  approved notice v1.2, word for word (`tests/unit/wording.test.js`). Data
+  model: [member-data.md](../sso/docs/member-data.md).
 - **No database, no secrets, no cookies.** Who sees what lives in Logto:
   roles and their permissions ([docs/access-rules.md](docs/access-rules.md)).
 - **Deny by default.** No token, a wrong token or no permission: no apps.
