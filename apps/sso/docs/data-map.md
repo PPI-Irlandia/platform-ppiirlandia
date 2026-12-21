@@ -11,10 +11,11 @@ alumni-network, board) may use. The member data model shared by all apps:
 
 > **Before any real member data** (see [README](../README.md#blockers-before-any-real-member-data)):
 >
-> 1. ~~Lawful basis~~: decided in the approved notice v1.0, below.
-> 2. ~~Privacy notice~~: v1.0 is live at `https://sso.ppiirlandia.com/ppi/privacy`
->    ([runtime/privacy.html](../runtime/privacy.html), approved text
->    [privacy-notice/v1.0.md](privacy-notice/v1.0.md)).
+> 1. ~~Lawful basis~~: decided in the approved notice (now v1.1), below.
+> 2. ~~Privacy notice~~: the newest version is live at
+>    `https://sso.ppiirlandia.com/ppi/privacy`, each version at
+>    `/ppi/privacy/v<version>` ([runtime/privacy/](../runtime/privacy/),
+>    approved texts in [privacy-notice/](privacy-notice/)).
 >
 > Still open before the first real member:
 >
@@ -25,11 +26,12 @@ alumni-network, board) may use. The member data model shared by all apps:
 >   [member-data.md](member-data.md);
 > - the import of initial data, by the IT lead only (MEM-13).
 
-## Lawful basis (privacy notice v1.0, §3)
+## Lawful basis (privacy notice v1.1, §3)
 
 | Data | Basis |
 | --- | --- |
-| Name, sign-in email, university, study level, expected graduation, programme start or length, membership status and role, sign-in activity log | Legitimate interest of the association (GDPR 6(1)(f)); the member confirms reading the notice, never "agrees" (MEM-02) |
+| Name, campus email, university, study level, expected graduation, programme start or length, membership status and role, sign-in activity log | Legitimate interest of the association (GDPR 6(1)(f)); the member confirms reading the notice, never "agrees" (MEM-02) |
+| Alternative email (optional, e.g. Gmail), to sign in and to be contacted, also after graduating | Legitimate interest (GDPR 6(1)(f)) |
 | Phone number, county of residence, Jaringan Alumni status | Consent (GDPR 6(1)(a)): separate unticked box each, stored with notice version and time, withdrawable in Settings |
 
 Organisation basis: AD Pasal 18, ART Pasal 4 and 21. Never collected:
@@ -118,6 +120,7 @@ usage reporting. No analytics.
 | End of membership, no answer about Jaringan Alumni | Deleted after 3 months |
 | No sign-in for 3 years | Deleted, after an email 30 days before |
 | Left under ART Pasal 6, or the member deletes the account | Deleted within 3 months |
+| Self sign-up that IT cannot verify (notice v1.1 §6) | Deleted after 3 months |
 | Phone, county | Until consent is withdrawn |
 | Anonymous statistics | Permanent |
 | Encrypted backups | 30 days |

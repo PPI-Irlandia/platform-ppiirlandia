@@ -1,0 +1,16 @@
+[
+  {
+    "version": "1.0",
+    "effective": "2026-12-21",
+    "placeholders": { "[30]": "30" },
+    "notice_sha256": "eba433e4a08284124a224827748a089a0baaedc551a35d802d96f2ed7b2ae5c7",
+    "page_sha256": "39713f277c77685d32d6c6656131560e4f72231715e4dde383cb359bcf9208d4"
+  },
+  {
+    "version": "1.1",
+    "effective": "2026-12-21",
+    "placeholders": { "[tanggal berlaku]": "21 Desember 2026" },
+    "notice_sha256": "92870fb525c62db8558c52eb4a79e65152c2e52f7a692761d34feac498c60205",
+    "page_sha256": "5ce0034c7efd9f92c27df8ead57b89fec328afbccf86588b94e90a3ef412019c"
+  }
+]

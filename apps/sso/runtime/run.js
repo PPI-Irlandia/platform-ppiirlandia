@@ -133,8 +133,56 @@ const stop = (signal) => {
 
 // ---------------------------------------------------------------- front
 
+// Privacy notice versions (guardrail MEM-01). render_env.sh puts each
+// runtime/privacy/v<major>.<minor>.html in PPI_PRIVACY_V<major>_<minor>.
+// /ppi/privacy shows the newest version; /ppi/privacy/v<version> shows that
+// version as published. Older versions get a banner at serve time, so the
+// published files never change.
 const PRIVACY_PATH = '/ppi/privacy';
-const privacyHtml = process.env.PPI_PRIVACY_HTML || '';
+const PRIVACY_BANNER =
+  '<p role="note" style="margin:0;padding:0.75rem 1rem;background:#fff8e1;border-bottom:2px solid #c8102e;'
+  + 'text-align:center;font-weight:600">Ini versi lama Pemberitahuan Privasi. '
+  + '<a href="/ppi/privacy">Lihat versi terbaru</a></p>';
+
+const privacyVersionsFrom = (env) => {
+  const versions = new Map();
+  for (const [name, value] of Object.entries(env)) {
+    const m = /^PPI_PRIVACY_V([1-9]\d*)_(0|[1-9]\d*)$/.exec(name);
+    if (m && value) versions.set(`${m[1]}.${m[2]}`, value);
+  }
+  return versions;
+};
+
+const newestVersion = (versions) => {
+  const parts = (v) => v.split('.').map(Number);
+  let newest = '';
+  for (const v of versions) {
+    const [a, b] = parts(v);
+    const [c, d] = newest ? parts(newest) : [-1, -1];
+    if (a > c || (a === c && b > d)) newest = v;
+  }
+  return newest;
+};
+
+const withBanner = (html) => {
+  const body = /<body[^>]*>/i.exec(html);
+  if (!body) return PRIVACY_BANNER + html;
+  const at = body.index + body[0].length;
+  return `${html.slice(0, at)}\n${PRIVACY_BANNER}${html.slice(at)}`;
+};
+
+const privacyPages = (env) => {
+  const versions = privacyVersionsFrom(env);
+  const current = newestVersion(versions.keys());
+  const pages = new Map();
+  for (const [v, html] of versions) {
+    pages.set(`${PRIVACY_PATH}/v${v}`, v === current ? html : withBanner(html));
+  }
+  if (current) pages.set(PRIVACY_PATH, versions.get(current));
+  return pages;
+};
+
+const privacy = privacyPages(process.env);
 
 // Hop-by-hop headers belong to one connection, not the request.
 const HOP_BY_HOP = ['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'te', 'trailer', 'upgrade', 'proxy-authorization', 'proxy-authenticate'];
@@ -183,7 +231,7 @@ const sendPlain = (res, status, text) => {
   res.end(text + '\n');
 };
 
-const sendPrivacy = (req, res) => {
+const sendPrivacy = (req, res, html) => {
   res.writeHead(200, {
     'content-type': 'text/html; charset=utf-8',
     'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -192,7 +240,7 @@ const sendPrivacy = (req, res) => {
     'referrer-policy': 'no-referrer',
     'cache-control': 'public, max-age=300',
   });
-  res.end(req.method === 'HEAD' ? undefined : privacyHtml);
+  res.end(req.method === 'HEAD' ? undefined : html);
 };
 
 const agent = new http.Agent({ keepAlive: true });
@@ -203,8 +251,10 @@ const handle = (req, res) => {
   if (role === 'core') {
     if (host === adminHost) return sendPlain(res, 421, 'Misdirected request');
     const path = (req.url || '').split('?')[0];
-    if (path === PRIVACY_PATH && privacyHtml) {
-      if (req.method === 'GET' || req.method === 'HEAD') return sendPrivacy(req, res);
+    if (privacy.size && (path === PRIVACY_PATH || path.startsWith(`${PRIVACY_PATH}/`))) {
+      const html = privacy.get(path);
+      if (!html) return sendPlain(res, 404, 'Not found');
+      if (req.method === 'GET' || req.method === 'HEAD') return sendPrivacy(req, res, html);
       return sendPlain(res, 405, 'Method not allowed');
     }
   }
@@ -276,7 +326,7 @@ const main = async () => {
 
 if (process.env.PPI_RUN_TEST === '1') {
   // Unit tests (tests/test_runjs.js) load the helpers without starting anything.
-  module.exports = { cleanLine, requestHeaders, responseHeaders, hostName, handle };
+  module.exports = { cleanLine, requestHeaders, responseHeaders, hostName, handle, newestVersion, privacyPages, PRIVACY_BANNER };
 } else {
   process.on('SIGTERM', () => stop('SIGTERM'));
   process.on('SIGINT', () => stop('SIGINT'));

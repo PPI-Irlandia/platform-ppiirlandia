@@ -29,6 +29,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # origin/main for the published privacy notice check
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -74,10 +75,19 @@ jobs:
               fi
             done
           done
-          jq -j '.PPI_PRIVACY_HTML' "$RUNNER_TEMP/core.json" | cmp - apps/sso/runtime/privacy.html
-          [ "$(jq 'has("PPI_PRIVACY_HTML")' "$RUNNER_TEMP/admin.json")" = false ]
+          # One setting per privacy notice version, core only, copied exactly.
+          pages=0
+          for page in apps/sso/runtime/privacy/v*.html; do
+            name="$(basename "$page" .html | tr 'v.' 'V_')"
+            jq -j --arg n "PPI_PRIVACY_$name" '.[$n]' "$RUNNER_TEMP/core.json" | cmp - "$page"
+            pages=$((pages + 1))
+          done
+          [ "$(jq '[keys[] | select(startswith("PPI_PRIVACY"))] | length' "$RUNNER_TEMP/core.json")" = "$pages" ]
+          [ "$(jq '[keys[] | select(startswith("PPI_PRIVACY"))] | length' "$RUNNER_TEMP/admin.json")" = 0 ]
           [ "$(jq -r '.ADMIN_DISABLE_LOCALHOST' "$RUNNER_TEMP/core.json")" = 1 ]
           [ "$(jq -r '.LOGTO_OSS_SURVEY_ENDPOINT' "$RUNNER_TEMP/core.json")" = "" ]
+      - name: Published privacy notice versions never change (MEM-01)
+        run: bash apps/sso/scripts/check_privacy_versions.sh origin/main
       - name: Runtime unit tests (Node)
         run: |
           node --check apps/sso/runtime/run.js
