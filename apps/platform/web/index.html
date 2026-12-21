@@ -1,26 +1,34 @@
 <!doctype html>
-<html lang="en">
+<html lang="id">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>PPI Irlandia Platform</title>
+  <title>Platform PPI Irlandia</title>
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
+  <!-- Wording of #infobar: privacy notice v1.0, part C, word for word
+       (tests/unit/wording.test.js). -->
   <header>
-    <h1>PPI Irlandia Platform</h1>
-    <button id="sign-out" type="button" hidden>Sign out</button>
+    <h1>Platform PPI Irlandia</h1>
+    <nav>
+      <a id="settings-link" href="/akun/pengaturan" hidden>Pengaturan</a>
+      <button id="sign-out" type="button" hidden>Keluar</button>
+    </nav>
   </header>
   <main>
-    <p id="status" role="status">Loading…</p>
-    <button id="sign-in" type="button" hidden>Sign in with PPI account</button>
+    <p id="status" role="status">Memuat…</p>
+    <button id="sign-in" type="button" hidden>Masuk dengan akun PPI</button>
     <ul id="apps" hidden></ul>
   </main>
   <footer>
-    <a href="https://sso.ppiirlandia.com/ppi/privacy">Privacy notice</a>
+    <a href="https://sso.ppiirlandia.com/ppi/privacy">Pemberitahuan Privasi</a>
   </footer>
-  <noscript><p>This page needs JavaScript to sign you in.</p></noscript>
+  <div id="infobar" role="region" aria-label="Cookie" hidden>
+    <p>🍪 Situs PPI Irlandia hanya memakai cookie dan penyimpanan browser yang diperlukan agar Anda tetap masuk. Tidak ada iklan, analitik, atau pelacakan. <a href="https://sso.ppiirlandia.com/ppi/privacy">Pemberitahuan Privasi</a> <button type="button" id="infobar-ok">Mengerti</button></p>
+  </div>
+  <noscript><p>Halaman ini memerlukan JavaScript untuk proses masuk.</p></noscript>
 </body>
 </html>

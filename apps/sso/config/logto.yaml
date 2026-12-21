@@ -26,8 +26,10 @@ accountCenter:
   # themselves (../docs/member-data.md). Every field not listed is Off; the
   # script refuses anything but customData. Members may change only their own
   # consents, phone and county there; IT-held fields live in Neon, never in
-  # customData. Turn on when the consent screen ships.
-  enabled: false
+  # customData. On since the consent screen shipped (platform /akun/, app
+  # "PPI Akun" below). Only first-party apps with the custom_data scope can
+  # use it, and members only ever reach their own account.
+  enabled: true
   fields:
     customData: Edit
 
@@ -73,6 +75,18 @@ applications:
     postLogoutRedirectUris:
       - https://platform.ppiirlandia.com/
     # Must stay off (apps/platform/docs/access-rules.md).
+    allowTokenExchange: false
+  - name: PPI Akun
+    type: SPA
+    description: Consent screen and settings at platform.ppiirlandia.com/akun/
+    # The only app that asks for the member's customData (scope custom_data)
+    # and saves it through the Account API, so the dashboard app's tokens
+    # carry roles only (guardrail MEM-06, ../docs/member-data.md). Its app ID
+    # goes into the GitHub variable PLATFORM_ACCOUNT_APP_ID.
+    redirectUris:
+      - https://platform.ppiirlandia.com/akun/callback
+    postLogoutRedirectUris:
+      - https://platform.ppiirlandia.com/
     allowTokenExchange: false
 
 # remove:

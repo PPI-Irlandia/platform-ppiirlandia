@@ -2,74 +2,34 @@
 // app with PKCE), gets an access token for the platform's API resource and
 // asks the server which apps that token allows.
 //
+// Before the apps, a member who has not read the current privacy notice is
+// sent to the account pages (/akun/, web/akun.js), which run as their own
+// Logto app. This app never asks for customData: its tokens carry roles only
+// (guardrail MEM-06).
+//
 // Built into dist/app.js by "npm run build". Writes text with textContent
 // only (never innerHTML), so app names cannot inject HTML.
 //
-// Storage in the member's browser (all set by the Logto SDK, except one):
+// Storage in the member's browser (all set by the Logto SDK, except three):
 //   localStorage  logto:<appId>:*        tokens (strictly necessary for sign-in)
 //   sessionStorage logto:<appId>:*       sign-in state during the redirect
 //   localStorage  ppi-platform:scopes    the app permissions asked for at
 //                                        sign-in, to notice new apps
+//   localStorage  ppi-akun:notice        set by the account pages
+//   localStorage  ppi:infobar            "1" after "Mengerti"
 
 import LogtoClient from '@logto/browser';
 
-const SCOPES_KEY = 'ppi-platform:scopes';
-const byId = (id) => document.getElementById(id);
-
-// The SSO and this service scale to zero, so the first visit after a quiet
-// spell can take about 30 s while they start. Say so instead of an error:
-// after SLOW_MS show WAKING_UP, and retry a "not ready" answer (502, 503,
-// 504, or no answer) every RETRY_MS for up to GIVE_UP_MS.
-const WAKING_UP = 'Waking up, one moment…';
-const SLOW_MS = 2_000;
-const RETRY_MS = 3_000;
-const GIVE_UP_MS = 90_000;
-const NOT_READY = new Set([502, 503, 504]);
-
-function setStatus(message) {
-  const status = byId('status');
-  status.textContent = message;
-  status.hidden = message === '';
-}
-
-const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
-
-/** Shows WAKING_UP if `promise` takes longer than SLOW_MS. */
-async function wakingUpWhile(promise) {
-  const timer = setTimeout(() => setStatus(WAKING_UP), SLOW_MS);
-  try {
-    return await promise;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** GET /api/apps, retried while the services start. null = no answer. */
-async function fetchApps(token) {
-  const started = Date.now();
-  for (;;) {
-    let response = null;
-    try {
-      response = await fetch('/api/apps', {
-        cache: 'no-store',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-    } catch {
-      // network error or cold start cut off: try again below
-    }
-    if ((response && !NOT_READY.has(response.status))
-      || Date.now() - started + RETRY_MS > GIVE_UP_MS) {
-      return response;
-    }
-    setStatus(WAKING_UP);
-    await sleep(RETRY_MS);
-  }
-}
+import {
+  MESSAGES, byId, fetchWhileWaking, loadConfig, setStatus, showInfoBar, wakingUpWhile,
+} from './common.js';
+import { NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY, forgetApp } from './notice.js';
 
 function showSignedOut(message) {
   setStatus(message);
   byId('apps').hidden = true;
   byId('sign-out').hidden = true;
+  byId('settings-link').hidden = true;
   byId('sign-in').hidden = false;
 }
 
@@ -98,16 +58,13 @@ function renderApps(apps) {
   }
   list.hidden = apps.length === 0;
   setStatus(apps.length === 0
-    ? 'Your account has no apps yet. If you think this is wrong, ask the PPI IT team.'
+    ? 'Akun Anda belum memiliki aplikasi. Jika menurut Anda ini keliru, hubungi tim IT PPI Irlandia.'
     : '');
 }
 
 async function main() {
-  const response = await fetch('/config.json', { cache: 'no-store' });
-  if (!response.ok) {
-    throw new Error('config');
-  }
-  const config = await response.json();
+  showInfoBar();
+  const config = await loadConfig();
   const client = new LogtoClient({
     endpoint: config.endpoint,
     appId: config.appId,
@@ -119,14 +76,19 @@ async function main() {
   const wanted = config.scopes.join(' ');
 
   const signIn = async () => {
-    window.localStorage.setItem(SCOPES_KEY, wanted);
+    window.localStorage.setItem(PLATFORM_SCOPES_KEY, wanted);
     await client.signIn(callback);
   };
   byId('sign-in').addEventListener('click', () => {
-    signIn().catch(() => setStatus('Could not reach the sign-in service. Try again later.'));
+    signIn().catch(() => setStatus(MESSAGES.unreachable));
   });
   byId('sign-out').addEventListener('click', () => {
-    window.localStorage.removeItem(SCOPES_KEY);
+    // Also forget the account pages' sign-in in this browser.
+    for (const storage of [window.localStorage, window.sessionStorage]) {
+      forgetApp(storage, config.accountAppId);
+    }
+    window.localStorage.removeItem(NOTICE_KEY);
+    window.localStorage.removeItem(PLATFORM_SCOPES_KEY);
     client.signOut(home).catch(() => window.location.assign(home));
   });
 
@@ -136,7 +98,7 @@ async function main() {
     } catch {
       // Remove the one-time code from the address bar and history.
       window.history.replaceState(null, '', '/');
-      showSignedOut('Sign-in did not finish. Please try again.');
+      showSignedOut(MESSAGES.signInFailed);
       return;
     }
     window.location.replace('/');
@@ -151,35 +113,51 @@ async function main() {
   // A new app was added since this member signed in: Logto only issues the
   // permissions asked for at sign-in, so sign in again (usually no prompt,
   // because the SSO session is still active).
-  if (window.localStorage.getItem(SCOPES_KEY) !== wanted) {
+  if (window.localStorage.getItem(PLATFORM_SCOPES_KEY) !== wanted) {
     await client.clearAllTokens();
     await signIn();
     return;
   }
 
+  // Privacy notice first (B1). The account pages check Logto's data and
+  // come back here at once if the member has already read this version.
+  let memberId = null;
+  try {
+    memberId = (await client.getIdTokenClaims()).sub;
+  } catch {
+    // no ID token: treated like a notice not yet read
+  }
+  if (window.localStorage.getItem(NOTICE_KEY) !== `${memberId}:${NOTICE_VERSION}`) {
+    window.location.assign('/akun/');
+    return;
+  }
+
   byId('sign-out').hidden = false;
+  byId('settings-link').hidden = false;
   let token;
   try {
     // May refresh the token at the SSO, which can be starting up.
     token = await wakingUpWhile(client.getAccessToken(config.resource));
   } catch {
     await client.clearAllTokens();
-    showSignedOut('Your session has ended. Please sign in again.');
+    showSignedOut(MESSAGES.sessionEnded);
     return;
   }
 
-  const appsResponse = await wakingUpWhile(fetchApps(token));
+  const appsResponse = await wakingUpWhile(fetchWhileWaking('/api/apps', {
+    headers: { Authorization: `Bearer ${token}` },
+  }));
   if (appsResponse?.status === 401) {
     await client.clearAllTokens();
-    showSignedOut('Your session has ended. Please sign in again.');
+    showSignedOut(MESSAGES.sessionEnded);
     return;
   }
   if (!appsResponse?.ok) {
-    setStatus('The sign-in service is not available right now. Try again later.');
+    setStatus(MESSAGES.unavailable);
     return;
   }
   const { apps } = await appsResponse.json();
   renderApps(apps);
 }
 
-main().catch(() => setStatus('Something went wrong. Reload the page to try again.'));
+main().catch(() => setStatus(MESSAGES.error));

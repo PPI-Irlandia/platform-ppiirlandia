@@ -7,6 +7,7 @@ import { loadSettings } from '../../server/settings.js';
 const good = {
   LOGTO_ENDPOINT: 'https://sso.example.com',
   LOGTO_APP_ID: 'fakeappid0123456789ab',
+  ACCOUNT_APP_ID: 'fakeakunid0123456789',
   APPS_RESOURCE: 'https://platform.example.com/apps',
   PUBLIC_URL: 'https://platform.example.com',
 };
@@ -51,6 +52,9 @@ test('missing or malformed app ID and port are refused', () => {
   for (const value of [undefined, '', 'short', 'UPPERCASEappid1234', 'has space 123456', 'a'.repeat(65)]) {
     assert.throws(() => loadSettings({ ...good, LOGTO_APP_ID: value }), /LOGTO_APP_ID/);
   }
+  for (const value of [undefined, '', 'short', 'UPPERCASEappid1234', 'a'.repeat(65)]) {
+    assert.throws(() => loadSettings({ ...good, ACCOUNT_APP_ID: value }), /ACCOUNT_APP_ID/);
+  }
   for (const value of ['0', '70000', 'abc', '80.5']) {
     assert.throws(() => loadSettings({ ...good, PORT: value }), /PORT/);
   }
@@ -59,4 +63,9 @@ test('missing or malformed app ID and port are refused', () => {
     delete env[name];
     assert.throws(() => loadSettings(env), Error, name);
   }
+});
+
+test('the account pages need their own Logto app', () => {
+  assert.equal(loadSettings(good).accountAppId, 'fakeakunid0123456789');
+  assert.throws(() => loadSettings({ ...good, ACCOUNT_APP_ID: good.LOGTO_APP_ID }), /different/);
 });

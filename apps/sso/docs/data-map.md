@@ -82,8 +82,8 @@ that sign sign-in tokens and the Brevo SMTP key ([backup-plan.md](backup-plan.md
 | Who | Can access | How |
 | --- | --- | --- |
 | Each member | Their own sign-in | Sign-in page |
-| Each member | Change their own `custom_data` only (consents, phone, county). **Off** until the consent screen ships | Logto Account API, set in [`config/logto.yaml`](../config/logto.yaml) (`accountCenter`) |
-| Platform (`platform.ppiirlandia.com`) | The member's roles only (MEM-06) | Sign-in token |
+| Each member | Change their own `custom_data` only (consents, phone, county). **On** (consent screen and Pengaturan at `platform.ppiirlandia.com/akun/`) | Logto Account API from their own browser, with their own sign-in through the app "PPI Akun". Set in [`config/logto.yaml`](../config/logto.yaml) (`accountCenter`) |
+| Platform dashboard (`platform.ppiirlandia.com`, app "PPI Platform") | The member's roles only (MEM-06) | Sign-in token |
 | Logto admin (one account, IT lead) | All member accounts, activity logs, settings, SMTP key | Admin console, only through IAP |
 | Google accounts on the IAP allow list | Reach the admin console's sign-in page (still need the Logto admin account) | Google sign-in |
 | Google Cloud project owners | Database URL secret, logs, services | Google Cloud console, audited |

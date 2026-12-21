@@ -13,6 +13,7 @@ import { loadSettings } from '../../server/settings.js';
 const settings = loadSettings({
   LOGTO_ENDPOINT: 'https://sso.example.com',
   LOGTO_APP_ID: 'fakeplatformapp0001',
+  ACCOUNT_APP_ID: 'fakeakunapp0001',
   APPS_RESOURCE: 'https://platform.example.com/apps',
   PUBLIC_URL: 'https://platform.example.com',
 });
@@ -27,6 +28,8 @@ const files = {
   html: Buffer.from('<!doctype html><title>fake page</title>'),
   css: Buffer.from('body{}'),
   js: Buffer.from('console.log(1)'),
+  accountHtml: Buffer.from('<!doctype html><title>fake account page</title>'),
+  accountJs: Buffer.from('console.log(2)'),
 };
 
 const keys = {};
@@ -263,6 +266,18 @@ test('page, callback, script, styles, config and icons', async () => {
   assert.equal((await get('/app.js')).body, files.js.toString());
   assert.match((await get('/app.js')).headers.get('content-type'), /^text\/javascript/);
   assert.equal((await get('/style.css')).body, files.css.toString());
+  for (const path of ['/akun/', '/akun/pengaturan', '/akun/callback', '/akun/callback?code=fake&state=fake']) {
+    const res = await get(path);
+    assert.equal(res.status, 200, path);
+    assert.equal(res.body, files.accountHtml.toString(), path);
+    assert.match(res.headers.get('content-type'), /^text\/html/);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+  }
+  const bare = await get('/akun');
+  assert.equal(bare.status, 301);
+  assert.equal(bare.headers.get('location'), '/akun/');
+  assert.equal((await get('/akun.js')).body, files.accountJs.toString());
+  assert.match((await get('/akun.js')).headers.get('content-type'), /^text\/javascript/);
   const icon = await get('/icons/fake-a.svg');
   assert.equal(icon.status, 200);
   assert.equal(icon.headers.get('content-type'), 'image/svg+xml');
@@ -270,13 +285,14 @@ test('page, callback, script, styles, config and icons', async () => {
   assert.deepEqual(config, {
     endpoint: 'https://sso.example.com',
     appId: 'fakeplatformapp0001',
+    accountAppId: 'fakeakunapp0001',
     resource: 'https://platform.example.com/apps',
     scopes: ['app:fake-a', 'app:fake-b'],
   });
 });
 
 test('security headers on every response', async () => {
-  for (const path of ['/', '/api/apps', '/nope', '/icons/fake-a.svg', '/config.json']) {
+  for (const path of ['/', '/akun/', '/akun.js', '/api/apps', '/nope', '/icons/fake-a.svg', '/config.json']) {
     const { headers } = await get(path);
     const csp = headers.get('content-security-policy');
     assert.match(csp, /default-src 'none'/, path);
@@ -298,6 +314,7 @@ test('anything else is 404; no path reaches a file', async () => {
     '/index.html', '/web/index.html', '/server/index.js', '/package.json', '/config/apps.json',
     '/icons/nope.svg', '/icons/../server/index.js', '/icons/%2e%2e/server/index.js', '/icons/fake-a.svg/',
     '/icons/FAKE-A.svg', '/%2e%2e/%2e%2e/etc/passwd', '/config.json/', '/api/apps/', '/api', '/dist/app.js',
+    '/akun.html', '/web/akun.html', '/dist/akun.js', '/akun/pengaturan/', '/akun/index.html', '/akun//', '/akun/akun.js',
   ]) {
     assert.equal((await get(path)).status, 404, path);
   }

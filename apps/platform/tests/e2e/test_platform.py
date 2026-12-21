@@ -5,7 +5,9 @@ Runs the real pieces together: PostgreSQL 17, the pinned Logto image the way
 the SSO deploys it (apps/sso/scripts/render_env.sh), and the platform image
 built from apps/platform with the settings from deploy/env.yaml. Logto is set
 up through its Management API exactly as docs/setup.md tells the admin
-(API resource, permission app:2fauth, roles, Single page app), with fake users.
+(API resource, permission app:2fauth, roles, the two Single page apps "PPI
+Platform" and "PPI Akun", the Account API as in apps/sso/config/logto.yaml),
+with fake users.
 
 Member tokens come from Logto's token exchange (a test-only switch on the
 test app), because a browser sign-in cannot run here. The token is issued by
@@ -86,6 +88,7 @@ class S:
     roles: dict[str, str] = {}
     users: dict[str, str] = {}
     spa_id = ""
+    akun_id = ""
     other_spa_id = ""
     notes: list[str] = []
 
@@ -103,13 +106,17 @@ def docker(*args: str, **kw) -> subprocess.CompletedProcess:
     return run("docker", *args, **kw)
 
 
-def yaml_to_dict(text: str) -> dict[str, str]:
+def yaml_load(text: str) -> dict:
     try:
-        data = json.loads(run("yq", "-o=json", ".", input_text=text).stdout)
+        return json.loads(run("yq", "-o=json", ".", input_text=text).stdout)
     except FileNotFoundError:
         import yaml  # type: ignore[import-not-found]
 
-        data = yaml.safe_load(text)
+        return yaml.safe_load(text)
+
+
+def yaml_to_dict(text: str) -> dict[str, str]:
+    data = yaml_load(text)
     assert all(isinstance(v, str) for v in data.values()), "every setting must be a string"
     return data
 
@@ -166,17 +173,37 @@ def mgmt(method: str, path: str, payload: object | None = None, expect: tuple[in
 
 
 def member_token(user: str, client_id: str | None = None, scopes: str = "app:2fauth", resource: str | None = None) -> str:
-    """An access token for a fake member, as the dashboard would get it."""
+    """An access token for a fake member, as the dashboard would get it.
+    resource="" asks for no API resource: Logto then issues the opaque token
+    that its Account API takes, as the account pages get it."""
     subject = mgmt("POST", "/subject-tokens", {"userId": S.users[user]})["subjectToken"]  # type: ignore[index]
-    result = token_request({
+    data = {
         "grant_type": TOKEN_EXCHANGE,
         "client_id": client_id or S.spa_id,
         "subject_token": subject,
         "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
-        "resource": resource or S.resource,
         "scope": scopes,
-    })
-    return result["access_token"]
+    }
+    if resource != "":
+        data["resource"] = resource or S.resource
+    return token_request(data)["access_token"]
+
+
+def account_token(user: str, client_id: str | None = None, scopes: str = "openid profile custom_data") -> str:
+    """The token the account pages (app "PPI Akun") use at the Account API."""
+    return member_token(user, client_id=client_id or S.akun_id, scopes=scopes, resource="")
+
+
+def my_account(token: str, method: str = "GET", payload: object | None = None, origin: str | None = None):
+    headers = {"Authorization": f"Bearer {token}"}
+    if origin:
+        headers["Origin"] = origin
+    body = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        body = json.dumps(payload).encode()
+    status, res_headers, raw = sso("/api/my-account", method, headers, body)
+    return status, res_headers, (json.loads(raw) if raw and raw[:1] == b"{" else raw)
 
 
 def claims(token: str) -> dict:
@@ -223,7 +250,7 @@ def start_container(name: str, image: str, env: dict[str, str], port: int, alias
 def platform_env() -> dict[str, str]:
     """deploy/env.yaml plus what the deploy adds, with test addresses."""
     env = yaml_to_dict((APP_DIR / "deploy" / "env.yaml").read_text())
-    env.update(LOGTO_ENDPOINT=ENDPOINT, PUBLIC_URL=PUBLIC_URL, LOGTO_APP_ID=S.spa_id)
+    env.update(LOGTO_ENDPOINT=ENDPOINT, PUBLIC_URL=PUBLIC_URL, LOGTO_APP_ID=S.spa_id, ACCOUNT_APP_ID=S.akun_id)
     return env
 
 
@@ -298,11 +325,11 @@ class PlatformTests(unittest.TestCase):
             self.assertFalse(role.get("isDefault", False))  # type: ignore[union-attr]
 
     def test_04_single_page_apps(self) -> None:
-        def spa(name: str) -> str:
+        def spa(name: str, callback: str = "/callback") -> str:
             app = mgmt("POST", "/applications", {
                 "name": name,
                 "type": "SPA",
-                "oidcClientMetadata": {"redirectUris": [f"{PUBLIC_URL}/callback"], "postLogoutRedirectUris": [f"{PUBLIC_URL}/"]},
+                "oidcClientMetadata": {"redirectUris": [f"{PUBLIC_URL}{callback}"], "postLogoutRedirectUris": [f"{PUBLIC_URL}/"]},
                 # Test only (see module docstring). Off in production.
                 "customClientMetadata": {"allowTokenExchange": True},
             })
@@ -310,6 +337,7 @@ class PlatformTests(unittest.TestCase):
             return app["id"]  # type: ignore[index,return-value]
 
         S.spa_id = spa("PPI Platform")
+        S.akun_id = spa("PPI Akun", "/akun/callback")
         S.other_spa_id = spa("Some other app")
 
     def test_05_fake_members(self) -> None:
@@ -405,6 +433,9 @@ class PlatformTests(unittest.TestCase):
         status, location = authorize(f"{PUBLIC_URL}/callback")
         self.assertIn(status, (302, 303))
         self.assertIn("/sign-in", location)
+        # The dashboard app cannot send members to the account pages' callback.
+        status, location = authorize(f"{PUBLIC_URL}/akun/callback")
+        self.assertNotIn("/sign-in", location)
         status, location = authorize("http://evil.test/callback")
         self.assertNotIn("/sign-in", location)
         self.assertNotIn("evil.test", location)
@@ -421,6 +452,99 @@ class PlatformTests(unittest.TestCase):
         other, body = token_call("http://evil.test")
         self.assertTrue(other != "http://evil.test" or b"origin" in body.lower(), body[:300])
 
+    # ------------------------- Account API (consent screen and settings) --
+    def test_33_account_api_as_in_logto_yaml(self) -> None:
+        """Turned on exactly as apps/sso/config/logto.yaml says (sso-config
+        does this in production)."""
+        want = yaml_load((SSO_DIR / "config" / "logto.yaml").read_text())["accountCenter"]
+        self.assertTrue(want["enabled"])
+        self.assertEqual(want["fields"], {"customData": "Edit"})
+        current = mgmt("GET", "/account-center")
+        fields = {k: "Off" for k in current.get("fields", {})}  # type: ignore[union-attr]
+        fields.update(want["fields"])
+        mgmt("PATCH", "/account-center", {"enabled": True, "fields": fields})
+
+    def test_34_member_gives_changes_and_withdraws(self) -> None:
+        """What web/akun.js sends (web/notice.js applyChanges), made-up values."""
+        token = account_token("fake-student")
+        status, _, me = my_account(token)
+        self.assertEqual(status, 200, me)
+        self.assertEqual(me["id"], S.users["fake-student"])
+        self.assertEqual(me.get("customData"), {})
+        for hidden in ("primaryEmail", "primaryPhone", "name", "username", "profile"):
+            self.assertNotIn(hidden, me, "the Account API shows customData only")
+
+        device = "2026-12-21T10:00:00.000Z"
+        given = {
+            "schema": 1,
+            "noticeRead": {"version": "1.0", "at": device},
+            "consents": {"phone": {"given": True, "version": "1.0", "at": device},
+                         "county": {"given": True, "version": "1.0", "at": device}},
+            "phone": "+353870000000",
+            "county": "Cork",
+        }
+        before_ms = time.time() * 1000
+        status, _, saved = my_account(token, "PATCH", {"customData": given}, origin=PUBLIC_URL)
+        self.assertEqual(status, 200, saved)
+        self.assertEqual(saved["customData"], given)
+        # Logto's own server time of the save: what the lifecycle job copies
+        # as the official consent time (apps/sso/docs/member-data.md).
+        user = mgmt("GET", f"/users/{S.users['fake-student']}")
+        self.assertEqual(user["customData"], given)  # type: ignore[index]
+        self.assertGreaterEqual(user["updatedAt"], before_ms - 5_000)  # type: ignore[index]
+        self.assertLessEqual(user["updatedAt"], time.time() * 1000 + 5_000)  # type: ignore[index]
+
+        withdrawn = json.loads(json.dumps(given))
+        del withdrawn["phone"]
+        withdrawn["consents"]["phone"] = {"given": False, "version": "1.0", "at": "2026-12-22T10:00:00.000Z"}
+        status, _, saved = my_account(token, "PATCH", {"customData": withdrawn})
+        self.assertEqual(status, 200, saved)
+        user = mgmt("GET", f"/users/{S.users['fake-student']}")
+        self.assertNotIn("phone", user["customData"], "withdrawing deletes the value (MEM-10)")  # type: ignore[index]
+        self.assertEqual(user["customData"]["county"], "Cork")  # type: ignore[index]
+        # Only this member changed.
+        self.assertEqual(mgmt("GET", f"/users/{S.users['fake-board']}")["customData"], {})  # type: ignore[index]
+
+    def test_35_only_custom_data_can_be_changed(self) -> None:
+        token = account_token("fake-alumni")
+        for payload in ({"name": "Fake Name"}, {"username": "fake_rename"}, {"avatar": "https://example.test/a.png"}):
+            status, _, body = my_account(token, "PATCH", payload)
+            self.assertIn(status, (400, 403), (payload, body))
+        status, _, body = sso("/api/my-account/primary-email", "POST",
+                              {"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                              json.dumps({"email": "fake@example.test", "newIdentifierVerificationRecordId": "x"}).encode())
+        self.assertIn(status, (400, 401, 403, 422), body[:300])
+
+    def test_36_dashboard_tokens_cannot_use_it(self) -> None:
+        """The dashboard asks for roles only (MEM-06): its API token is not
+        an Account API token, and without custom_data nothing is shown or saved."""
+        status, _, _ = my_account(member_token("fake-alumni"))
+        self.assertEqual(status, 401)
+        plain = account_token("fake-alumni", client_id=S.spa_id, scopes="openid profile")
+        status, _, me = my_account(plain)
+        self.assertEqual(status, 200, me)
+        self.assertNotIn("customData", me)
+        status, _, body = my_account(plain, "PATCH", {"customData": {"phone": "+353870000001"}})
+        self.assertIn(status, (401, 403), body)
+        status, _, _ = my_account("not-a-token")
+        self.assertEqual(status, 401)
+
+    def test_37_browser_may_call_it_from_the_platform(self) -> None:
+        """CORS preflight of the PATCH the account pages send."""
+        status, headers, _ = sso("/api/my-account", "OPTIONS", {
+            "Origin": PUBLIC_URL,
+            "Access-Control-Request-Method": "PATCH",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        })
+        self.assertIn(status, (200, 204))
+        self.assertIn(headers.get("access-control-allow-origin"), (PUBLIC_URL, "*"))
+        self.assertIn("PATCH", headers.get("access-control-allow-methods", "").upper())
+
+    def test_38_no_member_data_in_platform_logs(self) -> None:
+        text = logs(WEB)
+        for value in ("+353870000000", "Cork", "custom_data", "customData"):
+            self.assertNotIn(value, text)
+
     # ---------------------------------------------------------- platform --
     def test_40_page_config_and_headers(self) -> None:
         status, headers, body = web("/")
@@ -428,8 +552,18 @@ class PlatformTests(unittest.TestCase):
         self.assertIn(b'<script type="module" src="/app.js">', body)
         self.assertIn(f"connect-src 'self' {ENDPOINT}", headers["content-security-policy"])
         status, _, body = web("/config.json")
-        self.assertEqual(json.loads(body), {"endpoint": ENDPOINT, "appId": S.spa_id, "resource": S.resource, "scopes": ["app:2fauth"]})
+        self.assertEqual(json.loads(body), {"endpoint": ENDPOINT, "appId": S.spa_id, "accountAppId": S.akun_id,
+                                            "resource": S.resource, "scopes": ["app:2fauth"]})
         status, headers, body = web("/app.js")
+        self.assertEqual(status, 200)
+        self.assertGreater(len(body), 10_000)
+        for path in ("/akun/", "/akun/pengaturan", "/akun/callback?code=fake&state=fake"):
+            status, headers, body = web(path)
+            self.assertEqual(status, 200, path)
+            self.assertIn(b'<script type="module" src="/akun.js">', body, path)
+            self.assertIn(b"Sebelum melanjutkan", body, path)
+            self.assertIn(f"connect-src 'self' {ENDPOINT}", headers["content-security-policy"])
+        status, _, body = web("/akun.js")
         self.assertEqual(status, 200)
         self.assertGreater(len(body), 10_000)
         status, _, _ = web("/icons/2fauth.svg")
@@ -437,7 +571,7 @@ class PlatformTests(unittest.TestCase):
 
     def test_41_runs_as_non_root_with_read_only_code(self) -> None:
         self.assertNotEqual(docker("exec", WEB, "id", "-u").stdout.strip(), "0")
-        for path in ("/app/server/index.js", "/app/config/apps.json", "/app/dist/app.js"):
+        for path in ("/app/server/index.js", "/app/config/apps.json", "/app/dist/app.js", "/app/dist/akun.js", "/app/web/akun.html"):
             self.assertNotEqual(docker("exec", WEB, "test", "-w", path, check=False).returncode, 0, path)
         self.assertNotEqual(docker("exec", WEB, "sh", "-c", "command -v npm", check=False).returncode, 0, "npm is in the image")
 

@@ -1,5 +1,6 @@
 # Tests for apps/platform (the member dashboard). Runs when the app, its
-# workflows or the Logto version and settings it is tested against change,
+# workflows, the approved privacy notice wording, or the Logto version and
+# settings it is tested against change,
 # and weekly on main so that new vulnerabilities are caught even when nobody
 # changes the app.
 name: platform-ci
@@ -12,6 +13,7 @@ on:
       - "apps/sso/deploy/**"
       - "apps/sso/scripts/render_env.sh"
       - "apps/sso/runtime/**"
+      - "apps/sso/docs/privacy-notice/**"
   schedule:
     - cron: "41 6 * * 1" # Mondays 06:41 UTC
   workflow_dispatch:
@@ -71,7 +73,7 @@ jobs:
       - name: Page script builds without eval (CSP script-src 'self')
         run: |
           npm run build
-          if grep -E -q '\beval\(|new Function\(' dist/app.js; then echo "dist/app.js uses eval or new Function"; exit 1; fi
+          if grep -E -l '\beval\(|new Function\(' dist/*.js; then echo "These page scripts use eval or new Function"; exit 1; fi
 
   test:
     needs: lint

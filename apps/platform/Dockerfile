@@ -37,7 +37,7 @@ COPY --from=build --chmod=0555 /build/node_modules ./node_modules
 COPY --from=build --chmod=0555 /build/dist ./dist
 COPY --chmod=0555 server ./server
 COPY --chmod=0555 config ./config
-COPY --chmod=0555 web/index.html web/style.css ./web/
+COPY --chmod=0555 web/index.html web/akun.html web/style.css ./web/
 COPY --chmod=0555 web/icons ./web/icons
 
 USER node

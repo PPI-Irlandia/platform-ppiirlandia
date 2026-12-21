@@ -36,7 +36,8 @@ main {
   width: 100%;
   max-width: 56rem;
   margin: 0 auto;
-  padding: 2rem 1.5rem;
+  /* Room at the bottom so the information bar never covers the buttons. */
+  padding: 2rem 1.5rem 6rem;
   box-sizing: border-box;
 }
 
@@ -114,4 +115,179 @@ footer a {
 
 [hidden] {
   display: none !important;
+}
+
+/* Header navigation (dashboard) */
+nav {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+nav a {
+  color: inherit;
+}
+
+/* Account pages (/akun/): consent screen and settings */
+.card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 1.25rem 1.5rem;
+  max-width: 40rem;
+}
+
+.card h2 {
+  margin-top: 0;
+  font-size: 1.2rem;
+}
+
+.card h3 {
+  margin-bottom: 0.25rem;
+  font-size: 1rem;
+}
+
+.card a {
+  color: var(--red);
+}
+
+fieldset {
+  margin: 1rem 0;
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  padding: 0;
+  margin-bottom: 0.5rem;
+}
+
+.choice {
+  margin: 0.75rem 0;
+}
+
+/* Checkbox on the left, the label text wrapping next to it. */
+.choice > label,
+.ack label {
+  display: block;
+  position: relative;
+  padding-left: 1.7rem;
+}
+
+.choice > label > input[type="checkbox"],
+.ack label > input[type="checkbox"] {
+  position: absolute;
+  left: 0;
+  top: 0.15rem;
+}
+
+input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  accent-color: var(--red);
+}
+
+.value {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0.5rem 0 0 1.7rem;
+  font-size: 0.9rem;
+}
+
+input[type="tel"],
+select {
+  font: inherit;
+  max-width: 20rem;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+}
+
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid #0969da;
+  outline-offset: 2px;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+button.primary {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.muted,
+.note {
+  color: var(--muted);
+}
+
+.note {
+  font-size: 0.9rem;
+}
+
+.error {
+  color: var(--red);
+  font-weight: 600;
+}
+
+.saved {
+  color: #1a7f37;
+  font-weight: 600;
+}
+
+/* Information bar (privacy notice part C), fixed at the bottom */
+#infobar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0.75rem 1.5rem;
+  background: var(--ink);
+  color: #fff;
+  font-size: 0.9rem;
+}
+
+#infobar p {
+  max-width: 56rem;
+  margin: 0 auto;
+}
+
+#infobar a {
+  color: #fff;
+}
+
+#infobar button {
+  margin-left: 0.5rem;
+  padding: 0.25rem 0.75rem;
+}
+
+@media (max-width: 30rem) {
+  header {
+    padding: 0.75rem 1rem;
+  }
+
+  main {
+    padding: 1.25rem 1rem 8rem;
+  }
+
+  .card {
+    padding: 1rem;
+  }
+
+  .value {
+    margin-left: 0;
+  }
 }
