@@ -10,6 +10,16 @@ accountCenter:
   enabled: true
   fields:
     customData: Edit
+    email: Edit
+
+# Sign-in page texts. Test wording only; the real file has B3.
+customPhrases:
+  en:
+    description:
+      enter_passcode: "E2E code sent to {{address}} {{target}}."
+  id-ID:
+    description:
+      enter_passcode: "Kode E2E dikirim ke {{address}} {{target}}."
 
 resources:
   - name: E2E apps

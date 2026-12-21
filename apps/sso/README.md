@@ -67,9 +67,11 @@ admin ──IAP──────> ppi-ie-sso-admin (super-sso.ppiirlandia.com) 
 | `scripts/check_privacy_versions.sh` | CI: published versions on `main` were not changed or deleted |
 | `scripts/render_env.sh` | Builds the full settings file for one service |
 | `scripts/check_image.sh` | Checks the tag still points to the pinned digest |
-| `sql/setup.sql` | Turns member self-registration off, links the privacy page |
+| `sql/setup.sql` | Turns member self-registration off at setup (`config/logto.yaml` opens it later, MEM-14), links the privacy page |
 | `sql/purge-role.sql` | Limited role and function for the daily clean-up |
-| `config/logto.yaml` | Logto apps, API resources, roles, sign-in page and Account API settings, as code ([settings-as-code.md](docs/settings-as-code.md)) |
+| `config/logto.yaml` | Logto apps, API resources, roles, sign-in page, sign-in page texts and Account API settings, as code ([settings-as-code.md](docs/settings-as-code.md)) |
+| `docs/university-domains.txt` | University email domains in Ireland: flags self sign-ups outside it for IT, never verifies anyone (MEM-14) |
+| `tools/university-domains.js` | Reads that list and matches an address (exact domain or a subdomain) |
 | `config/sync.mjs` | Applies `logto.yaml` through Logto's Management API (check or apply) |
 | `tests/` | Node unit tests for run.js, end-to-end tests with Docker |
 

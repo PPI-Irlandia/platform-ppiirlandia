@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Applies logto.yaml (apps, API resources and permissions, roles, sign-in
-// page settings, Account API switches) to Logto through its Management API.
+// page settings, custom sign-in page texts, Account API switches) to Logto
+// through its Management API.
 // Never touches users, their data or role assignments, logs, connectors or
 // console accounts.
 //
@@ -31,8 +32,12 @@ export const ACCOUNT_FIELDS = [
   'customData', 'mfa', 'passkey', 'session', 'trustedDevice', 'personalAccessToken',
 ];
 const ACCOUNT_VALUES = ['Off', 'ReadOnly', 'Edit'];
-/** The only field members may use: their own consents, phone and county (docs/member-data.md). */
-const MEMBER_FIELDS = ['customData'];
+/**
+ * The only fields members may use (docs/member-data.md): customData (their
+ * own consents, phone and county) and email (changing their own sign-in
+ * email, with a code sent to the new address, privacy notice part D).
+ */
+const MEMBER_FIELDS = ['customData', 'email'];
 const SIGN_IN_MODES = ['SignIn', 'Register', 'SignInAndRegister'];
 const MAX_FILE_BYTES = 256 * 1024;
 const REQUEST_MS = 30_000;
@@ -140,6 +145,10 @@ class Checker {
 const PERMISSION = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,99}$/;
 const COLOR = /^#[0-9A-Fa-f]{6}$/;
 const LANGUAGE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
+/** A key of Logto's sign-in page texts, like description or enter_passcode. */
+const PHRASE_KEY = /^[a-z][a-z0-9_]{0,63}$/;
+const MAX_PHRASE_LANGUAGES = 10;
+const MAX_PHRASES = 50;
 
 function isLogtoApi(indicator) {
   try {
@@ -203,9 +212,51 @@ function checkAccountCenter(c, v, path) {
     if (!ACCOUNT_FIELDS.includes(k)) continue;
     const fp = `${path}.fields.${k}`;
     if (!ACCOUNT_VALUES.includes(value)) c.fail(fp, `must be one of ${ACCOUNT_VALUES.join(', ')}`);
-    else if (value !== 'Off' && !MEMBER_FIELDS.includes(k)) c.fail(fp, 'must be Off: members change only their own customData (docs/member-data.md)');
+    else if (value !== 'Off' && !MEMBER_FIELDS.includes(k)) c.fail(fp, 'must be Off: members change only their own customData and sign-in email (docs/member-data.md)');
     else out.fields[k] = value;
   }
+  return out;
+}
+
+/**
+ * Texts of Logto's sign-in page that replace Logto's own, per language:
+ * { <language tag>: { <group>: { <key>: text } } }, like
+ * en.description.enter_passcode. Logto itself refuses keys it does not have
+ * and language tags it does not know (for Indonesian it wants id-ID, not id).
+ */
+function checkCustomPhrases(c, v, path) {
+  if (!isObject(v)) return c.fail(path, 'must map a language tag to its texts');
+  const tags = Object.keys(v);
+  if (tags.length > MAX_PHRASE_LANGUAGES) return c.fail(path, `must have at most ${MAX_PHRASE_LANGUAGES} languages`);
+  const out = {};
+  let count = 0;
+  for (const tag of tags) {
+    const tp = `${path}.${tag}`;
+    if (!LANGUAGE.test(tag)) {
+      c.fail(tp, 'must be a language tag like en or id-ID');
+      continue;
+    }
+    if (!isObject(v[tag]) || Object.keys(v[tag]).length === 0) {
+      c.fail(tp, 'must map a group of texts (like description) to its texts');
+      continue;
+    }
+    out[tag] = {};
+    for (const [group, texts] of Object.entries(v[tag])) {
+      const gp = `${tp}.${group}`;
+      if (!PHRASE_KEY.test(group)) c.fail(gp, 'must be a Logto text group like description');
+      else if (!isObject(texts) || Object.keys(texts).length === 0) c.fail(gp, 'must map text keys (like enter_passcode) to texts');
+      else {
+        out[tag][group] = {};
+        for (const [key, text] of Object.entries(texts)) {
+          const kp = `${gp}.${key}`;
+          count += 1;
+          if (!PHRASE_KEY.test(key)) c.fail(kp, 'must be a Logto text key like enter_passcode');
+          else out[tag][group][key] = c.text(text, kp, { max: 500 });
+        }
+      }
+    }
+  }
+  if (count > MAX_PHRASES) c.fail(path, `must have at most ${MAX_PHRASES} texts in all`);
   return out;
 }
 
@@ -219,12 +270,13 @@ export function loadConfig(text) {
     throw new ConfigError([`not readable YAML: ${String(error.message).split('\n')[0]}`]);
   }
   const c = new Checker();
-  c.keys(raw, 'file', ['signInExperience', 'accountCenter', 'resources', 'roles', 'applications', 'remove']);
+  c.keys(raw, 'file', ['signInExperience', 'customPhrases', 'accountCenter', 'resources', 'roles', 'applications', 'remove']);
   if (!isObject(raw)) throw new ConfigError(c.problems);
 
-  const config = { signInExperience: undefined, accountCenter: undefined, resources: [], roles: [], applications: [], remove: { applications: [], roles: [], resources: [], permissions: [] } };
+  const config = { signInExperience: undefined, customPhrases: undefined, accountCenter: undefined, resources: [], roles: [], applications: [], remove: { applications: [], roles: [], resources: [], permissions: [] } };
 
   if (raw.signInExperience !== undefined) config.signInExperience = checkSignInExperience(c, raw.signInExperience, 'signInExperience');
+  if (raw.customPhrases !== undefined) config.customPhrases = checkCustomPhrases(c, raw.customPhrases, 'customPhrases');
   if (raw.accountCenter !== undefined) config.accountCenter = checkAccountCenter(c, raw.accountCenter, 'accountCenter');
 
   config.resources = (c.list(raw.resources ?? [], 'resources', (r, p) => {
@@ -448,6 +500,7 @@ export async function sync(config, api, { apply = false, selfAppId } = {}) {
   ]);
   const sie = config.signInExperience ? await api.get('/sign-in-exp') : undefined;
   const account = config.accountCenter ? await api.get('/account-center') : undefined;
+  const phrases = config.customPhrases ? await api.get('/custom-phrases') : undefined;
 
   // State the later steps need; filled in as changes run.
   const resourceIds = new Map(resources.map((r) => [r.indicator, r.id]));
@@ -478,6 +531,16 @@ export async function sync(config, api, { apply = false, selfAppId } = {}) {
   for (const name of config.remove.roles) {
     const cur = one(rolesNamed(name), 'role', name);
     if (cur && cur.type !== 'User') throw new SyncError(`remove.roles: "${name}" is a machine-to-machine role; remove it in the console if needed`);
+  }
+  // Open sign-up: a default role would go to every new account, and new
+  // accounts must have no role until IT verifies them (MEM-14). Roles in the
+  // file are turned back to non-default below; others the script cannot fix.
+  if (['Register', 'SignInAndRegister'].includes(config.signInExperience?.signInMode)) {
+    for (const r of roles) {
+      if (r.type === 'User' && r.isDefault && !config.roles.some((x) => x.name === r.name) && !config.remove.roles.includes(r.name)) {
+        throw new SyncError(`role "${r.name}" is a default role in Logto: with sign-up open, every new account would get it. Turn "default" off in the console, or list the role in logto.yaml`);
+      }
+    }
   }
 
   // 1. API resources and their permissions.
@@ -592,6 +655,27 @@ export async function sync(config, api, { apply = false, selfAppId } = {}) {
       if (!same(next, sie[k])) patch[k] = next;
     }
     if (Object.keys(patch).length) change('~', `sign-in experience: ${Object.keys(patch).join(', ')}`, () => api.call('PATCH', '/sign-in-exp', patch));
+  }
+
+  // 4b. Sign-in page texts. Each language named in the file is owned by the
+  //     file whole: Logto replaces a language's texts whole (PUT), so a text
+  //     removed from the file goes back to Logto's own. Languages the file
+  //     does not name are listed, never changed.
+  if (config.customPhrases) {
+    for (const [tag, translation] of Object.entries(config.customPhrases)) {
+      const cur = phrases.find((x) => x.languageTag === tag);
+      const keys = (t) => Object.entries(t ?? {}).flatMap(([g, texts]) => (isObject(texts) ? Object.keys(texts).map((k) => `${g}.${k}`) : [g]));
+      if (!cur) {
+        change('+', `sign-in page texts ${tag}: ${keys(translation).join(', ')}`, () => api.call('PUT', `/custom-phrases/${encodeURIComponent(tag)}`, translation));
+      } else if (!same(cur.translation, translation)) {
+        const diff = [...new Set([...keys(translation), ...keys(cur.translation)])]
+          .filter((k) => { const [g, t] = k.split('.'); return !same(translation[g]?.[t], cur.translation?.[g]?.[t]); });
+        change('~', `sign-in page texts ${tag}: ${diff.join(', ')}`, () => api.call('PUT', `/custom-phrases/${encodeURIComponent(tag)}`, translation));
+      }
+    }
+    for (const p of phrases) {
+      if (!Object.hasOwn(config.customPhrases, p.languageTag)) unmanaged.push(`sign-in page texts ${p.languageTag}`);
+    }
   }
 
   // 5. Account API (what signed-in members may read or change about

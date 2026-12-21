@@ -177,9 +177,11 @@ It must end with `Done: member self-registration is off and the privacy page
 is linked.` Logto's sign-in page will no longer show "Create account", and
 links to the privacy page. Only admins create member accounts.
 
-Logto's console can turn registration back on (Sign-in experience > Sign-up
-and sign-in > Sign-in mode). **Don't**, unless the IT team decides so in a
-reviewed change: the plan is that admins add members.
+Sign-up opens later, only through a reviewed change: `config/logto.yaml`
+sets `signInMode: SignInAndRegister` (self sign-up with an email code, no
+role until IT verifies, MEM-14), and the `sso-config` workflow applies it.
+Re-running `setup.sql` closes sign-up again until the next `sso-config` run.
+Don't open it in the console.
 
 ## 5. Exclude the request logs (required before step 6)
 

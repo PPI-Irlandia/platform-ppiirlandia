@@ -9,8 +9,8 @@
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <!-- Wording of #infobar: privacy notice v1.0, part C, word for word
-       (tests/unit/wording.test.js). -->
+  <!-- Wording of #infobar: privacy notice v1.0, part C; of #e1 and #e2:
+       v1.1, part E. Word for word (tests/unit/wording.test.js). -->
   <header>
     <h1>Platform PPI Irlandia</h1>
     <nav>
@@ -22,6 +22,16 @@
     <p id="status" role="status">Memuat…</p>
     <button id="sign-in" type="button" hidden>Masuk dengan akun PPI</button>
     <ul id="apps" hidden></ul>
+    <section id="e1" class="empty" hidden>
+      <h2>⏳ Akun Anda sedang diverifikasi</h2>
+      <p>Terima kasih telah mendaftar. Tim IT PPI Irlandia sedang memverifikasi status pelajar Anda. Aplikasi akan muncul di halaman ini setelah verifikasi selesai.</p>
+      <p>Tim IT dapat menghubungi Anda melalui email untuk meminta bukti, misalnya kartu pelajar atau LoA. Jika akun tidak dapat diverifikasi dalam 3 bulan, akun akan dihapus.</p>
+      <p>Ada pertanyaan? Hubungi <a href="mailto:ppi.irlandia@ppi.id">ppi.irlandia@ppi.id</a>.</p>
+    </section>
+    <section id="e2" class="empty" hidden>
+      <h2>Belum ada aplikasi untuk akun Anda</h2>
+      <p>Akun Anda sudah aktif, tetapi saat ini belum ada aplikasi yang tersedia untuk jenis akun Anda. Aplikasi baru akan muncul di halaman ini.</p>
+    </section>
   </main>
   <footer>
     <a href="https://sso.ppiirlandia.com/ppi/privacy">Pemberitahuan Privasi</a>

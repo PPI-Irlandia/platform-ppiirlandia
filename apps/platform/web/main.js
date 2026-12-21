@@ -7,6 +7,11 @@
 // Logto app. This app never asks for customData: its tokens carry roles only
 // (guardrail MEM-06).
 //
+// A member with no apps sees message E1 (no role yet: the account waits for
+// IT, MEM-14) or E2 (a role, but no apps for it), privacy notice v1.1 part E.
+// The role names come fresh from the SSO's userinfo endpoint (scope "roles");
+// the page reads nothing else from that answer.
+//
 // Built into dist/app.js by "npm run build". Writes text with textContent
 // only (never innerHTML), so app names cannot inject HTML.
 //
@@ -23,17 +28,21 @@ import LogtoClient from '@logto/browser';
 import {
   MESSAGES, byId, fetchWhileWaking, loadConfig, setStatus, showInfoBar, wakingUpWhile,
 } from './common.js';
+import { emptyMessage } from './empty.js';
 import { NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY, forgetApp } from './notice.js';
 
 function showSignedOut(message) {
   setStatus(message);
   byId('apps').hidden = true;
+  byId('e1').hidden = true;
+  byId('e2').hidden = true;
   byId('sign-out').hidden = true;
   byId('settings-link').hidden = true;
   byId('sign-in').hidden = false;
 }
 
-function renderApps(apps) {
+/** `empty`: "e1" or "e2" when `apps` is empty (web/empty.js). */
+function renderApps(apps, empty) {
   const list = byId('apps');
   list.replaceChildren();
   for (const app of apps) {
@@ -57,9 +66,9 @@ function renderApps(apps) {
     list.append(item);
   }
   list.hidden = apps.length === 0;
-  setStatus(apps.length === 0
-    ? 'Akun Anda belum memiliki aplikasi. Jika menurut Anda ini keliru, hubungi tim IT PPI Irlandia.'
-    : '');
+  byId('e1').hidden = !(apps.length === 0 && empty === 'e1');
+  byId('e2').hidden = !(apps.length === 0 && empty === 'e2');
+  setStatus('');
 }
 
 async function main() {
@@ -69,11 +78,12 @@ async function main() {
     endpoint: config.endpoint,
     appId: config.appId,
     resources: [config.resource],
-    scopes: config.scopes,
+    // "roles": the member's role names, for messages E1 and E2.
+    scopes: ['roles', ...config.scopes],
   });
   const home = `${window.location.origin}/`;
   const callback = `${window.location.origin}/callback`;
-  const wanted = config.scopes.join(' ');
+  const wanted = ['roles', ...config.scopes].join(' ');
 
   const signIn = async () => {
     window.localStorage.setItem(PLATFORM_SCOPES_KEY, wanted);
@@ -157,7 +167,19 @@ async function main() {
     return;
   }
   const { apps } = await appsResponse.json();
-  renderApps(apps);
+  let empty = null;
+  if (apps.length === 0) {
+    try {
+      empty = emptyMessage((await wakingUpWhile(client.fetchUserInfo())).roles);
+    } catch {
+      // no answer from the SSO: shown as unavailable below
+    }
+    if (!empty) {
+      setStatus(MESSAGES.unavailable);
+      return;
+    }
+  }
+  renderApps(apps, empty);
 }
 
 main().catch(() => setStatus(MESSAGES.error));

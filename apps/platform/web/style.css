@@ -103,6 +103,24 @@ a:focus-visible {
   color: var(--muted);
 }
 
+/* "No apps" messages E1 and E2 (privacy notice v1.1, part E). */
+.empty {
+  max-width: 40rem;
+  padding: 1.25rem 1.5rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.empty h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.1rem;
+}
+
+.empty p {
+  margin: 0.5rem 0 0;
+}
+
 footer {
   padding: 1rem 1.5rem;
   font-size: 0.85rem;

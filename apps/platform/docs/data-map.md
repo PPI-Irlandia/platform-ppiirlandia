@@ -31,13 +31,24 @@ data never passes through this server, and the service still has no secret.
 
 | Logto app | Pages | Asks Logto for | Gets |
 | --- | --- | --- | --- |
-| PPI Platform (`LOGTO_APP_ID`) | `/` dashboard | `openid profile offline_access` + `app:<id>` permissions of the API resource | ID token, and an access token with the member ID and allowed `app:<id>` permissions (1 hour) |
-| PPI Akun (`ACCOUNT_APP_ID`) | `/akun/` consent screen, `/akun/pengaturan` settings | `openid profile offline_access custom_data` | ID token, and an access token for Logto's Account API |
+| PPI Platform (`LOGTO_APP_ID`) | `/` dashboard | `openid profile offline_access roles` + `app:<id>` permissions of the API resource | ID token, and an access token with the member ID and allowed `app:<id>` permissions (1 hour). Only when the member has no apps: the role names from Logto's userinfo endpoint, held in the page's memory to choose message E1 or E2 |
+| PPI Akun (`ACCOUNT_APP_ID`) | `/akun/` consent screen, `/akun/pengaturan` settings | `openid profile offline_access custom_data` (+ `email` once the sign-in email switcher, notice part D, is built) | ID token, and an access token for Logto's Account API |
 
 Only PPI Akun asks for `custom_data`, so the dashboard's tokens carry roles
 only (guardrail MEM-06, privacy notice section 5). Logto's Account API lets a
-member change **only their own** `customData`; every other field is Off
-([logto.yaml](../../sso/config/logto.yaml)).
+member change **only their own** `customData` and **their own sign-in email**
+(with a code to the current address and a code to the new one); every other
+field is Off ([logto.yaml](../../sso/config/logto.yaml)).
+
+## "No apps" messages (privacy notice v1.1, part E)
+
+A member whose roles allow no app sees one of two fixed texts, chosen by role
+names only (MEM-06): **E1** when the account has no role yet (a self sign-up
+waiting for IT, MEM-14), **E2** when it has a role but no app is open for it.
+The dashboard reads the role names from Logto's userinfo endpoint at that
+moment, keeps them in memory only, and reads nothing else from that answer. If
+Logto gives no role list, the page shows "Layanan masuk sedang tidak
+tersedia" rather than guess.
 
 ## What the account pages read and save (Logto `customData`)
 

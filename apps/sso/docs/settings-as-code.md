@@ -20,6 +20,7 @@ pull request ─> CI (tests, file check) ─> human merges
 | API resources, their permissions and token lifetime | Secrets of apps, the Brevo SMTP key, connectors ([email.md](email.md)) |
 | User roles, their descriptions, and (if listed) their permissions | Machine-to-machine apps and roles, Logto's own Management API |
 | Sign-in page: sign-in mode, privacy and terms links, logo, colours, languages, sign-in and sign-up methods | Admin console accounts, MFA, IAP |
+| Sign-in page texts (`customPhrases`): only the texts the file names, per language; every other text stays Logto's own (English) | Languages the file does not name (listed, kept) |
 | Account API (`accountCenter`): on or off, and which fields members may use about themselves | Other Account API settings (delete-account link, passkey origins, custom CSS) |
 
 Rules the script enforces:
@@ -35,10 +36,17 @@ Rules the script enforces:
   opens no app (MEM-08); the other roles' ticks stay a console job
   ([access-rules.md](../../platform/docs/access-rules.md)).
 - **Account API:** every field the file does not name is set to `Off`, also
-  fields a newer Logto adds. Only `customData` may be anything but `Off`
-  (members change only their own consents, phone and county,
-  [member-data.md](member-data.md)); the script refuses the rest.
-- Roles are always user roles and never default roles.
+  fields a newer Logto adds. Only `customData` and `email` may be anything
+  but `Off` (members change only their own consents, phone, county and
+  sign-in email, [member-data.md](member-data.md)); the script refuses the
+  rest.
+- **Sign-in page texts:** each language in `customPhrases` is replaced whole
+  with what the file says (Logto stores one set of texts per language). Use
+  Logto's language tags (`id-ID`, not `id`: a browser asking for `id` still
+  gets `id-ID`). The texts are never printed, only which keys changed.
+- Roles are always user roles and never default roles. With sign-up open,
+  the script **stops** if a role the file does not list is a default role:
+  every new account would get it (MEM-14).
 - App settings the file does not mention (for example refresh-token
   settings) are kept.
 - Things are matched **by name** (apps, roles) or **API identifier**

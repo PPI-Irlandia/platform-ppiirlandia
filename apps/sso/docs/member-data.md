@@ -1,25 +1,27 @@
 # Member data model (all member apps)
 
 The one shape every PPI app uses for member data. Rules: guardrail
-`03-ppi-membership.md` (MEM-01 to MEM-13). Wording shown to members: the
+`03-ppi-membership.md` (MEM-01 to MEM-14). Wording shown to members: the
 approved privacy notice, now [v1.1](privacy-notice/v1.1.md) (all versions:
 [privacy-notice/](privacy-notice/)). Where it is held and
 for how long: [data-map.md](data-map.md).
 
 **Status:** partly built. Today no member data exists (fake test accounts
-only). Built: the `alumni-network` role, the Account API switch (on) and the
-app "PPI Akun" in [`config/logto.yaml`](../config/logto.yaml); the consent
-screen B1, Pengaturan and the information bar C at
-`platform.ppiirlandia.com/akun/` ([apps/platform](../../platform)). Later pull
-requests: the Neon tables, B2 and the lifecycle jobs below.
+only). Built: the `alumni-network` role, the Account API switch (on, with the
+sign-in email), self sign-up with an email code and the B3 text on Logto's
+code screen, and the app "PPI Akun" in [`config/logto.yaml`](../config/logto.yaml);
+the consent screen B1, Pengaturan, the information bar C and the dashboard
+messages E1/E2 at `platform.ppiirlandia.com` ([apps/platform](../../platform)).
+Later pull requests: the Neon tables, the KPU import tool, the pendataan form
+(v1.1 B1, D), B2 and the lifecycle jobs below.
 
 ## Three places, three owners
 
 | Where | Who may change it | What |
 | --- | --- | --- |
-| Logto user (`users` table) | IT (console), lifecycle job | Name, sign-in email, roles |
-| Logto `customData` of the user | **The member** (Account API), lifecycle job | Their consents, phone, county. Nothing else |
-| Neon, schema `ppi` (next to `ppi.purge_expired()`) | **IT only**, lifecycle job | Eligibility, membership type, study details, lifecycle dates, corrections waiting for IT |
+| Logto user (`users` table) | IT (console), lifecycle job; **the member** switches their own sign-in email (with codes) | Name, sign-in email, roles |
+| Logto `customData` of the user | **The member** (Account API), lifecycle job | Their consents, phone, county, the alternative email they gave. Nothing else |
+| Neon, schema `ppi` (next to `ppi.purge_expired()`) | **IT only**, import tool, lifecycle job | Eligibility, membership type, study details, campus and alternative emails, how the account came in and whether IT verified it, lifecycle dates, corrections waiting for IT |
 
 Why IT data is not in `customData`: Logto's Account API saves `customData`
 whole (`PATCH /api/my-account` replaces it). A member could overwrite any key
@@ -37,8 +39,8 @@ biometrics, ID documents, the KPU verification file (MEM-13). IT records only
 | Field | Example (made up) | Notes |
 | --- | --- | --- |
 | `name` | `Fake Member` | Full name, core data (legitimate interest) |
-| `primaryEmail` | `fake.member@example.com` | Sign-in email, core data |
-| Roles | `student` | Which apps someone can open, nothing more |
+| `primaryEmail` | `fake.member@example.com` | **The sign-in email**: the campus or the alternative email (section 1a). Only an address someone proved with a code can be here |
+| Roles | `student` | Which apps someone can open, nothing more. **No role = not verified yet** (MEM-14) |
 
 Roles (in [`logto.yaml`](../config/logto.yaml)):
 
@@ -52,6 +54,58 @@ Roles (in [`logto.yaml`](../config/logto.yaml)):
 Membership type (Anggota Biasa / Luar Biasa) is a data field in Neon, not a
 role.
 
+New accounts never get a role by themselves: no role is a default role, and
+`sync.mjs` stops if one is while sign-up is open (MEM-14).
+
+## 1a. Emails, how an account came in, and verification
+
+Logto keeps **one** email per account (`primaryEmail`, the sign-in email). The
+campus and the alternative email are both kept in Neon (`ppi.member_emails`,
+section 3); `primaryEmail` is always one of them.
+
+| What | Where it is held | Who sets it |
+| --- | --- | --- |
+| Campus email | `ppi.member_emails`, `kind = campus` | Import tool (from verification data), or the lifecycle job from the self sign-up email. IT corrects it |
+| Alternative email (optional, e.g. Gmail) | `customData.alternativeEmail` (what the member gave), then `ppi.member_emails`, `kind = alternative` | The member (B1, Pengaturan); the lifecycle job copies it |
+| Which one signs in | Logto `primaryEmail` (source of truth, never copied as such) | Sign-up or import; then **the member** (switcher D, Account API) |
+| Source | `ppi.members.source`: `imported` / `self_signup` | Import tool / lifecycle job |
+| Verification status | `ppi.members.verified_at` (null = waiting) and the role in Logto | Import: verified at once. Self sign-up: when IT gives a role in the Logto console, the job records the time |
+| Pending corrections | `ppi.member_corrections` | The member asks, IT decides |
+
+**Emails are unique across accounts.** `ppi.member_emails` has the lowercased
+address as its primary key, so one address belongs to one account, whether as
+campus or alternative email. Logto only checks other accounts' sign-in emails,
+so the lifecycle job checks the rest: an address already on another account is
+**not** recorded and is listed for IT (counts only in the job's log).
+
+**Verified emails.** An address counts as verified when it came from
+verification data (import), or when Logto had it as a sign-in email (sign-up,
+and the switcher, need a code sent to that address). The alternative email the
+member gives in B1 is checked with a code by the page, but anyone can write
+`customData`, so it only shows "✓ terverifikasi" in the member's own page;
+it **unlocks nothing**: switching sign-in to it needs a code again (Logto).
+No email is ever sent to an alternative email until Logto has checked it.
+
+**Self sign-up** (MEM-14): open to any email, with a code; no domain lock.
+The account has no role, so the dashboard shows message E1 and no app opens.
+IT checks it, looking only at proof the member shows (student card, LoA;
+never stored or uploaded), and gives a role: that is the verification. Emails
+outside [university-domains.txt](university-domains.txt) are flagged for a
+closer look (the list never verifies anyone). Signing up never creates or
+changes membership (AD Pasal 18(3)). Unverified self sign-ups are deleted 3
+months after sign-up (notice v1.1 section 6).
+
+**Imported accounts** (MEM-13): the KPU import tool (IT lead's own computer)
+creates or updates the account with the 5 fields only, marks it verified, and
+gives `student`, or `alumni` when the expected graduation has passed.
+
+**The switcher** (notice v1.1 part D): the member picks which verified email
+signs in. The page uses Logto's Account API: a code to the current sign-in
+email (identity check), then a code to the new one. Switching to the
+alternative email is only offered after the campus email is verified (the
+page checks the role; Logto cannot enforce this, and an unverified account
+has no app anyway).
+
 ## 2. `customData`: member-owned only
 
 ```json
@@ -64,7 +118,8 @@ role.
     "alumniNetwork": { "given": false, "version": "1.0", "at": "2031-07-01T12:00:00Z" }
   },
   "phone": "+353870000000",
-  "county": "Dublin"
+  "county": "Dublin",
+  "alternativeEmail": { "address": "fake.member@example.com", "at": "2027-01-10T09:00:00Z" }
 }
 ```
 
@@ -75,6 +130,7 @@ role.
 | `consents.<choice>` | `{given, version, at}` | One per optional item: `phone`, `county`, `alumniNetwork`. `at` is UTC ISO 8601 from the member's **device** (see "Official consent time" below), `version` the notice version shown. A withdrawal is saved as `given: false` with its own time. Changing a value keeps the record it was given under; giving again after a withdrawal is a new record. Boxes start unticked |
 | `phone` | E.164 text, like `+353870000000` | Only while `consents.phone.given` is true |
 | `county` | One of the 26 counties: Carlow, Cavan, Clare, Cork, Donegal, Dublin, Galway, Kerry, Kildare, Kilkenny, Laois, Leitrim, Limerick, Longford, Louth, Mayo, Meath, Monaghan, Offaly, Roscommon, Sligo, Tipperary, Waterford, Westmeath, Wexford, Wicklow | Only while `consents.county.given` is true |
+| `alternativeEmail` | `{address, at}`, address lowercased, at most 254 characters | Optional (legitimate interest, notice section 2). Saved by the page after the member typed the code sent to it. Not proof (section 1a). Removing it deletes it in the same save |
 
 Rules for every app:
 
@@ -116,15 +172,21 @@ and only fake or IT test accounts exist.
 ### The Account API switch
 
 `accountCenter` in [`logto.yaml`](../config/logto.yaml) allows members to
-change **only** `customData`. Every other field (name, email, phone of the
-Logto account, password, username, social, MFA, passkeys, sessions...) is
-`Off`, and `sync.mjs` refuses any other value. It is `enabled: true` since the
-consent screen shipped.
+change **only** `customData` and **their own sign-in email** (`email: Edit`,
+for the switcher D). Every other field (name, phone of the Logto account,
+password, username, social, MFA, passkeys, sessions...) is `Off`, and
+`sync.mjs` refuses any other value. It is `enabled: true` since the consent
+screen shipped.
 
-Using it needs a **first-party** app that asks for the `custom_data` scope.
-Only **PPI Akun** (the account pages at `platform.ppiirlandia.com/akun/`) asks
-for it. The dashboard app "PPI Platform" never does (it gets roles only,
-MEM-06). The pages check every value again before showing or saving it, and
+Changing the sign-in email always takes two codes: one to the current sign-in
+email (Logto's identity check, `logto-verification-id`), one to the new
+address. Logto refuses an address that is another account's sign-in email,
+and refuses to remove the email (it is the only way to sign in).
+
+Using it needs a **first-party** app that asks for the `custom_data` scope
+(and `email` for the switcher). Only **PPI Akun** (the account pages at
+`platform.ppiirlandia.com/akun/`) asks for them. The dashboard app "PPI
+Platform" never does (it gets roles only, MEM-06). The pages check every value again before showing or saving it, and
 so must every app that reads `customData` (`GUARDRAIL-EXCEPTIONS.md`, SEC-03).
 
 ## 3. Neon, schema `ppi`: IT-held data (later PR)
@@ -138,6 +200,8 @@ database access). No other Neon project, $0.
 | Column | Type | Set by |
 | --- | --- | --- |
 | `user_id` | text, primary key (Logto user ID) | IT import / lifecycle job |
+| `source` | `imported` / `self_signup` | Import tool / lifecycle job (first time it sees the account) |
+| `verified_at` | timestamp, null while waiting for IT | Import tool (at once) / lifecycle job (when IT gave a role) |
 | `eligible` | boolean, not null | IT only (MEM-05) |
 | `membership_type` | `biasa` / `luar_biasa`, null when ended | IT (AD Pasal 18) |
 | `university` | text, from a fixed list IT keeps | IT, member may ask to correct |
@@ -149,11 +213,25 @@ database access). No other Neon project, $0.
 | `status_override` | boolean | IT manual override (MEM-07): the job leaves this row alone |
 | `ended_at`, `alumni_asked_at`, `inactive_warned_at`, `delete_after` | timestamps | Lifecycle job |
 
+**`ppi.member_emails`**, one row per address, deleted with the account
+(section 1a):
+
+| Column | Type | Set by |
+| --- | --- | --- |
+| `email` | text, primary key, lowercased: **unique across all accounts** | Import tool / lifecycle job |
+| `user_id` | text, the Logto user ID | Import tool / lifecycle job |
+| `kind` | `campus` / `alternative`; at most one of each per account | Import tool / lifecycle job; IT corrects |
+| `source` | `imported` / `self_signup` / `member` | Import tool / lifecycle job |
+| `verified_at` | timestamp, null until imported or seen as Logto's sign-in email | Import tool / lifecycle job |
+
+Which address signs in is not stored here: it is Logto's `primaryEmail`.
+
 **`ppi.member_corrections`**: a member's correction of university, study
-level, expected graduation or programme length waits here for IT, because
-those decide membership type (AD Pasal 18). Columns: `user_id`, `field` (one
-of the four), `proposed`, `requested_at`, `decided_at`, `accepted`. Deleted 30
-days after IT decides, and with the account.
+level, expected graduation, programme length or campus email waits here for
+IT, because those decide membership type (AD Pasal 18) or verification.
+Columns: `user_id`, `field` (one of the five), `proposed`, `requested_at`,
+`decided_at`, `accepted`. Deleted 30 days after IT decides, and with the
+account.
 
 **`ppi.member_stats`**: anonymous records (MEM-11): `university`,
 `study_level`, `year`, `county` (only if the member had consented). No ID,
@@ -167,8 +245,8 @@ and notice acknowledgement (see "Official consent time"). Columns:
 `updatedAt`, official), `seen_at` (when the job saw it). Only added to, never
 changed. Kept with the account (Art. 7(1)); deleted with it.
 
-**One limited role** for the lifecycle job: read and write these four
-tables, nothing in Logto's own tables. A later consent-screen backend gets its
+**One limited role** for the lifecycle job and the import tool: read and write
+these five tables, nothing in Logto's own tables. A later consent-screen backend gets its
 own role: read one member's row, add corrections.
 
 Phone and county stay member-editable in `customData`; they are not copied to
@@ -178,9 +256,10 @@ Phone and county stay member-editable in `customData`; they are not copied to
 
 | App | Gets | Never gets |
 | --- | --- | --- |
-| Platform dashboard, Logto app "PPI Platform" (`platform.ppiirlandia.com/`) | Roles (`app:<id>` permissions) | `customData`, phone, county, Neon data |
-| Account pages, Logto app "PPI Akun" (`platform.ppiirlandia.com/akun/`) | The member's own `customData` (Account API, with the member's own sign-in, in the browser only). Corrections: an email to ppi.irlandia@ppi.id for now. Later: own `ppi.members` row (read), add corrections | Other members' data; the platform server never sees `customData` |
+| Platform dashboard, Logto app "PPI Platform" (`platform.ppiirlandia.com/`) | Roles (`app:<id>` permissions; role names for messages E1/E2) | `customData`, emails, phone, county, Neon data |
+| Account pages, Logto app "PPI Akun" (`platform.ppiirlandia.com/akun/`) | The member's own `customData` and sign-in email (Account API, with the member's own sign-in, in the browser only). Corrections: an email to ppi.irlandia@ppi.id for now. Later: own `ppi.members` row (read), add corrections | Other members' data; the platform server never sees `customData` |
 | Lifecycle job (to build) | Users, roles and `customData` (Management API), the `ppi` tables | Anything outside its tasks |
+| KPU import tool (IT lead's computer, MEM-13) | Creates or updates accounts (name, campus email, role) and `ppi.members` / `ppi.member_emails` rows | Phone, county, `customData`; the file never leaves that computer |
 | Any later app | Only what its own row in [data-map.md](data-map.md) lists | The rest |
 
 Phone and county go to an app only when its data-map row needs them, and only
@@ -207,6 +286,10 @@ flowchart LR
 | Inactivity | No sign-in for 3 years: email 30 days before deleting; a sign-in resets it (MEM-09) |
 | Deletion | Within 3 months; Logto user, `ppi.members` row and corrections together; backups age out in 30 days (MEM-10) |
 | Optional data | Removes `phone` / `county` without a current consent (MEM-10) |
+| New accounts | A Logto user without a `ppi.members` row: adds one, `source = self_signup`, not verified, and its sign-in email as campus email (MEM-14) |
+| Verification | A waiting self sign-up that IT gave a role: sets `verified_at` |
+| Unverified self sign-ups | Still no role 3 months after sign-up: deleted (notice v1.1 section 6; counts towards the brake) |
+| Emails | Records the alternative email and every new sign-in email in `ppi.member_emails`, marks Logto-checked addresses verified, and lists addresses already used by another account for IT |
 | Statistics | One anonymous `ppi.member_stats` row per deleted account, before deleting (MEM-11) |
 
 How it runs (same idea as `sso-log-purge`):
@@ -242,3 +325,5 @@ How it runs (same idea as `sso-log-purge`):
    graduation year. IT to choose.
 4. The import of initial data (MEM-13): run by the IT lead only, minimal
    fields above, never by a bot.
+5. How IT sees self sign-ups waiting for verification, with the emails
+   outside the university list marked (Logto console "no role" today).

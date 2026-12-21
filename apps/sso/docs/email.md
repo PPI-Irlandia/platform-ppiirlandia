@@ -66,17 +66,24 @@ Admin console > **Sign-in experience** > **Sign-up and sign-in**:
   Remove Username and Password.
 - No social sign-in or enterprise SSO connectors.
 
-Save. Then check that `setup.sql`'s setting is still in place (must print
-`"signInMode":"SignIn"`):
+Save. Then check the sign-in mode. Before `config/logto.yaml` opens
+sign-up it prints `"signInMode":"SignIn"` (`setup.sql`); after the
+`sso-config` run that opens it, `"signInMode":"SignInAndRegister"`:
 
 ```sh
 curl -s https://sso.ppiirlandia.com/api/.well-known/sign-in-exp | grep -o '"signInMode":"[^"]*"'
 ```
 
+The sign-in identifier must keep **Verification code** on: with sign-up by
+code and no password, Logto needs it. `config/logto.yaml` sets the sign-up
+part (email, code, no password) and the code screen text B3; the sign-in
+methods and this connector stay here.
+
 ## 4. Adding members (later, after the blockers)
 
-Registration is off, so only admins add members (console > **Users** >
-**Add user**, email address only). Logto may show a generated password for
+Members come in three ways: the KPU import tool (IT lead, MEM-13), self
+sign-up once `config/logto.yaml` opens it (no role until IT verifies,
+MEM-14), or an admin (console > **Users** > **Add user**, email address only). Logto may show a generated password for
 the new user: **close it without copying**. It is never used, because
 password sign-in is off.
 
