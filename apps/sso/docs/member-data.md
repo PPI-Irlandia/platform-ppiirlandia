@@ -11,9 +11,11 @@ only). Built: the `alumni-network` role, the Account API switch (on, with the
 sign-in email), self sign-up with an email code and the B3 text on Logto's
 code screen, and the app "PPI Akun" in [`config/logto.yaml`](../config/logto.yaml);
 the consent screen B1, Pengaturan, the information bar C and the dashboard
-messages E1/E2 at `platform.ppiirlandia.com` ([apps/platform](../../platform)).
-Later pull requests: the Neon tables, the KPU import tool, the pendataan form
-(v1.1 B1, D), B2 and the lifecycle jobs below.
+messages E1/E2 at `platform.ppiirlandia.com` ([apps/platform](../../platform));
+the Neon tables and their limited role ([`sql/ppi-members.sql`](../sql/ppi-members.sql),
+not yet applied) and the KPU import tool ([`tools/import/`](../tools/import/README.md)).
+Later pull requests: the pendataan form (v1.1 B1, D), B2 and the lifecycle
+jobs below.
 
 ## Three places, three owners
 
@@ -95,9 +97,13 @@ closer look (the list never verifies anyone). Signing up never creates or
 changes membership (AD Pasal 18(3)). Unverified self sign-ups are deleted 3
 months after sign-up (notice v1.1 section 6).
 
-**Imported accounts** (MEM-13): the KPU import tool (IT lead's own computer)
-creates or updates the account with the 5 fields only, marks it verified, and
-gives `student`, or `alumni` when the expected graduation has passed.
+**Imported accounts** (MEM-13): the KPU import tool (IT lead's own computer,
+[`tools/import/`](../tools/import/README.md)) creates or updates the account
+with the 5 fields only, marks it verified, and gives `student`, or `alumni`
+when the expected graduation has passed. It finds an existing account by its
+sign-in email or its recorded campus email, so a self sign-up becomes verified
+instead of getting a second account. Rows that graduated more than 5 years ago
+(membership ended, MEM-08) are skipped.
 
 **The switcher** (notice v1.1 part D): the member picks which verified email
 signs in. The page uses Logto's Account API: a code to the current sign-in
@@ -189,11 +195,26 @@ Using it needs a **first-party** app that asks for the `custom_data` scope
 Platform" never does (it gets roles only, MEM-06). The pages check every value again before showing or saving it, and
 so must every app that reads `customData` (`GUARDRAIL-EXCEPTIONS.md`, SEC-03).
 
-## 3. Neon, schema `ppi`: IT-held data (later PR)
+## 3. Neon, schema `ppi`: IT-held data
 
-Written like [`sql/purge-role.sql`](../sql/purge-role.sql): tables plus one
-limited role, applied by the IT lead in the admin session (agents have no
-database access). No other Neon project, $0.
+Built in [`sql/ppi-members.sql`](../sql/ppi-members.sql), like
+[`sql/purge-role.sql`](../sql/purge-role.sql): tables plus one limited role,
+applied by the IT lead in the admin session ([setup.md](setup.md) step 8a;
+agents have no database access). No other Neon project, $0.
+
+- Every row belongs to a Logto user: `ppi.members.user_id` is a foreign key
+  to Logto's `users` table **with `on delete cascade`**, and the other tables
+  hang off `ppi.members` the same way. Deleting an account (console,
+  Management API, lifecycle job) deletes its `ppi` rows in the same step.
+  A Logto update that renamed or rebuilt `users` would stop at that key;
+  [updates.md](updates.md) checks this before an upgrade.
+- Fixed values are database checks: `study_level`, `status`, `source`,
+  `kind`, `choice`; dates of a month are stored as its first day;
+  emails must be lower case.
+- Two functions for the import tool, run with the caller's rights:
+  `ppi.import_lookup()` (which of these emails and accounts are known) and
+  `ppi.import_verified()` (adds or updates the rows, one transaction, stops on
+  an email that belongs to another account).
 
 **`ppi.members`**, one row per Logto user, deleted with the account:
 
@@ -204,8 +225,8 @@ database access). No other Neon project, $0.
 | `verified_at` | timestamp, null while waiting for IT | Import tool (at once) / lifecycle job (when IT gave a role) |
 | `eligible` | boolean, not null | IT only (MEM-05) |
 | `membership_type` | `biasa` / `luar_biasa`, null when ended | IT (AD Pasal 18) |
-| `university` | text, from a fixed list IT keeps | IT, member may ask to correct |
-| `study_level` | fixed list, like `foundation`, `bachelor`, `master`, `phd`, `other` (proposed) | IT, member may ask to correct |
+| `university` | text, up to 200 characters (names as IT keeps them) | IT, member may ask to correct |
+| `study_level` | `foundation` / `bachelor` / `master` / `phd` / `other` | IT, member may ask to correct |
 | `expected_graduation` | date (month) | IT, member may ask to correct |
 | `programme_start`, `programme_months` | date, whole months | IT, member may ask to correct |
 | `status` | `active` / `ended` / `alumni_network` / `deleting` | Lifecycle job |
@@ -245,9 +266,14 @@ and notice acknowledgement (see "Official consent time"). Columns:
 `updatedAt`, official), `seen_at` (when the job saw it). Only added to, never
 changed. Kept with the account (Art. 7(1)); deleted with it.
 
-**One limited role** for the lifecycle job and the import tool: read and write
-these five tables, nothing in Logto's own tables. A later consent-screen backend gets its
-own role: read one member's row, add corrections.
+**One limited role, `ppi_member_data`**, for the lifecycle job and the import
+tool: read and add to these five tables; change `members`, `member_emails`
+and `member_corrections`; delete only emails and corrections (members go with
+the account; consents and statistics are never changed). No right on Logto's
+own tables, no `truncate`, cannot run `ppi.purge_expired()`, no other role.
+The file checks all of this at the end and stops if anything is wider.
+At most 3 connections, 60-second statements. A later consent-screen backend
+gets its own role: read one member's row, add corrections.
 
 Phone and county stay member-editable in `customData`; they are not copied to
 `ppi.members`.
@@ -323,7 +349,8 @@ How it runs (same idea as `sso-log-purge`):
    session).
 3. `year` in `ppi.member_stats`: the year the account was deleted, or the
    graduation year. IT to choose.
-4. The import of initial data (MEM-13): run by the IT lead only, minimal
-   fields above, never by a bot.
+4. ~~The import of initial data (MEM-13)~~: built,
+   [`tools/import/`](../tools/import/README.md); run by the IT lead only, never
+   by a bot. Still open: when, after the blockers in the README are cleared.
 5. How IT sees self sign-ups waiting for verification, with the emails
    outside the university list marked (Logto console "no role" today).

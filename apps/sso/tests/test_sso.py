@@ -7,7 +7,8 @@ sign-in (core) and the admin console (admin), plus PostgreSQL 17. Every value
 is made up: fake host names (*.test), fake accounts (example.com), random
 passwords made for this run.
 
-Run with tests/run.sh. Needs docker, yq (or PyYAML) and Python 3.10+. Tests
+Run with tests/run.sh. Needs docker, yq (or PyYAML), Python 3.10+ and Node 22+
+(tests 80+ run tools/import/kpu-import.mjs on this computer). Tests
 run in order and share one set of containers.
 """
 
@@ -64,6 +65,9 @@ class S:
     config_app_id = "e2ecfg" + secrets.token_hex(6)
     config_secret = secrets.token_hex(16)
     sync_output = ""
+    # The limited role for the ppi tables and the KPU import tool (tests 42+, 80+).
+    member_db_password = secrets.token_hex(16)
+    import_output = ""
 
 
 # ---------------------------------------------------------------- helpers --
@@ -396,6 +400,79 @@ class SsoTests(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0, sql)
             self.assertIn("permission denied", res.stderr, sql)
 
+    # ----------------------------------------------- member tables (ppi) --
+    def test_42_member_tables(self) -> None:
+        for _ in range(2):  # safe to run again
+            psql(sql_file("ppi-members.sql"), user="logto")
+        self.assertEqual(
+            query(
+                "select rolcanlogin::text || rolsuper::text || rolinherit::text || rolcreaterole::text"
+                " || rolbypassrls::text || rolconnlimit from pg_roles where rolname = 'ppi_member_data'"
+            ),
+            "truefalsefalsefalsefalse3",
+        )
+        self.assertEqual(
+            query("select string_agg(tablename, ',' order by tablename) from pg_tables where schemaname = 'ppi' and tablename like 'member%'"),
+            "member_consents,member_corrections,member_emails,member_stats,members",
+        )
+        # What the admin session does in Neon (reset the password), here as postgres.
+        psql(f"alter role ppi_member_data password '{S.member_db_password}';")
+        # The image trusts every connection from 127.0.0.1; this role must give
+        # its password there too (as in Neon), so tests 80+ check it.
+        hba = query("show hba_file")
+        assert re.fullmatch(r"/[\w/.-]+", hba), hba
+        docker(
+            "exec", "-u", "postgres", DB, "sh", "-c",
+            'f="$1"; { echo "host all ppi_member_data 127.0.0.1/32 scram-sha-256"; cat "$f"; } > "$f.new" && cat "$f.new" > "$f" && rm "$f.new"',
+            "sh", hba,
+        )
+        self.assertEqual(query("select pg_reload_conf()"), "t")
+        self.assertEqual(
+            query("select auth_method from pg_hba_file_rules where 'ppi_member_data' = any(user_name) order by rule_number limit 1"),
+            "scram-sha-256",
+        )
+        query("insert into users (tenant_id, id, primary_email) values ('default', 'fake-member-2', 'fake-two@example.com');")
+        out = query(
+            "select row_to_json(r) from ppi.import_verified('[{\"user_id\":\"fake-member-2\",\"email\":\"Fake-Two@Example.com\","
+            "\"university\":\"Fake University\",\"study_level\":\"master\",\"expected_graduation\":\"2030-09-01\"}]') r",
+            user="ppi_member_data",
+        )
+        self.assertEqual(json.loads(out), {"members_added": 1, "members_updated": 0, "emails_added": 1, "emails_verified": 0})
+        self.assertEqual(query("select email || ' ' || kind from ppi.member_emails where user_id = 'fake-member-2'"), "fake-two@example.com campus")
+        query("insert into ppi.member_consents (user_id, choice, given, version, recorded_at) values ('fake-member-2', 'notice', true, '1.1', now())", user="ppi_member_data")
+        # Deleting the Logto account deletes its rows (cascade).
+        query("delete from users where id = 'fake-member-2'")
+        self.assertEqual(
+            query("select (select count(*) from ppi.members) + (select count(*) from ppi.member_emails) + (select count(*) from ppi.member_consents)"),
+            "0",
+        )
+
+    def test_43_member_role_stays_small(self) -> None:
+        for sql in (
+            "select count(*) from public.users",
+            "select count(*) from public.logs",
+            "update ppi.member_consents set given = false",
+            "delete from ppi.member_consents",
+            "delete from ppi.members",
+            "truncate ppi.member_emails",
+            "create table ppi.x (id int)",
+            "create table public.x (id int)",
+            "select * from ppi.purge_expired()",
+            "set role logto",
+        ):
+            res = psql(sql, user="ppi_member_data", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn("permission denied", res.stderr, sql)
+        # The file's own checks stop it when the role could reach a Logto table.
+        psql("grant select on public.logs to public;", user="logto")
+        try:
+            res = psql(sql_file("ppi-members.sql"), user="logto", check=False)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("can reach Logto tables directly", res.stderr)
+        finally:
+            psql("revoke select on public.logs from public;", user="logto")
+        psql(sql_file("ppi-members.sql"), user="logto")
+
     # ------------------------------------------------------------ logging --
     def test_50_no_email_or_request_lines_in_logs(self) -> None:
         request(CORE_PORT, f"/sign-in?login_hint={FAKE_EMAIL}", CORE_HOST)
@@ -591,6 +668,75 @@ class SsoTests(unittest.TestCase):
         self.assertNotIn(S.config_secret, S.sync_output)
         self.assertNotRegex(S.sync_output, r"eyJ[A-Za-z0-9_-]{10,}\.", "no access token")
 
+    # ------------------------------------------ KPU import tool (tools/import) --
+    def test_80_import_dry_run_changes_nothing(self) -> None:
+        # The member roles from logto.yaml, and one account that already exists
+        # (its email in other letter case in the file).
+        query(
+            "insert into roles (tenant_id, id, name, description, type) values"
+            " ('default', 'e2erolestudent', 'student', 'E2E student', 'User'),"
+            " ('default', 'e2erolealumni', 'alumni', 'E2E alumni', 'User');"
+            "insert into users (tenant_id, id, primary_email, name) values"
+            " ('default', 'fake-member-3', 'fake-ppi-test-02@ucdconnect.ie', 'Old Fake Name');"
+        )
+        before = import_snapshot()
+        res = import_cli("--file", str(IMPORT_CSV))
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("KPU import (dry run): 3 row(s) in the file", res.stdout)
+        self.assertRegex(res.stdout, r"New accounts: +2\n")
+        self.assertRegex(res.stdout, r"Existing accounts updated: +1\n")
+        self.assertRegex(res.stdout, r"name changed: +1\n")
+        self.assertIn("Role given: student 2, alumni 1", res.stdout)
+        self.assertIn("Dry run: nothing was changed.", res.stdout)
+        self.assertEqual(import_snapshot(), before)
+
+    def test_81_import_apply(self) -> None:
+        stopped = import_cli("--file", str(IMPORT_CSV), "--apply", answer="no\n")
+        self.assertEqual(stopped.returncode, 1, stopped.stdout + stopped.stderr)
+        self.assertIn("Stopped: nothing was changed.", stopped.stdout)
+        res = import_cli("--file", str(IMPORT_CSV), "--apply", answer="IMPORT 3\n")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("Logto: 2 account(s) created, 1 updated.", res.stdout)
+        self.assertIn("Neon: 3 member row(s) added, 0 updated; 3 campus email(s) added, 0 marked verified.", res.stdout)
+        rows = query(
+            "select string_agg(u.primary_email || ' ' || coalesce(u.name, '') || ' ' || r.name || ' ' || m.source || ' '"
+            " || m.eligible || ' ' || (m.verified_at is not null) || ' ' || e.kind || ' ' || (e.verified_at is not null), '|' order by u.primary_email)"
+            " from users u join users_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id"
+            " join ppi.members m on m.user_id = u.id join ppi.member_emails e on e.user_id = u.id and e.email = u.primary_email"
+            " where u.tenant_id = 'default' and u.primary_email like 'fake-ppi-test-%'"
+        )
+        self.assertEqual(
+            rows.split("|"),
+            [
+                "fake-ppi-test-01@tcd.ie Fake Member Satu student imported true true campus true",
+                "fake-ppi-test-02@ucdconnect.ie Fake Member, Dua student imported true true campus true",
+                "fake-ppi-test-03@example.com Fake Member Tiga alumni imported true true campus true",
+            ],
+        )
+        self.assertEqual(query("select id from users where primary_email = 'fake-ppi-test-02@ucdconnect.ie'"), "fake-member-3", "matched, not made twice")
+
+    def test_82_import_again_makes_no_duplicates(self) -> None:
+        before = query("select count(*) || ' ' || (select count(*) from users_roles) || ' ' || (select count(*) from ppi.member_emails) from users")
+        res = import_cli("--file", str(IMPORT_CSV), "--apply", answer="IMPORT 3\n")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("Logto: 0 account(s) created, 3 updated.", res.stdout)
+        self.assertIn("Role given: student 0, alumni 0", res.stdout)
+        self.assertIn("Neon: 0 member row(s) added, 3 updated; 0 campus email(s) added, 0 marked verified.", res.stdout)
+        self.assertEqual(query("select count(*) || ' ' || (select count(*) from users_roles) || ' ' || (select count(*) from ppi.member_emails) from users"), before)
+
+    def test_83_import_wrong_database_password_fails_quietly(self) -> None:
+        wrong = secrets.token_hex(16)
+        res = import_cli("--file", str(IMPORT_CSV), db_password=wrong)
+        self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("password authentication failed for user (the import role)", res.stdout + res.stderr)
+        self.assertNotIn(wrong, res.stdout + res.stderr)
+
+    def test_84_import_prints_no_member_data_or_secrets(self) -> None:
+        self.assertTrue(S.import_output, "the import tests ran")
+        for value in (S.config_secret, S.member_db_password, "fake-ppi-test", "FAKE-PPI-TEST", "Fake Member", "Trinity", "ucdconnect", "2027-09"):
+            self.assertNotIn(value, S.import_output)
+        self.assertNotRegex(S.import_output, r"eyJ[A-Za-z0-9_-]{10,}\.", "no access token")
+
 
 # ------------------------------------------------- settings-as-code helpers --
 def sync_cli(*args: str, secret: str | None = None, mount: str | None = None) -> subprocess.CompletedProcess:
@@ -635,6 +781,50 @@ class extra_file:
         import shutil
 
         shutil.rmtree(self.dir, ignore_errors=True)
+
+
+IMPORT_TOOL = APP_DIR / "tools" / "import" / "kpu-import.mjs"
+IMPORT_CSV = APP_DIR / "tools" / "import" / "test" / "fake-kpu.csv"
+
+
+def import_cli(*args: str, answer: str = "", db_password: str | None = None) -> subprocess.CompletedProcess:
+    """Runs tools/import/kpu-import.mjs as the IT lead would, with the Node on
+    this computer (CI: setup-node). Logto is the core container on
+    127.0.0.1:18080 (the config app stands in for the temporary import app);
+    psql runs inside the database container through a small PPI_PSQL script,
+    with the connection settings passed as PG* variables, never as arguments."""
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="ppisso-psql-") as tmp:
+        wrapper = Path(tmp) / "psql"
+        wrapper.write_text(
+            "#!/bin/sh\nexec docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE"
+            f" -e PGSSLMODE -e PGAPPNAME {DB} psql \"$@\"\n"
+        )
+        wrapper.chmod(0o700)
+        env = {
+            **{k: v for k, v in os.environ.items() if not k.startswith("PG")},
+            "LOGTO_ENDPOINT": f"http://127.0.0.1:{CORE_PORT}",
+            "PPI_IMPORT_APP_ID": S.config_app_id,
+            "PPI_IMPORT_APP_SECRET": S.config_secret,
+            "PPI_IMPORT_DB_URL": f"postgresql://ppi_member_data:{db_password or S.member_db_password}@127.0.0.1:5432/logto?sslmode=disable",
+            "PPI_PSQL": str(wrapper),
+        }
+        res = run("node", str(IMPORT_TOOL), *args, check=False, timeout=180, input_text=answer, env=env)
+    S.import_output += res.stdout + res.stderr
+    return res
+
+
+def import_snapshot() -> str:
+    """What the import may change, to show that a dry run changed nothing."""
+    return query(
+        "select md5(string_agg(x, '|' order by x)) from ("
+        " select 'u ' || id || ' ' || coalesce(primary_email, '') || ' ' || coalesce(name, '') as x from users where tenant_id = 'default'"
+        " union all select 'ur ' || user_id || ' ' || role_id from users_roles where tenant_id = 'default'"
+        " union all select 'm ' || user_id || ' ' || coalesce(verified_at::text, '') from ppi.members"
+        " union all select 'e ' || email || ' ' || coalesce(verified_at::text, '') from ppi.member_emails"
+        ") t"
+    )
 
 
 def config_snapshot() -> str:

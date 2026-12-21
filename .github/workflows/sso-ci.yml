@@ -94,6 +94,11 @@ jobs:
           node apps/sso/tests/test_runjs.js
           node apps/sso/tests/test_privacy.js
           node apps/sso/tests/test_university_domains.js
+      - name: KPU import tool unit tests (Node, fake data)
+        run: |
+          node --check apps/sso/tools/import/kpu-import.mjs
+          node --check apps/sso/tools/import/lib.mjs
+          node --test --test-timeout=20000 apps/sso/tools/import/test/
       - name: Python syntax
         run: python -m py_compile apps/sso/tests/*.py
       - name: Settings as code - install (exact versions, no install scripts)
