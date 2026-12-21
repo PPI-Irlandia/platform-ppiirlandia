@@ -417,6 +417,20 @@ class SsoTests(unittest.TestCase):
         )
         # What the admin session does in Neon (reset the password), here as postgres.
         psql(f"alter role ppi_member_data password '{S.member_db_password}';")
+        # The image trusts every connection from 127.0.0.1; this role must give
+        # its password there too (as in Neon), so tests 80+ check it.
+        hba = query("show hba_file")
+        assert re.fullmatch(r"/[\w/.-]+", hba), hba
+        docker(
+            "exec", "-u", "postgres", DB, "sh", "-c",
+            'f="$1"; { echo "host all ppi_member_data 127.0.0.1/32 scram-sha-256"; cat "$f"; } > "$f.new" && cat "$f.new" > "$f" && rm "$f.new"',
+            "sh", hba,
+        )
+        self.assertEqual(query("select pg_reload_conf()"), "t")
+        self.assertEqual(
+            query("select auth_method from pg_hba_file_rules where 'ppi_member_data' = any(user_name) order by rule_number limit 1"),
+            "scram-sha-256",
+        )
         query("insert into users (tenant_id, id, primary_email) values ('default', 'fake-member-2', 'fake-two@example.com');")
         out = query(
             "select row_to_json(r) from ppi.import_verified('[{\"user_id\":\"fake-member-2\",\"email\":\"Fake-Two@Example.com\","
