@@ -273,7 +273,9 @@ class SsoTests(unittest.TestCase):
     def test_20_privacy_page(self) -> None:
         status, headers, body = request(CORE_PORT, "/ppi/privacy", CORE_HOST)
         self.assertEqual(status, 200)
-        self.assertIn(b"Privacy notice", body)
+        self.assertIn("Pemberitahuan Privasi".encode(), body)
+        self.assertIn("EU–US".encode(), body, "UTF-8 text survives the env var")
+        self.assertEqual(headers["content-type"], "text/html; charset=utf-8")
         self.assertIn("default-src 'none'", headers["content-security-policy"])
         self.assertEqual(headers["x-content-type-options"], "nosniff")
         status, _, body = request(CORE_PORT, "/ppi/privacy?x=1", CORE_HOST, method="HEAD")
@@ -476,6 +478,12 @@ class SsoTests(unittest.TestCase):
         sie = get_json(CORE_PORT, "/api/.well-known/sign-in-exp", CORE_HOST)
         self.assertEqual(sie["signInMode"], "SignIn", "sign-in stays locked")
         self.assertEqual(sie["privacyPolicyUrl"], PRIVACY_URL, "settings not in the file stay")
+        self.assertIn("~ account API: turn on; fields customData Edit", out)
+        fields = json.loads(query("select fields::text from account_centers where tenant_id = 'default' and id = 'default'"))
+        self.assertEqual(fields.pop("customData"), "Edit")
+        self.assertTrue(fields and all(v == "Off" for v in fields.values()), fields)
+        self.assertEqual(query("select enabled from account_centers where tenant_id = 'default' and id = 'default'"), "t")
+        self.assertEqual(query("select enabled from account_centers where tenant_id = 'admin'"), "t", "the console's own account center is untouched")
 
     def test_73_config_second_run_changes_nothing(self) -> None:
         self.assertIn("No changes: Logto matches logto.yaml.", self.sync_ok("--apply"))
@@ -505,6 +513,8 @@ class SsoTests(unittest.TestCase):
         self.assertIn('+ application "PPI Platform" (SPA)', out)
         self.assertIn("Not in logto.yaml, left as they are:", out)
         self.assertIn('application "E2E dashboard"', out)
+        self.assertIn('+ role "alumni-network"', out)
+        self.assertIn("~ account API: turn off", out)
         self.assertEqual(config_snapshot(), snapshot)
 
     def test_77_config_remove_only_what_is_named(self) -> None:
@@ -588,6 +598,7 @@ def config_snapshot() -> str:
         " union all select 's ' || resource_id || ' ' || name || ' ' || coalesce(description, '') from scopes where tenant_id = 'default'"
         " union all select 'rs ' || role_id || ' ' || scope_id from roles_scopes where tenant_id = 'default'"
         " union all select 'e ' || color::text || coalesce(terms_of_use_url, '') || sign_in_mode from sign_in_experiences where tenant_id = 'default'"
+        " union all select 'c ' || tenant_id || ' ' || enabled || ' ' || fields::text from account_centers"
         ") t"
     )
 

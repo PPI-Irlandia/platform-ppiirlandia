@@ -1,7 +1,7 @@
 # Logto settings as code
 
-Logto's apps, API resources and permissions, roles and sign-in page
-settings are written in [`config/logto.yaml`](../config/logto.yaml). A change
+Logto's apps, API resources and permissions, roles, sign-in page
+settings and Account API switches are written in [`config/logto.yaml`](../config/logto.yaml). A change
 is a pull request: reviewed, tested, merged, then applied by the
 `sso-config` workflow after approval. Anyone (the builder too) can propose a
 change; only a human merges and approves it.
@@ -20,6 +20,7 @@ pull request ─> CI (tests, file check) ─> human merges
 | API resources, their permissions and token lifetime | Secrets of apps, the Brevo SMTP key, connectors ([email.md](email.md)) |
 | User roles, their descriptions, and (if listed) their permissions | Machine-to-machine apps and roles, Logto's own Management API |
 | Sign-in page: sign-in mode, privacy and terms links, logo, colours, languages, sign-in and sign-up methods | Admin console accounts, MFA, IAP |
+| Account API (`accountCenter`): on or off, and which fields members may use about themselves | Other Account API settings (delete-account link, passkey origins, custom CSS) |
 
 Rules the script enforces:
 
@@ -30,8 +31,13 @@ Rules the script enforces:
   takes it away from every member who has it.
 - **Role permissions** are compared only for the API resources listed under
   that role. A role without `permissions:` keeps whatever is ticked in the
-  console. Today no role lists permissions, so the ticks stay a console job
+  console. Today only `alumni-network` lists them, with an empty list, so it
+  opens no app (MEM-08); the other roles' ticks stay a console job
   ([access-rules.md](../../platform/docs/access-rules.md)).
+- **Account API:** every field the file does not name is set to `Off`, also
+  fields a newer Logto adds. Only `customData` may be anything but `Off`
+  (members change only their own consents, phone and county,
+  [member-data.md](member-data.md)); the script refuses the rest.
 - Roles are always user roles and never default roles.
 - App settings the file does not mention (for example refresh-token
   settings) are kept.

@@ -31,6 +31,11 @@ export class FakeLogto {
       color: { primaryColor: '#6139F6', isDarkModeEnabled: false, darkPrimaryColor: '#8768F8' },
       languageInfo: { autoDetect: true, fallbackLanguage: 'en' },
     };
+    // As Logto seeds the default tenant: Account API off, no fields.
+    this.accountCenter = {
+      tenantId: 'default', id: 'default', enabled: false, fields: {}, webauthnRelatedOrigins: [],
+      deleteAccountUrl: null, customCss: null, profileFields: null, maximumAuthenticationAgeInSeconds: 600,
+    };
     this.fetch = this.fetch.bind(this);
   }
 
@@ -191,6 +196,17 @@ export class FakeLogto {
       if (method === 'PATCH') {
         Object.assign(this.sie, body);
         return json(200, this.sie);
+      }
+    }
+    if (p[0] === 'account-center' && p.length === 1) {
+      if (method === 'GET') return json(200, this.accountCenter);
+      if (method === 'PATCH') {
+        const allowed = ['enabled', 'fields', 'webauthnRelatedOrigins', 'deleteAccountUrl', 'customCss', 'profileFields', 'maximumAuthenticationAgeInSeconds'];
+        if (Object.keys(body).some((k) => !allowed.includes(k))) return json(400, { code: 'guard.invalid_input' });
+        const values = ['Off', 'ReadOnly', 'Edit'];
+        if (body.fields && Object.values(body.fields).some((v) => !values.includes(v))) return json(400, { code: 'guard.invalid_input' });
+        Object.assign(this.accountCenter, body); // each given column replaced whole
+        return json(200, this.accountCenter);
       }
     }
     return json(404, { code: 'route.not_found' });

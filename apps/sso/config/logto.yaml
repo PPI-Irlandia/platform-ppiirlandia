@@ -8,7 +8,8 @@
 # roles, permissions) is listed by the workflow and left as it is. Nothing is
 # deleted unless it is named under `remove:` at the end.
 #
-# Never here: users and their roles (member data, done in the console),
+# Never here: users, their data and their roles (member data, done in the
+# console and, later, by the lifecycle jobs in ../docs/member-data.md),
 # secrets (the Brevo SMTP key stays in the console, ../docs/email.md),
 # Logto's own Management API and machine-to-machine apps.
 
@@ -19,6 +20,16 @@ signInExperience:
   # Step 9 (docs/email.md, docs/branding.md) goes here once the email
   # connector exists in the console: signUp / signIn for email codes, and
   # branding.logoUrl / darkLogoUrl on a PPI-controlled https:// address.
+
+accountCenter:
+  # Logto's Account API: what signed-in members may read or change about
+  # themselves (../docs/member-data.md). Every field not listed is Off; the
+  # script refuses anything but customData. Members may change only their own
+  # consents, phone and county there; IT-held fields live in Neon, never in
+  # customData. Turn on when the consent screen ships.
+  enabled: false
+  fields:
+    customData: Edit
 
 resources:
   # Decides which apps a member sees on platform.ppiirlandia.com
@@ -38,10 +49,18 @@ roles:
   #     https://platform.ppiirlandia.com/apps: ["app:2fauth"]
   # Only the resources listed under a role are compared; without
   # `permissions:` the role keeps whatever is ticked in the console.
+  # Roles decide only which apps someone can open. Membership type (Anggota
+  # Biasa / Luar Biasa) is member data, not a role (../docs/member-data.md).
   - name: student
     description: Active Indonesian students in Ireland
   - name: alumni
     description: Former students (limited apps)
+  - name: alumni-network
+    description: Jaringan Alumni, after membership ends (no apps, MEM-08)
+    permissions:
+      # Empty on purpose: removes any tick made in the console. Add an alumni
+      # app here only after IT approves it (guardrail MEM-08).
+      https://platform.ppiirlandia.com/apps: []
   - name: board
     description: PPI Irlandia board
 

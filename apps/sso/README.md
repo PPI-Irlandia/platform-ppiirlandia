@@ -11,12 +11,18 @@ data may be imported until the blockers below are cleared.
 
 ## Blockers before any real member data
 
-1. **Lawful basis** for processing member data, decided and written into
-   [docs/data-map.md](docs/data-map.md) by the board.
-2. **Privacy notice**: the page at `https://sso.ppiirlandia.com/ppi/privacy`
-   ([runtime/privacy.html](runtime/privacy.html)) is a placeholder. Replace it
-   with the approved notice, matching the data map, including a contact
-   address for data requests.
+1. ~~**Lawful basis**~~: decided in the approved privacy notice v1.0, written
+   into [docs/data-map.md](docs/data-map.md#lawful-basis-privacy-notice-v10-3).
+2. ~~**Privacy notice**~~: v1.0 at `https://sso.ppiirlandia.com/ppi/privacy`
+   ([runtime/privacy.html](runtime/privacy.html)), word for word from
+   [docs/privacy-notice/v1.0.md](docs/privacy-notice/v1.0.md) (checked by
+   `tests/test_privacy.js`). New wording needs IT lead approval and a new
+   version (MEM-01).
+
+Still open before the first real member: the backup job, the logo off
+logto.io, and the consent screen, Neon tables and lifecycle jobs of
+[docs/member-data.md](docs/member-data.md). See the
+[data map](docs/data-map.md).
 
 ## How it runs
 
@@ -57,12 +63,12 @@ admin ──IAP──────> ppi-ie-sso-admin (super-sso.ppiirlandia.com) 
 | `deploy/env.yaml` | Plain settings for both services |
 | `deploy/secrets.txt` | Secret Manager references (names and versions only) |
 | `runtime/run.js` | Container main process (see above) |
-| `runtime/privacy.html` | Privacy notice page (placeholder) |
+| `runtime/privacy.html` | Privacy notice page, v1.0 (Bahasa Indonesia) |
 | `scripts/render_env.sh` | Builds the full settings file for one service |
 | `scripts/check_image.sh` | Checks the tag still points to the pinned digest |
 | `sql/setup.sql` | Turns member self-registration off, links the privacy page |
 | `sql/purge-role.sql` | Limited role and function for the daily clean-up |
-| `config/logto.yaml` | Logto apps, API resources, roles, sign-in page settings, as code ([settings-as-code.md](docs/settings-as-code.md)) |
+| `config/logto.yaml` | Logto apps, API resources, roles, sign-in page and Account API settings, as code ([settings-as-code.md](docs/settings-as-code.md)) |
 | `config/sync.mjs` | Applies `logto.yaml` through Logto's Management API (check or apply) |
 | `tests/` | Node unit tests for run.js, end-to-end tests with Docker |
 
@@ -81,11 +87,14 @@ approval), `sso-log-purge.yml` (daily).
 6. [updates.md](docs/updates.md): updating Logto.
 7. [data-map.md](docs/data-map.md): personal data, where it goes, how long.
 8. [settings-as-code.md](docs/settings-as-code.md): changing Logto apps, roles and settings through `config/logto.yaml`.
+9. [member-data.md](docs/member-data.md): member data model for all apps, Neon tables and lifecycle jobs (plan).
+10. [privacy-notice/v1.0.md](docs/privacy-notice/v1.0.md): the approved notice, consent screens and information bar.
 
 ## Tests
 
 ```sh
 node apps/sso/tests/test_runjs.js   # run.js helpers, no Docker
+node apps/sso/tests/test_privacy.js # privacy page = approved notice, word for word
 (cd apps/sso/config && npm ci --ignore-scripts && npm test)   # settings sync, no Docker
 sh apps/sso/tests/run.sh            # end-to-end, needs Docker; fake data only
 ```
