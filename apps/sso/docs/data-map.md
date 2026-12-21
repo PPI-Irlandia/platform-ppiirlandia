@@ -47,7 +47,7 @@ passwords).
 | Data | Whose | Table | Why | Kept for |
 | --- | --- | --- | --- | --- |
 | Email, name, roles, created and last sign-in time | Members | `users`, `users_roles`, `organization_*` | Account and app access | While a member; see retention below |
-| Notice version read, consents (version and time per choice), phone, county | Members | `users.custom_data` ([member-data.md](member-data.md)) | Consent records; contact for activities; regional planning | Phone and county until consent is withdrawn; the rest with the account |
+| Notice version read, consents (version and time per choice), phone, county, the alternative email the member gave | Members | `users.custom_data` ([member-data.md](member-data.md)) | Consent records; contact for activities; regional planning | Phone and county until consent is withdrawn; the rest with the account |
 | *Planned (later PR):* eligibility (yes only), membership type, university, study level, expected graduation, programme start and length, lifecycle dates, corrections waiting for IT | Members | `ppi.members`, `ppi.member_corrections` | Membership type (AD Pasal 18), lifecycle | With the account; corrections 30 days after IT decides |
 | *Planned:* anonymous statistics: university, study level, year, county | Nobody (no link back) | `ppi.member_stats` | Organisation statistics (MEM-11) | Permanent |
 | Admin: username, password hash | Admin | `users` (tenant `admin`) | Console sign-in | Until deleted |
@@ -84,7 +84,7 @@ that sign sign-in tokens and the Brevo SMTP key ([backup-plan.md](backup-plan.md
 | Who | Can access | How |
 | --- | --- | --- |
 | Each member | Their own sign-in | Sign-in page |
-| Each member | Change their own `custom_data` only (consents, phone, county). **On** (consent screen and Pengaturan at `platform.ppiirlandia.com/akun/`) | Logto Account API from their own browser, with their own sign-in through the app "PPI Akun". Set in [`config/logto.yaml`](../config/logto.yaml) (`accountCenter`) |
+| Each member | Change their own `custom_data` (consents, phone, county, alternative email) and their own sign-in email (a code to the current and to the new address). **On** (consent screen and Pengaturan at `platform.ppiirlandia.com/akun/`) | Logto Account API from their own browser, with their own sign-in through the app "PPI Akun". Set in [`config/logto.yaml`](../config/logto.yaml) (`accountCenter`) |
 | Platform dashboard (`platform.ppiirlandia.com`, app "PPI Platform") | The member's roles only (MEM-06) | Sign-in token |
 | Logto admin (one account, IT lead) | All member accounts, activity logs, settings, SMTP key | Admin console, only through IAP |
 | Google accounts on the IAP allow list | Reach the admin console's sign-in page (still need the Logto admin account) | Google sign-in |

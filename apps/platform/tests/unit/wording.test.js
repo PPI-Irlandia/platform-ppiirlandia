@@ -1,6 +1,7 @@
-// The consent screen (B1) and the information bar (C) must use the approved
-// privacy notice wording word for word (guardrail MEM-01). Compares the words
-// of apps/sso/docs/privacy-notice/v1.0.md with the words of the pages.
+// The consent screen (B1), the information bar (C) and the dashboard's "no
+// apps" messages (E1, E2) must use the approved privacy notice wording word
+// for word (guardrail MEM-01). Compares the words of
+// apps/sso/docs/privacy-notice/v<version>.md with the words of the pages.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -11,6 +12,8 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const notice = read(`../../../sso/docs/privacy-notice/v${NOTICE_VERSION}.md`);
 const akun = read('../../web/akun.html');
 const index = read('../../web/index.html');
+// Part E (dashboard messages) is new in v1.1.
+const noticeV11 = read('../../../sso/docs/privacy-notice/v1.1.md');
 
 /** Words of a notice part: markdown marks, [links], [ buttons ], ☐ and the
  * [Nama] placeholder removed. */
@@ -66,6 +69,19 @@ test('information bar C is word for word, on both pages', () => {
   for (const [name, html] of [['akun.html', akun], ['index.html', index]]) {
     assert.deepEqual(pageWords(element(html, /<div id="infobar"[\s\S]*?<\/div>/)), C, name);
   }
+});
+
+test('dashboard messages E1 and E2 are word for word (v1.1, part E)', () => {
+  const E1 = noticeWords(part(noticeV11, 'E1. Account not verified yet (self sign-up, waiting for IT):', '\nE2.'));
+  const E2 = noticeWords(part(noticeV11, 'E2. Account verified, but no app is open for its role yet (for example alumni-network):', '\n## C.'));
+  assert.ok(E1.length > 40 && E2.length > 15);
+  assert.deepEqual(pageWords(element(index, /<section id="e1"[\s\S]*?<\/section>/)), E1);
+  assert.deepEqual(pageWords(element(index, /<section id="e2"[\s\S]*?<\/section>/)), E2);
+  // Both start hidden; the email is a plain mailto, nothing else is linked.
+  assert.match(index, /<section id="e1" class="empty" hidden>/);
+  assert.match(index, /<section id="e2" class="empty" hidden>/);
+  const links = [...element(index, /<section id="e1"[\s\S]*?<\/section>/).matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(links, ['mailto:ppi.irlandia@ppi.id']);
 });
 
 test('optional boxes start unticked; no inline code', () => {

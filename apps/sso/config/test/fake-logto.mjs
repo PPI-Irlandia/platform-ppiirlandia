@@ -7,6 +7,9 @@ export const APP_ID = 'cfgapp0000000000000001';
 export const APP_SECRET = 'fake-secret-0123456789abcdefghij';
 export const TOKEN = 'fake-token-zyxwvutsrqponmlkjihg';
 
+const KNOWN_LANGUAGES = ['en', 'id-ID', 'de', 'fr', 'pl-PL'];
+const KNOWN_TEXTS = { description: ['enter_passcode', 'email', 'phone_number'], action: ['enter_passcode', 'sign_in'] };
+
 let counter = 0;
 const id = (prefix) => `${prefix}${String((counter += 1)).padStart(6, '0')}`;
 
@@ -36,6 +39,8 @@ export class FakeLogto {
       tenantId: 'default', id: 'default', enabled: false, fields: {}, webauthnRelatedOrigins: [],
       deleteAccountUrl: null, customCss: null, profileFields: null, maximumAuthenticationAgeInSeconds: 600,
     };
+    // Sign-in page texts per language, as Logto stores them.
+    this.customPhrases = [];
     this.fetch = this.fetch.bind(this);
   }
 
@@ -196,6 +201,21 @@ export class FakeLogto {
       if (method === 'PATCH') {
         Object.assign(this.sie, body);
         return json(200, this.sie);
+      }
+    }
+    if (p[0] === 'custom-phrases') {
+      if (p.length === 1 && method === 'GET') return json(200, this.customPhrases);
+      if (p.length === 2 && method === 'PUT') {
+        const tag = decodeURIComponent(p[1]);
+        // Logto accepts only the tags of its language list (id-ID, not id) and
+        // only keys that its English texts have.
+        if (!KNOWN_LANGUAGES.includes(tag)) return json(400, { code: 'guard.invalid_input' });
+        const known = (t) => Object.entries(t).every(([g, texts]) => KNOWN_TEXTS[g] && Object.keys(texts).every((k) => KNOWN_TEXTS[g].includes(k)));
+        if (!body || typeof body !== 'object' || !known(body)) return json(422, { code: 'localization.invalid_translation_structure' });
+        const cur = this.customPhrases.find((x) => x.languageTag === tag);
+        if (cur) cur.translation = body;
+        else this.customPhrases.push({ tenantId: 'default', id: id('phr'), languageTag: tag, translation: body });
+        return json(201, this.customPhrases.find((x) => x.languageTag === tag));
       }
     }
     if (p[0] === 'account-center' && p.length === 1) {

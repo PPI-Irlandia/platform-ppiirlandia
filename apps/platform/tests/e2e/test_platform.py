@@ -386,6 +386,20 @@ class PlatformTests(unittest.TestCase):
         self.assertNotIn("app:not-created-yet", claims(token)["scope"].split())
         self.assertEqual(apps_for(token), (200, ["2fauth"]))
 
+    def test_15_role_names_for_the_no_apps_messages(self) -> None:
+        """web/main.js asks the userinfo endpoint for role names when a member
+        has no apps: none -> message E1, some -> E2 (notice v1.1 part E)."""
+        for user, want in (("fake-norole", []), ("fake-alumni", ["alumni"])):
+            token = member_token(user, scopes="openid roles", resource="")
+            status, headers, raw = sso("/oidc/me", "GET", {"Authorization": f"Bearer {token}", "Origin": PUBLIC_URL})
+            self.assertEqual(status, 200, raw[:300])
+            self.assertIn(headers.get("access-control-allow-origin"), (PUBLIC_URL, "*"))
+            info = json.loads(raw)
+            self.assertEqual(info.get("roles"), want, user)
+            self.assertEqual(info["sub"], S.users[user])
+            for other in ("email", "phone_number", "custom_data"):
+                self.assertNotIn(other, info, "roles only (MEM-06)")
+
     # ------------------------------------------------------ token checks --
     def test_20_token_format(self) -> None:
         token = member_token("fake-student")
@@ -458,7 +472,7 @@ class PlatformTests(unittest.TestCase):
         does this in production)."""
         want = yaml_load((SSO_DIR / "config" / "logto.yaml").read_text())["accountCenter"]
         self.assertTrue(want["enabled"])
-        self.assertEqual(want["fields"], {"customData": "Edit"})
+        self.assertEqual(want["fields"], {"customData": "Edit", "email": "Edit"})
         current = mgmt("GET", "/account-center")
         fields = {k: "Off" for k in current.get("fields", {})}  # type: ignore[union-attr]
         fields.update(want["fields"])
@@ -505,7 +519,9 @@ class PlatformTests(unittest.TestCase):
         # Only this member changed.
         self.assertEqual(mgmt("GET", f"/users/{S.users['fake-board']}")["customData"], {})  # type: ignore[index]
 
-    def test_35_only_custom_data_can_be_changed(self) -> None:
+    def test_35_only_custom_data_and_email_can_be_changed(self) -> None:
+        """Email (part D, switcher) only with the email scope and a code to both
+        addresses; nothing else at all."""
         token = account_token("fake-alumni")
         for payload in ({"name": "Fake Name"}, {"username": "fake_rename"}, {"avatar": "https://example.test/a.png"}):
             status, _, body = my_account(token, "PATCH", payload)
@@ -514,6 +530,22 @@ class PlatformTests(unittest.TestCase):
                               {"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
                               json.dumps({"email": "fake@example.test", "newIdentifierVerificationRecordId": "x"}).encode())
         self.assertIn(status, (400, 401, 403, 422), body[:300])
+        # With the email scope: still no change without both codes.
+        with_email = account_token("fake-alumni", scopes="openid profile custom_data email")
+        status, _, me = my_account(with_email)
+        self.assertEqual(status, 200, me)
+        self.assertIn("primaryEmail", me, "the email scope shows the sign-in email")
+        for extra in ({}, {"logto-verification-id": "not-a-record"}):
+            status, _, raw = sso("/api/my-account/primary-email", "POST",
+                                 {"Authorization": f"Bearer {with_email}", "Content-Type": "application/json", **extra},
+                                 json.dumps({"email": "fake.new@example.test", "newIdentifierVerificationRecordId": "not-a-record"}).encode())
+            self.assertIn(status, (400, 401), raw[:300])
+            self.assertIn(json.loads(raw).get("code"), ("verification_record.permission_denied", "verification_record.not_found"), raw[:300])
+        self.assertIsNone(mgmt("GET", f"/users/{S.users['fake-alumni']}").get("primaryEmail"))  # type: ignore[union-attr]
+        status, _, raw = sso("/api/my-account/primary-phone", "POST",
+                             {"Authorization": f"Bearer {with_email}", "Content-Type": "application/json"},
+                             json.dumps({"phone": "353870000002", "newIdentifierVerificationRecordId": "x"}).encode())
+        self.assertIn(status, (400, 401, 403), raw[:300])
 
     def test_36_dashboard_tokens_cannot_use_it(self) -> None:
         """The dashboard asks for roles only (MEM-06): its API token is not

@@ -14,24 +14,53 @@
 # Logto's own Management API and machine-to-machine apps.
 
 signInExperience:
-  # Members are added by admins; no self-registration (setup.md step 4).
-  signInMode: SignIn
+  # Self sign-up is open (guardrail MEM-14, ../docs/member-data.md): anyone
+  # can make an account with an email code, but a new account gets no role,
+  # so it opens no app until IT verifies it ("menunggu verifikasi"). No
+  # email-domain lock in Logto: IT flags emails outside
+  # ../docs/university-domains.txt. Signing up never makes someone a member.
+  signInMode: SignInAndRegister
+  signUp:
+    # Email and a code sent to it; no password, no user name.
+    identifiers: [email]
+    password: false
+    verify: true
   privacyPolicyUrl: https://sso.ppiirlandia.com/ppi/privacy
-  # Step 9 (docs/email.md, docs/branding.md) goes here once the email
-  # connector exists in the console: signUp / signIn for email codes, and
-  # branding.logoUrl / darkLogoUrl on a PPI-controlled https:// address.
+  # Still in the console: signIn (email code), the email connector
+  # (docs/email.md) and branding (docs/branding.md).
+
+customPhrases:
+  # Texts of Logto's own sign-in pages that replace Logto's wording. Each
+  # language listed here is replaced whole: a text removed here goes back to
+  # Logto's own. Logto has no Indonesian pages; for id-ID (Logto wants this
+  # tag, not "id") it shows these texts and English for everything else.
+  #
+  # The code screen ("Enter verification code"): privacy notice v1.1 part B3,
+  # word for word in Indonesian (test/sync.test.mjs checks it against
+  # ../docs/privacy-notice/v1.1.md). English approved by the IT lead.
+  # {{address}} and {{target}} are filled in by Logto ("email" and the address).
+  en:
+    description:
+      enter_passcode: "The verification code has been sent to your {{address}} {{target}}. University emails can take up to 5 minutes to arrive. Please also check your Spam folder. Example of a university email: name@tcd.ie"
+  id-ID:
+    description:
+      enter_passcode: "Kode verifikasi telah dikirim ke {{address}} {{target}}. Email universitas bisa terlambat hingga 5 menit. Periksa juga folder Spam. Contoh email universitas: nama@tcd.ie"
 
 accountCenter:
   # Logto's Account API: what signed-in members may read or change about
   # themselves (../docs/member-data.md). Every field not listed is Off; the
-  # script refuses anything but customData. Members may change only their own
-  # consents, phone and county there; IT-held fields live in Neon, never in
-  # customData. On since the consent screen shipped (platform /akun/, app
-  # "PPI Akun" below). Only first-party apps with the custom_data scope can
-  # use it, and members only ever reach their own account.
+  # script refuses anything but customData and email. Members only ever reach
+  # their own account, through a first-party app ("PPI Akun" below).
+  #   customData: their own consents, phone and county (scope custom_data).
+  #     IT-held fields live in Neon, never in customData.
+  #   email: their own sign-in email (privacy notice part D, scope email).
+  #     Logto asks for a code sent to the current email and one sent to the
+  #     new email, and refuses an email another account signs in with.
+  #     Removing the only email is refused by Logto.
   enabled: true
   fields:
     customData: Edit
+    email: Edit
 
 resources:
   # Decides which apps a member sees on platform.ppiirlandia.com
@@ -80,8 +109,9 @@ applications:
     type: SPA
     description: Consent screen and settings at platform.ppiirlandia.com/akun/
     # The only app that asks for the member's customData (scope custom_data)
-    # and saves it through the Account API, so the dashboard app's tokens
-    # carry roles only (guardrail MEM-06, ../docs/member-data.md). Its app ID
+    # or changes their sign-in email (scope email) through the Account API,
+    # so the dashboard app's tokens carry roles only (guardrail MEM-06,
+    # ../docs/member-data.md). Its app ID
     # goes into the GitHub variable PLATFORM_ACCOUNT_APP_ID.
     redirectUris:
       - https://platform.ppiirlandia.com/akun/callback

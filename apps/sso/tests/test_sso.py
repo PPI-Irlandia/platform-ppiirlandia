@@ -503,12 +503,29 @@ class SsoTests(unittest.TestCase):
         sie = get_json(CORE_PORT, "/api/.well-known/sign-in-exp", CORE_HOST)
         self.assertEqual(sie["signInMode"], "SignIn", "sign-in stays locked")
         self.assertEqual(sie["privacyPolicyUrl"], PRIVACY_URL, "settings not in the file stay")
-        self.assertIn("~ account API: turn on; fields customData Edit", out)
+        self.assertIn("~ account API: turn on; fields customData Edit, email Edit", out)
         fields = json.loads(query("select fields::text from account_centers where tenant_id = 'default' and id = 'default'"))
         self.assertEqual(fields.pop("customData"), "Edit")
+        self.assertEqual(fields.pop("email"), "Edit", "members may change their own sign-in email (part D)")
         self.assertTrue(fields and all(v == "Off" for v in fields.values()), fields)
         self.assertEqual(query("select enabled from account_centers where tenant_id = 'default' and id = 'default'"), "t")
         self.assertEqual(query("select enabled from account_centers where tenant_id = 'admin'"), "t", "the console's own account center is untouched")
+        # Sign-in page texts: both languages added whole, texts never printed.
+        self.assertIn("+ sign-in page texts en: description.enter_passcode", out)
+        self.assertIn("+ sign-in page texts id-ID: description.enter_passcode", out)
+        self.assertNotIn("Kode E2E", out)
+        for lng, tag, text in (
+            ("id-ID", "id-ID", "Kode E2E dikirim ke {{address}} {{target}}."),
+            ("id", "id-ID", "Kode E2E dikirim ke {{address}} {{target}}."),  # a browser that says only "id"
+            ("en", "en", "E2E code sent to {{address}} {{target}}."),
+        ):
+            status, headers, body = request(CORE_PORT, f"/api/.well-known/phrases?lng={lng}", CORE_HOST)
+            self.assertEqual(status, 200, lng)
+            self.assertEqual(headers.get("content-language"), tag, lng)
+            phrases = json.loads(body)["translation"]
+            self.assertEqual(phrases["description"]["enter_passcode"], text, lng)
+            # every other text stays Logto's English
+            self.assertEqual(phrases["action"]["enter_passcode"], "Enter verification code", lng)
 
     def test_73_config_second_run_changes_nothing(self) -> None:
         self.assertIn("No changes: Logto matches logto.yaml.", self.sync_ok("--apply"))
@@ -540,8 +557,13 @@ class SsoTests(unittest.TestCase):
         self.assertIn("Not in logto.yaml, left as they are:", out)
         self.assertIn('application "E2E dashboard"', out)
         self.assertIn('+ role "alumni-network"', out)
-        # test_72 turned it on with customData Edit, as the real file does.
+        # test_72 turned it on with customData and email Edit, as the real file does.
         self.assertNotIn("account API", out)
+        # The real file opens sign-up (e2e keeps it closed: no email connector here).
+        self.assertRegex(out, r"~ sign-in experience: [^\n]*signInMode[^\n]*signUp")
+        self.assertIn("~ sign-in page texts en: description.enter_passcode", out)
+        self.assertIn("~ sign-in page texts id-ID: description.enter_passcode", out)
+        self.assertNotIn("Example of a university email", out)
         self.assertEqual(config_snapshot(), snapshot)
 
     def test_77_config_remove_only_what_is_named(self) -> None:
@@ -626,6 +648,7 @@ def config_snapshot() -> str:
         " union all select 'rs ' || role_id || ' ' || scope_id from roles_scopes where tenant_id = 'default'"
         " union all select 'e ' || color::text || coalesce(terms_of_use_url, '') || sign_in_mode from sign_in_experiences where tenant_id = 'default'"
         " union all select 'c ' || tenant_id || ' ' || enabled || ' ' || fields::text from account_centers"
+        " union all select 'cp ' || language_tag || ' ' || translation::text from custom_phrases where tenant_id = 'default'"
         ") t"
     )
 

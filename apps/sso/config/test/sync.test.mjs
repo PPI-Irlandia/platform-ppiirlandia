@@ -93,12 +93,32 @@ describe('the repo file', () => {
     for (const r of config.resources) assert.deepEqual(role.permissions[r.indicator], [], `no permissions of ${r.indicator}`);
   });
 
-  test('the Account API allows members only their customData', async () => {
+  test('the Account API allows members only their customData and sign-in email', async () => {
     const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
     assert.ok(config.accountCenter, 'accountCenter is managed from the file');
     for (const [k, v] of Object.entries(config.accountCenter.fields)) {
-      if (v !== 'Off') assert.equal(k, 'customData');
+      if (v !== 'Off') assert.ok(['customData', 'email'].includes(k), k);
     }
+    assert.equal(config.accountCenter.fields.email, 'Edit', 'part D: members switch their sign-in email');
+  });
+
+  test('self sign-up is open, with an email code and no password', async () => {
+    const { signInExperience: sie } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    assert.equal(sie.signInMode, 'SignInAndRegister');
+    assert.deepEqual(sie.signUp, { identifiers: ['email'], password: false, verify: true });
+  });
+
+  test("the code screen shows B3 word for word (privacy notice v1.1), in Indonesian and English", async () => {
+    const { customPhrases } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    const notice = await readFile(new URL('../../docs/privacy-notice/v1.1.md', import.meta.url), 'utf8');
+    const b3 = /^## B3\..*\n\n(.+)\n/m.exec(notice)[1];
+    assert.equal(b3, 'Email universitas bisa terlambat hingga 5 menit. Periksa juga folder Spam. Contoh email universitas: nama@tcd.ie');
+    assert.deepEqual(Object.keys(customPhrases).sort(), ['en', 'id-ID']);
+    assert.equal(customPhrases['id-ID'].description.enter_passcode, `Kode verifikasi telah dikirim ke {{address}} {{target}}. ${b3}`);
+    // English wording approved by the IT lead (#sso, 2026-12-21); Logto's own sentence first.
+    assert.equal(customPhrases.en.description.enter_passcode,
+      'The verification code has been sent to your {{address}} {{target}}. University emails can take up to 5 minutes to arrive. Please also check your Spam folder. Example of a university email: name@tcd.ie');
+    for (const tag of Object.keys(customPhrases)) assert.deepEqual(Object.keys(customPhrases[tag]), ['description'], tag);
   });
 
   test('--validate needs no network or settings', async () => {
@@ -137,8 +157,17 @@ describe('loadConfig refuses bad files', () => {
     'duplicate YAML key': ['roles:\n  - name: r\n    name: s\n', /not readable YAML/],
     'not a mapping': ['- a\n- b\n', /must be a mapping/],
     'account API without enabled': ['accountCenter:\n  fields: {customData: Edit}\n', /accountCenter\.enabled: is required/],
-    'account API name editable': ['accountCenter:\n  enabled: true\n  fields: {name: Edit}\n', /fields\.name: must be Off: members change only their own customData/],
-    'account API email readable': ['accountCenter:\n  enabled: true\n  fields: {email: ReadOnly}\n', /fields\.email: must be Off/],
+    'account API name editable': ['accountCenter:\n  enabled: true\n  fields: {name: Edit}\n', /fields\.name: must be Off: members change only their own customData and sign-in email/],
+    'account API phone readable': ['accountCenter:\n  enabled: true\n  fields: {phone: ReadOnly}\n', /fields\.phone: must be Off/],
+    'account API password editable': ['accountCenter:\n  enabled: true\n  fields: {password: Edit}\n', /fields\.password: must be Off/],
+    'texts not a mapping': ['customPhrases: [en]\n', /customPhrases: must map a language tag to its texts/],
+    'texts bad language tag': ['customPhrases:\n  "id_ID":\n    description: {enter_passcode: x}\n', /customPhrases\.id_ID: must be a language tag/],
+    'texts empty language': ['customPhrases:\n  en: {}\n', /customPhrases\.en: must map a group/],
+    'texts bad group': ['customPhrases:\n  en:\n    Description: {enter_passcode: x}\n', /customPhrases\.en\.Description: must be a Logto text group/],
+    'texts bad key': ['customPhrases:\n  en:\n    description: {"enter passcode": x}\n', /enter passcode: must be a Logto text key/],
+    'texts not text': ['customPhrases:\n  en:\n    description: {enter_passcode: 5}\n', /enter_passcode: must be text/],
+    'texts too long': [`customPhrases:\n  en:\n    description: {enter_passcode: ${'x'.repeat(501)}}\n`, /enter_passcode: must be 1 to 500 characters/],
+    'texts deeper than two levels': ['customPhrases:\n  en:\n    description: {enter_passcode: {a: b}}\n', /enter_passcode: must be text/],
     'account API unknown field': ['accountCenter:\n  enabled: true\n  fields: {birthday: Edit}\n', /fields\.birthday: unknown setting/],
     'account API bad value': ['accountCenter:\n  enabled: true\n  fields: {customData: Write}\n', /customData: must be one of Off, ReadOnly, Edit/],
     'account API extra setting': ['accountCenter:\n  enabled: true\n  customCss: "body{}"\n', /customCss: unknown setting/],
@@ -263,6 +292,17 @@ describe('sync against a fake Logto', () => {
     assert.equal(alumni.isDefault, false);
   });
 
+  test('open sign-up stops on a default role the file does not list (MEM-14)', async () => {
+    const fake = new FakeLogto();
+    fake.addRole('console role', [], { isDefault: true });
+    const open = SAMPLE.replace('signInMode: SignIn', 'signInMode: SignInAndRegister');
+    await assert.rejects(run(fake, loadConfig(open), { apply: true }), /role "console role" is a default role in Logto/);
+    assert.deepEqual(fake.writes(), [], 'nothing changed');
+    // With sign-up closed it is only listed, as before.
+    const result = await run(fake, loadConfig(SAMPLE), { apply: false });
+    assert.match(result.lines.join('\n'), /role "console role"/);
+  });
+
   test('an app update keeps metadata the file does not mention', async () => {
     const fake = new FakeLogto();
     const app = fake.addApp({
@@ -341,6 +381,54 @@ remove:
     const other = new FakeLogto();
     await run(other, loadConfig(SAMPLE), { apply: true });
     assert.ok(!other.calls.some((c) => c.includes('/account-center')), other.calls.join('\n'));
+  });
+
+  test('sign-in page texts: added, changed whole per language, others listed and kept', async () => {
+    const fake = new FakeLogto();
+    fake.customPhrases.push({ tenantId: 'default', id: 'phr1', languageTag: 'de', translation: { action: { sign_in: 'Anmelden' } } });
+    fake.customPhrases.push({ tenantId: 'default', id: 'phr2', languageTag: 'en', translation: { action: { sign_in: 'Old' }, description: { enter_passcode: 'Old text' } } });
+    const config = loadConfig('customPhrases:\n  en:\n    description:\n      enter_passcode: "Sent to {{target}}. Check Spam."\n  id-ID:\n    description:\n      enter_passcode: "Dikirim ke {{target}}."\n');
+    const checked = await run(fake, config);
+    const text = checked.lines.join('\n');
+    assert.match(text, /~ sign-in page texts en: description\.enter_passcode, action\.sign_in/);
+    assert.match(text, /\+ sign-in page texts id-ID: description\.enter_passcode/);
+    assert.match(text, /left as they are: sign-in page texts de/);
+    assert.doesNotMatch(text, /Check Spam|Dikirim/, 'texts are not printed');
+    assert.deepEqual(fake.writes(), []);
+
+    await run(fake, config, { apply: true });
+    assert.deepEqual(fake.writes(), ['PUT /api/custom-phrases/en', 'PUT /api/custom-phrases/id-ID']);
+    assert.deepEqual(fake.customPhrases.find((x) => x.languageTag === 'en').translation, { description: { enter_passcode: 'Sent to {{target}}. Check Spam.' } });
+    assert.equal(fake.customPhrases.find((x) => x.languageTag === 'id-ID').translation.description.enter_passcode, 'Dikirim ke {{target}}.');
+    assert.deepEqual(fake.customPhrases.find((x) => x.languageTag === 'de').translation, { action: { sign_in: 'Anmelden' } });
+
+    const again = await run(fake, config, { apply: true });
+    assert.equal(again.changes, 0, again.lines.join('\n'));
+    const other = new FakeLogto();
+    await run(other, loadConfig(SAMPLE), { apply: true });
+    assert.ok(!other.calls.some((c) => c.includes('/custom-phrases')), 'a file without texts never asks');
+  });
+
+  test('sign-in page texts: Logto refusing a language tag or key stops with its code only', async () => {
+    for (const [yaml, code] of [
+      ['customPhrases:\n  id:\n    description: {enter_passcode: "Kode untuk member@example.com"}\n', /PUT \/custom-phrases\/id: Logto answered 400 guard\.invalid_input/],
+      ['customPhrases:\n  en:\n    descriptions: {enter_passcode: x}\n', /Logto answered 422 localization\.invalid_translation_structure/],
+    ]) {
+      const fake = new FakeLogto();
+      await assert.rejects(run(fake, loadConfig(yaml), { apply: true }), (error) => {
+        assert.match(error.message, code);
+        assert.doesNotMatch(error.message, /member@example\.com/);
+        return true;
+      });
+    }
+  });
+
+  test('account API: email Edit is allowed and applied', async () => {
+    const fake = new FakeLogto();
+    const result = await run(fake, loadConfig('accountCenter:\n  enabled: true\n  fields: {customData: Edit, email: Edit}\n'), { apply: true });
+    assert.match(result.lines.join('\n'), /~ account API: turn on; fields customData Edit, email Edit/);
+    assert.equal(fake.accountCenter.fields.email, 'Edit');
+    assert.equal(fake.accountCenter.fields.password, 'Off');
   });
 
   test('a sign-in URL left empty in Logto matches an empty value', async () => {
