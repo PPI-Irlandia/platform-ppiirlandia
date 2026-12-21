@@ -6,6 +6,11 @@ signInExperience:
   color:
     primaryColor: "#0A5C36"
 
+accountCenter:
+  enabled: true
+  fields:
+    customData: Edit
+
 resources:
   - name: E2E apps
     indicator: https://apps.sso.test/api

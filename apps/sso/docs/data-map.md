@@ -1,22 +1,40 @@
 # Data map: SSO PPI-IE (`sso.ppiirlandia.com`)
 
-Controller: PPI Irlandia. Contact for data questions: the PPI Irlandia IT team
-(official contact address: **to be added**, blocker 2).
+Controller: PPI Irlandia. Contact for data questions:
+**ppi.irlandia@ppi.id** (privacy notice §1).
 
 **Purpose.** One sign-in for PPI Irlandia members (Indonesian students in
-Ireland and alumni) to the association's own apps (later: the member
-dashboard and article writing). The IT team decides which apps each role
-(student, alumni, board) may use.
+Ireland and alumni) to the association's own apps (the member dashboard, later
+article writing). The IT team decides which apps each role (student, alumni,
+alumni-network, board) may use. The member data model shared by all apps:
+[member-data.md](member-data.md).
 
-> **Blockers before any real member data** (see [README](../README.md#blockers-before-any-real-member-data)):
+> **Before any real member data** (see [README](../README.md#blockers-before-any-real-member-data)):
 >
-> 1. **Lawful basis: not decided.** The board writes it here.
-> 2. **Privacy notice: placeholder.** `https://sso.ppiirlandia.com/ppi/privacy`
->    must be replaced with the approved notice, matching this page.
+> 1. ~~Lawful basis~~: decided in the approved notice v1.0, below.
+> 2. ~~Privacy notice~~: v1.0 is live at `https://sso.ppiirlandia.com/ppi/privacy`
+>    ([runtime/privacy.html](../runtime/privacy.html), approved text
+>    [privacy-notice/v1.0.md](privacy-notice/v1.0.md)).
 >
-> Also before the first real member: a backup job that follows
-> [backup-plan.md](backup-plan.md), and the logo moved off logto.io
-> ([branding.md](branding.md)).
+> Still open before the first real member:
+>
+> - a backup job that follows [backup-plan.md](backup-plan.md);
+> - the logo moved off logto.io ([branding.md](branding.md)): notice §5 does
+>   not list Logto Inc. as a recipient;
+> - the consent screen (notice B1), the Neon tables and the lifecycle jobs of
+>   [member-data.md](member-data.md);
+> - the import of initial data, by the IT lead only (MEM-13).
+
+## Lawful basis (privacy notice v1.0, §3)
+
+| Data | Basis |
+| --- | --- |
+| Name, sign-in email, university, study level, expected graduation, programme start or length, membership status and role, sign-in activity log | Legitimate interest of the association (GDPR 6(1)(f)); the member confirms reading the notice, never "agrees" (MEM-02) |
+| Phone number, county of residence, Jaringan Alumni status | Consent (GDPR 6(1)(a)): separate unticked box each, stored with notice version and time, withdrawable in Settings |
+
+Organisation basis: AD Pasal 18, ART Pasal 4 and 21. Never collected:
+citizenship versus descent, religion, ethnicity, health, political views,
+biometrics (MEM-05).
 
 **Phase 1 holds no real member data**: only the admin account and IT test
 accounts. Tests and CI use made-up data only (`example.com`, generated
@@ -26,7 +44,10 @@ passwords).
 
 | Data | Whose | Table | Why | Kept for |
 | --- | --- | --- | --- | --- |
-| Email, name, roles, custom data (for example student or alumni), created and last sign-in time | Members | `users`, `users_roles`, `organization_*` | Account and app access | Until an admin deletes the account |
+| Email, name, roles, created and last sign-in time | Members | `users`, `users_roles`, `organization_*` | Account and app access | While a member; see retention below |
+| Notice version read, consents (version and time per choice), phone, county | Members | `users.custom_data` ([member-data.md](member-data.md)) | Consent records; contact for activities; regional planning | Phone and county until consent is withdrawn; the rest with the account |
+| *Planned (later PR):* eligibility (yes only), membership type, university, study level, expected graduation, programme start and length, lifecycle dates, corrections waiting for IT | Members | `ppi.members`, `ppi.member_corrections` | Membership type (AD Pasal 18), lifecycle | With the account; corrections 30 days after IT decides |
+| *Planned:* anonymous statistics: university, study level, year, county | Nobody (no link back) | `ppi.member_stats` | Organisation statistics (MEM-11) | Permanent |
 | Admin: username, password hash | Admin | `users` (tenant `admin`) | Console sign-in | Until deleted |
 | Activity log: event, time, **IP address, browser (user agent), email** for code requests and sign-ins | Members, admin, anyone trying to sign in | `logs` | Security monitoring and support (SEC-17). [Recorded GDPR-07 exception](../../../GUARDRAIL-EXCEPTIONS.md#gdpr-07-logto-activity-log-in-the-database) | **30 days** (daily purge) |
 | One-time email codes, with the email | Anyone requesting a code | `passcodes` | Sign-in | Valid 10 minutes, deleted after **1 day** |
@@ -61,12 +82,15 @@ that sign sign-in tokens and the Brevo SMTP key ([backup-plan.md](backup-plan.md
 | Who | Can access | How |
 | --- | --- | --- |
 | Each member | Their own sign-in | Sign-in page |
+| Each member | Change their own `custom_data` only (consents, phone, county). **Off** until the consent screen ships | Logto Account API, set in [`config/logto.yaml`](../config/logto.yaml) (`accountCenter`) |
+| Platform (`platform.ppiirlandia.com`) | The member's roles only (MEM-06) | Sign-in token |
 | Logto admin (one account, IT lead) | All member accounts, activity logs, settings, SMTP key | Admin console, only through IAP |
 | Google accounts on the IAP allow list | Reach the admin console's sign-in page (still need the Logto admin account) | Google sign-in |
 | Google Cloud project owners | Database URL secret, logs, services | Google Cloud console, audited |
 | Neon project members | The whole database | Neon console |
 | `logto_purge` role (GitHub Actions) | Can only run the clean-up function | `SSO_PURGE_DB_URL` secret |
-| `ppi-config-ci` app (GitHub Actions, `sso-config`) | Logto Management API, all of it (Logto OSS has no narrower key). The script only reads and changes apps, API resources, roles and sign-in settings, never users ([settings-as-code.md](settings-as-code.md)) | `SSO_CONFIG_APP_SECRET`, only in the `production` environment; every run needs a reviewer |
+| `ppi-config-ci` app (GitHub Actions, `sso-config`) | Logto Management API, all of it (Logto OSS has no narrower key). The script only reads and changes apps, API resources, roles, sign-in and Account API settings, never users ([settings-as-code.md](settings-as-code.md)) | `SSO_CONFIG_APP_SECRET`, only in the `production` environment; every run needs a reviewer |
+| *Planned:* `ppi-lifecycle-ci` app and a limited Neon role (GitHub Actions, `sso-lifecycle` environment) | Users, roles and `custom_data`; the `ppi` member tables. Logs counts only ([member-data.md](member-data.md#5-lifecycle-jobs-plan-later-pr)) | Own environment secrets, runs only from `main` |
 | GitHub / CI | Code and **fake** test data only | Public repository |
 
 ## Third parties (processors and recipients)
@@ -78,7 +102,7 @@ that sign sign-in tokens and the Brevo SMTP key ([backup-plan.md](backup-plan.md
 | Brevo | Sending sign-in codes (SMTP relay) | EU (France) | Recipient email, the code, sending logs **1 month** |
 | Docker Hub | Logto image download by Cloud Run | US/global | None |
 | GitHub | Code, CI, daily clean-up job | US/global | None (fake test data, row counts) |
-| Logto Inc. (`logto.io`) | Default logo on the member sign-in page (until replaced, [branding.md](branding.md)) and on the **admin** sign-in page (always) | Global CDN | Visitor's IP address and browser, through the image request |
+| Logto Inc. (`logto.io`) | Default logo on the member sign-in page (until replaced, [branding.md](branding.md)) and on the **admin** sign-in page (always) | Global CDN | Visitor's IP address and browser, through the image request. Not in the privacy notice: the member page's logo must move before real members |
 | jsDelivr (`cdn.jsdelivr.net`) | Code editor in the admin console | Global CDN | Admin's IP address and browser |
 | Have I Been Pwned (`api.pwnedpasswords.com`) | Checking the **admin** password against leaks when it is set | Global | First 5 characters of the password's SHA-1 hash, from the server. No email, no IP of the admin |
 
@@ -89,6 +113,14 @@ usage reporting. No analytics.
 
 | Data | Kept for |
 | --- | --- |
+| Account | While a member (AD Pasal 18: until 5 years after graduation or leaving Ireland) |
+| Jaringan Alumni account | While the member consents |
+| End of membership, no answer about Jaringan Alumni | Deleted after 3 months |
+| No sign-in for 3 years | Deleted, after an email 30 days before |
+| Left under ART Pasal 6, or the member deletes the account | Deleted within 3 months |
+| Phone, county | Until consent is withdrawn |
+| Anonymous statistics | Permanent |
+| Encrypted backups | 30 days |
 | Activity logs (IP, email) | 30 days |
 | Brevo sending logs | 1 month |
 | Daily active users | 90 days |
@@ -97,9 +129,17 @@ usage reporting. No analytics.
 
 ## Member rights
 
+Requests to **ppi.irlandia@ppi.id**, answered within 1 month (notice §7).
+Complaints: Data Protection Commission (www.dataprotection.ie).
+
 - **Access / copy:** the admin exports the member's account from the console
   (Users > member > details) and their activity log entries.
-- **Correction:** the admin edits the account.
+- **Correction:** the admin edits the account. University, study level,
+  expected graduation and programme length are confirmed by IT, because they
+  decide membership type; phone and county the member changes in Settings
+  (once the consent screen ships).
+- **Withdrawing consent:** phone or county is deleted at once; Jaringan Alumni
+  ends with the account's deletion.
 - **Deletion:** the admin deletes the account. Logto deletes the member's
   sessions, consents and roles with it. Activity log entries stay until the
   30-day purge. Encrypted backups (when they exist) keep it up to 30 days.

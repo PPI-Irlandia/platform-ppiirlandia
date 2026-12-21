@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Applies logto.yaml (apps, API resources and permissions, roles, sign-in
-// page settings) to Logto through its Management API. Never touches users,
-// role assignments of users, logs, connectors or console accounts.
+// page settings, Account API switches) to Logto through its Management API.
+// Never touches users, their data or role assignments, logs, connectors or
+// console accounts.
 //
 //   node sync.mjs --validate          check the file only (no network)
 //   node sync.mjs --check             show what would change (default)
@@ -23,6 +24,15 @@ export const MANAGEMENT_API = 'https://default.logto.app/api';
 export const DEFAULT_FILE = fileURLToPath(new URL('./logto.yaml', import.meta.url));
 
 const APP_TYPES = ['SPA', 'Traditional', 'Native'];
+
+/** Account API fields of Logto 1.47 (AccountCenterControlValue per field). */
+export const ACCOUNT_FIELDS = [
+  'name', 'avatar', 'profile', 'email', 'phone', 'password', 'username', 'social',
+  'customData', 'mfa', 'passkey', 'session', 'trustedDevice', 'personalAccessToken',
+];
+const ACCOUNT_VALUES = ['Off', 'ReadOnly', 'Edit'];
+/** The only field members may use: their own consents, phone and county (docs/member-data.md). */
+const MEMBER_FIELDS = ['customData'];
 const SIGN_IN_MODES = ['SignIn', 'Register', 'SignInAndRegister'];
 const MAX_FILE_BYTES = 256 * 1024;
 const REQUEST_MS = 30_000;
@@ -184,6 +194,21 @@ function checkSignInExperience(c, v, path) {
   return out;
 }
 
+function checkAccountCenter(c, v, path) {
+  if (!c.keys(v, path, ['enabled', 'fields'], ['enabled'])) return undefined;
+  const out = { enabled: c.bool(v.enabled, `${path}.enabled`), fields: {} };
+  if (v.fields === undefined) return out;
+  if (!c.keys(v.fields, `${path}.fields`, ACCOUNT_FIELDS)) return out;
+  for (const [k, value] of Object.entries(v.fields)) {
+    if (!ACCOUNT_FIELDS.includes(k)) continue;
+    const fp = `${path}.fields.${k}`;
+    if (!ACCOUNT_VALUES.includes(value)) c.fail(fp, `must be one of ${ACCOUNT_VALUES.join(', ')}`);
+    else if (value !== 'Off' && !MEMBER_FIELDS.includes(k)) c.fail(fp, 'must be Off: members change only their own customData (docs/member-data.md)');
+    else out.fields[k] = value;
+  }
+  return out;
+}
+
 /** Parses and checks logto.yaml. Throws ConfigError listing every problem. */
 export function loadConfig(text) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_FILE_BYTES) throw new ConfigError(['file is empty or larger than 256 kB']);
@@ -194,12 +219,13 @@ export function loadConfig(text) {
     throw new ConfigError([`not readable YAML: ${String(error.message).split('\n')[0]}`]);
   }
   const c = new Checker();
-  c.keys(raw, 'file', ['signInExperience', 'resources', 'roles', 'applications', 'remove']);
+  c.keys(raw, 'file', ['signInExperience', 'accountCenter', 'resources', 'roles', 'applications', 'remove']);
   if (!isObject(raw)) throw new ConfigError(c.problems);
 
-  const config = { signInExperience: undefined, resources: [], roles: [], applications: [], remove: { applications: [], roles: [], resources: [], permissions: [] } };
+  const config = { signInExperience: undefined, accountCenter: undefined, resources: [], roles: [], applications: [], remove: { applications: [], roles: [], resources: [], permissions: [] } };
 
   if (raw.signInExperience !== undefined) config.signInExperience = checkSignInExperience(c, raw.signInExperience, 'signInExperience');
+  if (raw.accountCenter !== undefined) config.accountCenter = checkAccountCenter(c, raw.accountCenter, 'accountCenter');
 
   config.resources = (c.list(raw.resources ?? [], 'resources', (r, p) => {
     if (!c.keys(r, p, ['name', 'indicator', 'accessTokenTtl', 'permissions'], ['name', 'indicator'])) return undefined;
@@ -421,6 +447,7 @@ export async function sync(config, api, { apply = false, selfAppId } = {}) {
     api.getAll('/roles'),
   ]);
   const sie = config.signInExperience ? await api.get('/sign-in-exp') : undefined;
+  const account = config.accountCenter ? await api.get('/account-center') : undefined;
 
   // State the later steps need; filled in as changes run.
   const resourceIds = new Map(resources.map((r) => [r.indicator, r.id]));
@@ -567,7 +594,29 @@ export async function sync(config, api, { apply = false, selfAppId } = {}) {
     if (Object.keys(patch).length) change('~', `sign-in experience: ${Object.keys(patch).join(', ')}`, () => api.call('PATCH', '/sign-in-exp', patch));
   }
 
-  // 5. Removals, only of what the file names.
+  // 5. Account API (what signed-in members may read or change about
+  //    themselves). Every field the file does not name is set to Off, also
+  //    fields of a newer Logto. Logto replaces `fields` whole, so all are sent.
+  if (config.accountCenter) {
+    const want = config.accountCenter;
+    const curFields = isObject(account.fields) ? account.fields : {};
+    const keys = [...new Set([...ACCOUNT_FIELDS, ...Object.keys(curFields)])].sort();
+    const wantFields = Object.fromEntries(keys.map((k) => [k, want.fields[k] ?? 'Off']));
+    const changed = keys.filter((k) => (curFields[k] ?? 'Off') !== wantFields[k]);
+    const what = [];
+    const patch = {};
+    if (account.enabled !== want.enabled) {
+      patch.enabled = want.enabled;
+      what.push(want.enabled ? 'turn on' : 'turn off');
+    }
+    if (changed.length) {
+      patch.fields = wantFields;
+      what.push(`fields ${changed.map((k) => `${k} ${wantFields[k]}`).join(', ')}`);
+    }
+    if (what.length) change('~', `account API: ${what.join('; ')}`, () => api.call('PATCH', '/account-center', patch));
+  }
+
+  // 6. Removals, only of what the file names.
   for (const name of config.remove.applications) {
     const cur = appsNamed(name)[0];
     if (cur) change('-', `application "${name}"`, () => api.call('DELETE', `/applications/${cur.id}`));

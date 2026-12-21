@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { ConfigError, DEFAULT_FILE, LogtoApi, checkEndpoint, loadConfig, main, merge, same, sync } from '../sync.mjs';
+import { ACCOUNT_FIELDS, ConfigError, DEFAULT_FILE, LogtoApi, checkEndpoint, loadConfig, main, merge, same, sync } from '../sync.mjs';
 import { APP_ID, APP_SECRET, FakeLogto, TOKEN } from './fake-logto.mjs';
 
 const ENDPOINT = 'https://sso.example.test';
@@ -85,6 +85,22 @@ describe('the repo file', () => {
     for (const a of config.applications) assert.notEqual(a.type, 'MachineToMachine');
   });
 
+  test('alumni-network opens no app (MEM-08)', async () => {
+    const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    const role = config.roles.find((r) => r.name === 'alumni-network');
+    assert.ok(role, 'alumni-network role is in the file');
+    assert.ok(role.permissions, 'its app permissions are managed from the file');
+    for (const r of config.resources) assert.deepEqual(role.permissions[r.indicator], [], `no permissions of ${r.indicator}`);
+  });
+
+  test('the Account API allows members only their customData', async () => {
+    const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    assert.ok(config.accountCenter, 'accountCenter is managed from the file');
+    for (const [k, v] of Object.entries(config.accountCenter.fields)) {
+      if (v !== 'Off') assert.equal(k, 'customData');
+    }
+  });
+
   test('--validate needs no network or settings', async () => {
     const r = await cli(['--validate'], { env: {} });
     assert.equal(r.code, 0);
@@ -120,6 +136,12 @@ describe('loadConfig refuses bad files', () => {
     'YAML alias': ['roles:\n  - &r {name: r, description: d}\n  - *r\n', /not readable YAML/],
     'duplicate YAML key': ['roles:\n  - name: r\n    name: s\n', /not readable YAML/],
     'not a mapping': ['- a\n- b\n', /must be a mapping/],
+    'account API without enabled': ['accountCenter:\n  fields: {customData: Edit}\n', /accountCenter\.enabled: is required/],
+    'account API name editable': ['accountCenter:\n  enabled: true\n  fields: {name: Edit}\n', /fields\.name: must be Off: members change only their own customData/],
+    'account API email readable': ['accountCenter:\n  enabled: true\n  fields: {email: ReadOnly}\n', /fields\.email: must be Off/],
+    'account API unknown field': ['accountCenter:\n  enabled: true\n  fields: {birthday: Edit}\n', /fields\.birthday: unknown setting/],
+    'account API bad value': ['accountCenter:\n  enabled: true\n  fields: {customData: Write}\n', /customData: must be one of Off, ReadOnly, Edit/],
+    'account API extra setting': ['accountCenter:\n  enabled: true\n  customCss: "body{}"\n', /customCss: unknown setting/],
   };
   for (const [name, [text, expected]] of Object.entries(cases)) {
     test(name, () => assert.match(problemsOf(text), expected));
@@ -281,6 +303,44 @@ remove:
 
     const again = await run(fake, config, { apply: true });
     assert.equal(again.changes, 0, again.lines.join('\n'));
+  });
+
+  test('account API: named fields set, every other field Off, other settings kept', async () => {
+    const fake = new FakeLogto();
+    fake.accountCenter.enabled = true;
+    fake.accountCenter.fields = { name: 'Edit', email: 'ReadOnly', futureField: 'Edit' };
+    fake.accountCenter.deleteAccountUrl = 'https://example.test/delete';
+    const config = loadConfig('accountCenter:\n  enabled: false\n  fields:\n    customData: Edit\n');
+    const first = await run(fake, config, { apply: true });
+    const text = first.lines.join('\n');
+    assert.match(text, /~ account API: turn off; fields customData Edit, email Off, futureField Off, name Off/);
+    assert.equal(fake.accountCenter.enabled, false);
+    assert.equal(fake.accountCenter.fields.customData, 'Edit');
+    for (const k of [...ACCOUNT_FIELDS, 'futureField']) {
+      if (k !== 'customData') assert.equal(fake.accountCenter.fields[k], 'Off', k);
+    }
+    assert.equal(fake.accountCenter.deleteAccountUrl, 'https://example.test/delete', 'settings not in the file stay');
+    const before = fake.writes().length;
+    const second = await run(fake, config, { apply: true });
+    assert.equal(second.changes, 0, second.lines.join('\n'));
+    assert.equal(fake.writes().length, before);
+  });
+
+  test('account API: an unset field counts as Off', async () => {
+    const fake = new FakeLogto(); // seeded: off, fields {}
+    const result = await run(fake, loadConfig('accountCenter:\n  enabled: false\n'), { apply: true });
+    assert.equal(result.changes, 0, result.lines.join('\n'));
+    assert.deepEqual(fake.writes(), []);
+  });
+
+  test('account API: check mode writes nothing; a file without it never asks', async () => {
+    const fake = new FakeLogto();
+    const checked = await run(fake, loadConfig('accountCenter:\n  enabled: true\n  fields: {customData: Edit}\n'));
+    assert.match(checked.lines.join('\n'), /~ account API: turn on; fields customData Edit/);
+    assert.deepEqual(fake.writes(), []);
+    const other = new FakeLogto();
+    await run(other, loadConfig(SAMPLE), { apply: true });
+    assert.ok(!other.calls.some((c) => c.includes('/account-center')), other.calls.join('\n'));
   });
 
   test('a sign-in URL left empty in Logto matches an empty value', async () => {
