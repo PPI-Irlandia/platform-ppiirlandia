@@ -283,6 +283,31 @@ class SsoTests(unittest.TestCase):
         status, _, _ = request(CORE_PORT, "/ppi/privacy", CORE_HOST, method="POST", body=b"x")
         self.assertEqual(status, 405)
 
+    def test_21_privacy_versions(self) -> None:
+        banner = "Ini versi lama Pemberitahuan Privasi.".encode()
+        manifest = json.loads((APP_DIR / "docs" / "privacy-notice" / "versions.json").read_text())
+        versions = [entry["version"] for entry in manifest]
+        newest = versions[-1]
+        _, _, current = request(CORE_PORT, "/ppi/privacy", CORE_HOST)
+        self.assertIn(f"Versi {newest}".encode(), current)
+        self.assertIn("Riwayat versi".encode(), current)
+        self.assertNotIn(banner, current)
+        for version in versions:
+            status, headers, body = request(CORE_PORT, f"/ppi/privacy/v{version}", CORE_HOST)
+            self.assertEqual(status, 200, version)
+            self.assertIn("default-src 'none'", headers["content-security-policy"])
+            page = (APP_DIR / "runtime" / "privacy" / f"v{version}.html").read_bytes()
+            if version == newest:
+                self.assertEqual(body, page)
+                self.assertEqual(body, current)
+            else:
+                self.assertIn(banner, body, version)
+                self.assertIn(b'<a href="/ppi/privacy">Lihat versi terbaru</a>', body)
+                self.assertEqual(body.replace(re.search(rb"\n<p role=\"note\"[^\n]*</p>", body).group(0), b"", 1), page)
+        for path in ("/ppi/privacy/v9.9", "/ppi/privacy/"):
+            status, _, _ = request(CORE_PORT, path, CORE_HOST)
+            self.assertEqual(status, 404, path)
+
     # -------------------------------------------------------------- setup --
     def test_30_setup_sql_needs_a_valid_address(self) -> None:
         self.assertNotEqual(psql(sql_file("setup.sql"), user="logto", check=False).returncode, 0)

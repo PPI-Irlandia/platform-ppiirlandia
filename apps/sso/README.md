@@ -11,13 +11,12 @@ data may be imported until the blockers below are cleared.
 
 ## Blockers before any real member data
 
-1. ~~**Lawful basis**~~: decided in the approved privacy notice v1.0, written
-   into [docs/data-map.md](docs/data-map.md#lawful-basis-privacy-notice-v10-3).
-2. ~~**Privacy notice**~~: v1.0 at `https://sso.ppiirlandia.com/ppi/privacy`
-   ([runtime/privacy.html](runtime/privacy.html)), word for word from
-   [docs/privacy-notice/v1.0.md](docs/privacy-notice/v1.0.md) (checked by
-   `tests/test_privacy.js`). New wording needs IT lead approval and a new
-   version (MEM-01).
+1. ~~**Lawful basis**~~: decided in the approved privacy notice (now v1.1),
+   written into [docs/data-map.md](docs/data-map.md#lawful-basis-privacy-notice-v11-3).
+2. ~~**Privacy notice**~~: the newest version at
+   `https://sso.ppiirlandia.com/ppi/privacy`, every version at
+   `/ppi/privacy/v<version>` (see [Privacy notice versions](#privacy-notice-versions)).
+   New wording needs IT lead approval and a new version (MEM-01).
 
 Still open before the first real member: the backup job, the logo off
 logto.io, and the consent screen, Neon tables and lifecycle jobs of
@@ -63,7 +62,9 @@ admin ──IAP──────> ppi-ie-sso-admin (super-sso.ppiirlandia.com) 
 | `deploy/env.yaml` | Plain settings for both services |
 | `deploy/secrets.txt` | Secret Manager references (names and versions only) |
 | `runtime/run.js` | Container main process (see above) |
-| `runtime/privacy.html` | Privacy notice page, v1.0 (Bahasa Indonesia) |
+| `runtime/privacy/v<version>.html` | Privacy notice pages, one per published version (Bahasa Indonesia); never changed after merge |
+| `docs/privacy-notice/versions.json` | Published versions: effective date and SHA-256 of notice and page |
+| `scripts/check_privacy_versions.sh` | CI: published versions on `main` were not changed or deleted |
 | `scripts/render_env.sh` | Builds the full settings file for one service |
 | `scripts/check_image.sh` | Checks the tag still points to the pinned digest |
 | `sql/setup.sql` | Turns member self-registration off, links the privacy page |
@@ -88,13 +89,38 @@ approval), `sso-log-purge.yml` (daily).
 7. [data-map.md](docs/data-map.md): personal data, where it goes, how long.
 8. [settings-as-code.md](docs/settings-as-code.md): changing Logto apps, roles and settings through `config/logto.yaml`.
 9. [member-data.md](docs/member-data.md): member data model for all apps, Neon tables and lifecycle jobs (plan).
-10. [privacy-notice/v1.0.md](docs/privacy-notice/v1.0.md): the approved notice, consent screens and information bar.
+10. [privacy-notice/](docs/privacy-notice/): the approved notices (current: [v1.1.md](docs/privacy-notice/v1.1.md)), consent screens, information bar and dashboard messages.
+
+## Privacy notice versions
+
+`run.js` serves the notice on the member service (core) only:
+
+| Address | Shows |
+| --- | --- |
+| `/ppi/privacy` | The newest version (the Logto sign-in page links here) |
+| `/ppi/privacy/v1.1`, `/ppi/privacy/v1.0`, … | That version exactly as published; older ones with the banner "Ini versi lama Pemberitahuan Privasi. Lihat versi terbaru" |
+| Any other `/ppi/privacy/…` | 404 |
+
+The banner is added when the page is served, so published files never
+change. `render_env.sh` puts each `runtime/privacy/v<version>.html` in its own
+setting `PPI_PRIVACY_V<major>_<minor>` (32 KiB limit each).
+
+Publishing a new version (after the IT lead approves the wording, MEM-01):
+
+1. Add `docs/privacy-notice/v<new>.md` (the approved file, unchanged) and
+   `runtime/privacy/v<new>.html` (part A word for word, with a "Riwayat
+   versi" section listing every version).
+2. Add an entry to `docs/privacy-notice/versions.json` with the effective
+   date (the merge date), the placeholders filled in, and both SHA-256 sums
+   (`sha256sum`).
+3. Never edit or delete an older version's files or entry: tests and
+   `scripts/check_privacy_versions.sh` fail.
 
 ## Tests
 
 ```sh
 node apps/sso/tests/test_runjs.js   # run.js helpers, no Docker
-node apps/sso/tests/test_privacy.js # privacy page = approved notice, word for word
+node apps/sso/tests/test_privacy.js # each privacy page = its approved notice, word for word; pinned
 (cd apps/sso/config && npm ci --ignore-scripts && npm test)   # settings sync, no Docker
 sh apps/sso/tests/run.sh            # end-to-end, needs Docker; fake data only
 ```

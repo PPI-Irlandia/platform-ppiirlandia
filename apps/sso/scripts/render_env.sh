@@ -45,6 +45,21 @@ echo "PPI_LOGTO_VERSION: \"$version\""
 echo "PPI_RUN_JS: |"
 block "$app_dir/runtime/run.js"
 if [[ "$role" == core ]]; then
-  echo "PPI_PRIVACY_HTML: |"
-  block "$app_dir/runtime/privacy.html"
+  # One setting per privacy notice version: runtime/privacy/v1.1.html becomes
+  # PPI_PRIVACY_V1_1. run.js serves the newest at /ppi/privacy.
+  found=0
+  for file in "$app_dir"/runtime/privacy/*; do
+    name="$(basename "$file")"
+    if [[ ! "$name" =~ ^v([1-9][0-9]*)\.(0|[1-9][0-9]*)\.html$ ]]; then
+      echo "runtime/privacy/$name: expected v<major>.<minor>.html" >&2
+      exit 1
+    fi
+    echo "PPI_PRIVACY_V${BASH_REMATCH[1]}_${BASH_REMATCH[2]}: |"
+    block "$file"
+    found=1
+  done
+  if ((found == 0)); then
+    echo "runtime/privacy/ has no privacy notice" >&2
+    exit 1
+  fi
 fi

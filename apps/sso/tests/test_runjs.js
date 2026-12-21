@@ -12,8 +12,22 @@ Object.assign(process.env, {
   ADMIN_DISABLE_LOCALHOST: '1',
   ADMIN_ENDPOINT: 'https://super-sso.example.test',
   ENDPOINT: 'https://sso.example.test',
+  PPI_PRIVACY_V1_0: '<html><body>\n<p>old one</p></body></html>',
+  PPI_PRIVACY_V1_1: '<html><body>\n<p>new one</p></body></html>',
+  PPI_PRIVACY_X: 'not a version',
 });
 const run = require(path.join(__dirname, '..', 'runtime', 'run.js'));
+
+// Calls run.handle like the HTTP server does; returns status, headers, body.
+const call = (url, method = 'GET', host = 'sso.example.test') => {
+  const out = { status: 0, headers: {}, body: '' };
+  const res = {
+    writeHead: (status, headers) => Object.assign(out, { status, headers }),
+    end: (body) => { out.body = body === undefined ? '' : String(body); },
+  };
+  run.handle({ headers: { host }, url, method }, res);
+  return out;
+};
 
 const tests = {
   'drops request log lines'() {
@@ -83,6 +97,41 @@ const tests = {
       run.handle({ headers: { host }, url: '/', method: 'GET' }, res);
       assert.strictEqual(status, 421, host);
     }
+  },
+  '/ppi/privacy shows the newest version without a banner'() {
+    for (const url of ['/ppi/privacy', '/ppi/privacy?x=1', '/ppi/privacy/v1.1']) {
+      const out = call(url);
+      assert.strictEqual(out.status, 200, url);
+      assert.strictEqual(out.body, process.env.PPI_PRIVACY_V1_1, url);
+      assert.strictEqual(out.headers['content-type'], 'text/html; charset=utf-8');
+      assert.match(out.headers['content-security-policy'], /^default-src 'none'; style-src 'unsafe-inline';/);
+    }
+  },
+  'older versions are served as published, with the old-version banner'() {
+    const out = call('/ppi/privacy/v1.0');
+    assert.strictEqual(out.status, 200);
+    assert.strictEqual(out.body.replace(`\n${run.PRIVACY_BANNER}`, ''), process.env.PPI_PRIVACY_V1_0);
+    assert.ok(out.body.startsWith(`<html><body>\n${run.PRIVACY_BANNER}`));
+    assert.match(run.PRIVACY_BANNER, /^<p role="note" style="[^"]*">Ini versi lama Pemberitahuan Privasi\. <a href="\/ppi\/privacy">Lihat versi terbaru<\/a><\/p>$/);
+  },
+  'unknown privacy paths are 404, other methods 405, HEAD has no body'() {
+    for (const url of ['/ppi/privacy/', '/ppi/privacy/v1.2', '/ppi/privacy/v01.0', '/ppi/privacy/v1.0/', '/ppi/privacy/X', '/ppi/privacy/v1.0.html']) {
+      assert.strictEqual(call(url).status, 404, url);
+    }
+    assert.strictEqual(call('/ppi/privacy', 'POST').status, 405);
+    assert.strictEqual(call('/ppi/privacy/v1.0', 'DELETE').status, 405);
+    const head = call('/ppi/privacy/v1.0', 'HEAD');
+    assert.strictEqual(head.status, 200);
+    assert.strictEqual(head.body, '');
+  },
+  'the newest version is chosen by number, not text'() {
+    assert.strictEqual(run.newestVersion(['1.0', '1.9', '1.10', '1.2']), '1.10');
+    assert.strictEqual(run.newestVersion(['2.0', '10.0', '9.9']), '10.0');
+    assert.strictEqual(run.newestVersion([]), '');
+    const pages = run.privacyPages({ PPI_PRIVACY_V1_9: 'a', PPI_PRIVACY_V1_10: 'b', PPI_PRIVACY_V01_0: 'c', PPI_PRIVACY_V1_01: 'd', PPI_PRIVACY_V2_0: '' });
+    assert.deepStrictEqual([...pages.keys()].sort(), ['/ppi/privacy', '/ppi/privacy/v1.10', '/ppi/privacy/v1.9']);
+    assert.strictEqual(pages.get('/ppi/privacy'), 'b');
+    assert.strictEqual(run.privacyPages({}).size, 0);
   },
 };
 
