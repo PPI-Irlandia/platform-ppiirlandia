@@ -27,7 +27,8 @@ to the pinned digest and scans the image for known vulnerabilities.
 
 2. **CI** (`sso-ci`) checks the digest, runs the end-to-end tests with fake
    data on the new image (first start, upgrade, restart, host checks,
-   privacy page, SQL files, purge) and scans it.
+   privacy page, SQL files, purge, member tables, KPU import tool) and scans
+   it.
 3. **A reviewer** reads the release notes between the two versions and
    checks for:
    - database changes ("alterations"). They run on start and cannot be undone
@@ -40,6 +41,11 @@ to the pinned digest and scans the image for known vulnerabilities.
      [data-map.md](data-map.md));
    - new tables that hold personal data and are never cleaned up (extend
      [`sql/purge-role.sql`](../sql/purge-role.sql));
+   - changes to the `users` table or its `id` column: the `ppi` member tables
+     point at it and are deleted with each account
+     ([`sql/ppi-members.sql`](../sql/ppi-members.sql)). An alteration that
+     drops or rebuilds `users` would stop at that key or lose the link; the
+     e2e tests 42 and 80+ show it still works;
    - features that moved behind the paid licence.
 4. **Before merging**: make a restore point. Today that is a Neon branch of
    the production branch (Neon console > Branches > Create branch, name

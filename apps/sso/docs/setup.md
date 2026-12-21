@@ -280,6 +280,24 @@ The `sso-log-purge` workflow does, daily, as a role that can do nothing else.
 
 Until the secret exists, the daily run only prints a warning.
 
+### 8a. Member tables (before the first import)
+
+The tables IT keeps about members (schema `ppi`, [member-data.md](member-data.md)
+section 3) and their one limited role. Holds no member data by itself.
+
+1. As `logto`, with `psql` (not the Neon SQL editor):
+
+   ```sh
+   psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/ppi-members.sql
+   ```
+
+   It must end with `Done: ppi tables ready; ppi_member_data can use them and nothing else.`
+   Safe to run again (also after a change to the file); an existing role keeps
+   its password.
+2. Nothing else now. The password of `ppi_member_data` is reset only when a
+   tool needs it: the KPU import ([tools/import/README.md](../tools/import/README.md),
+   on the IT lead's computer) or, later, the lifecycle job.
+
 ## 9. Email and branding
 
 - [email.md](email.md): connect Brevo and switch sign-in to email codes.

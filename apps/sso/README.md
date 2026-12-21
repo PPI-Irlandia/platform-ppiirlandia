@@ -69,6 +69,8 @@ admin ──IAP──────> ppi-ie-sso-admin (super-sso.ppiirlandia.com) 
 | `scripts/check_image.sh` | Checks the tag still points to the pinned digest |
 | `sql/setup.sql` | Turns member self-registration off at setup (`config/logto.yaml` opens it later, MEM-14), links the privacy page |
 | `sql/purge-role.sql` | Limited role and function for the daily clean-up |
+| `sql/ppi-members.sql` | Member tables in schema `ppi` (IT-held data, consents, statistics) and their one limited role `ppi_member_data` ([member-data.md](docs/member-data.md#3-neon-schema-ppi-it-held-data)) |
+| `tools/import/` | KPU import tool, run only by the IT lead on their own computer (MEM-13, [README](tools/import/README.md)) |
 | `config/logto.yaml` | Logto apps, API resources, roles, sign-in page, sign-in page texts and Account API settings, as code ([settings-as-code.md](docs/settings-as-code.md)) |
 | `docs/university-domains.txt` | University email domains in Ireland: flags self sign-ups outside it for IT, never verifies anyone (MEM-14) |
 | `tools/university-domains.js` | Reads that list and matches an address (exact domain or a subdomain) |
