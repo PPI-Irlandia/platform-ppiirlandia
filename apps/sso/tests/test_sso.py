@@ -60,6 +60,10 @@ class S:
     db_password = secrets.token_hex(16)
     pg_password = secrets.token_hex(16)
     notes: list[str] = []
+    # The machine-to-machine app for config/sync.mjs (tests 70+).
+    config_app_id = "e2ecfg" + secrets.token_hex(6)
+    config_secret = secrets.token_hex(16)
+    sync_output = ""
 
 
 # ---------------------------------------------------------------- helpers --
@@ -422,6 +426,170 @@ class SsoTests(unittest.TestCase):
         res = docker(*args, env={**os.environ, **env}, check=False, timeout=60)
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("ADMIN_DISABLE_LOCALHOST must be 1", res.stderr)
+
+    # ------------------------------------------- settings as code (config/) --
+    def sync_ok(self, *args: str, file: str = "/tests/logto-e2e.yaml") -> str:
+        res = sync_cli(*args, "--file", file)
+        self.assertEqual(res.returncode, 0, res.stdout[-2000:] + res.stderr[-2000:])
+        return res.stdout
+
+    def test_70_config_repo_file_is_valid(self) -> None:
+        res = sync_cli("--validate")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("valid", res.stdout)
+
+    def test_71_config_app_bootstrap(self) -> None:
+        # The machine-to-machine app IT makes once in the console, made here with SQL.
+        assert re.fullmatch(r"[0-9a-f]{32}", S.config_secret) and re.fullmatch(r"[a-z0-9]+", S.config_app_id)
+        # Values go in through stdin, not the command line (hex only, checked above).
+        psql(
+            "insert into applications (tenant_id, id, name, secret, description, type, oidc_client_metadata, custom_client_metadata)\n"
+            f"  values ('default', '{S.config_app_id}', 'ppi-config-ci', '{S.config_secret}', 'e2e', 'MachineToMachine',\n"
+            "          '{\"redirectUris\":[],\"postLogoutRedirectUris\":[]}', '{}');\n"
+            "insert into applications_roles (tenant_id, id, application_id, role_id)\n"
+            f"  select 'default', 'e2elink{S.config_app_id[:8]}', '{S.config_app_id}', id from roles\n"
+            "  where tenant_id = 'default' and name = 'Logto Management API access' and type = 'MachineToMachine';\n"
+        )
+        self.assertEqual(query(f"select count(*) from applications_roles where application_id = '{S.config_app_id}'"), "1")
+
+    def test_72_config_apply_creates_everything(self) -> None:
+        out = self.sync_ok("--apply")
+        self.assertRegex(out, r"Applied \d+ change\(s\)\.")
+        self.assertIn('+ application "E2E dashboard" (SPA)', out)
+        self.assertEqual(query("select type from applications where tenant_id = 'default' and name = 'E2E dashboard'"), "SPA")
+        self.assertEqual(
+            json.loads(query("select oidc_client_metadata->'redirectUris' from applications where tenant_id = 'default' and name = 'E2E dashboard'")),
+            ["https://dash.sso.test/callback"],
+        )
+        self.assertEqual(query("select type from applications where tenant_id = 'default' and name = 'E2E server app'"), "Traditional")
+        self.assertEqual(
+            query("select string_agg(s.name, ',' order by s.name) from scopes s join resources r on r.id = s.resource_id where r.tenant_id = 'default' and r.indicator = 'https://apps.sso.test/api'"),
+            "app:one,app:two",
+        )
+        self.assertEqual(query("select type || ' ' || is_default from roles where tenant_id = 'default' and name = 'e2e-student'"), "User false")
+        self.assertEqual(
+            query("select string_agg(s.name, ',') from roles_scopes rs join roles r on r.id = rs.role_id join scopes s on s.id = rs.scope_id where r.tenant_id = 'default' and r.name = 'e2e-student'"),
+            "app:one",
+        )
+        self.assertEqual(query("select color->>'primaryColor' from sign_in_experiences where tenant_id = 'default'"), "#0A5C36")
+        self.assertEqual(query("select terms_of_use_url from sign_in_experiences where tenant_id = 'default'"), "https://sso.test/ppi/terms")
+        sie = get_json(CORE_PORT, "/api/.well-known/sign-in-exp", CORE_HOST)
+        self.assertEqual(sie["signInMode"], "SignIn", "sign-in stays locked")
+        self.assertEqual(sie["privacyPolicyUrl"], PRIVACY_URL, "settings not in the file stay")
+
+    def test_73_config_second_run_changes_nothing(self) -> None:
+        self.assertIn("No changes: Logto matches logto.yaml.", self.sync_ok("--apply"))
+        self.assertIn("No changes: Logto matches logto.yaml.", self.sync_ok("--check"))
+        self.assertEqual(query("select count(*) from applications where tenant_id = 'default' and name like 'E2E %'"), "2")
+
+    def test_74_config_bad_file_changes_nothing(self) -> None:
+        bad = (HERE / "logto-e2e.yaml").read_text().replace("type: SPA", "type: MachineToMachine")
+        snapshot = config_snapshot()
+        with extra_file("bad.yaml", bad) as mount:
+            res = sync_cli("--apply", "--file", "/extra/bad.yaml", mount=mount)
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        self.assertIn("type: must be one of SPA, Traditional, Native", res.stderr)
+        self.assertEqual(config_snapshot(), snapshot)
+
+    def test_75_config_wrong_secret_fails_quietly(self) -> None:
+        wrong = secrets.token_hex(16)
+        res = sync_cli("--check", "--file", "/tests/logto-e2e.yaml", secret=wrong)
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("refused the config app's sign-in: 401", res.stderr)
+        self.assertNotIn(wrong, res.stdout + res.stderr)
+
+    def test_76_config_check_with_the_real_file(self) -> None:
+        snapshot = config_snapshot()
+        out = self.sync_ok("--check", file="/cfg/logto.yaml")
+        self.assertIn("Check only: nothing was changed.", out)
+        self.assertIn('+ application "PPI Platform" (SPA)', out)
+        self.assertIn("Not in logto.yaml, left as they are:", out)
+        self.assertIn('application "E2E dashboard"', out)
+        self.assertEqual(config_snapshot(), snapshot)
+
+    def test_77_config_remove_only_what_is_named(self) -> None:
+        text = (HERE / "logto-e2e.yaml").read_text()
+        text = text.replace("  - name: e2e-alumni\n    description: E2E alumni\n", "")
+        text = text.replace("      - name: app:two\n        description: Show app two\n", "")
+        text += "\nremove:\n  roles: [e2e-alumni]\n  permissions:\n    https://apps.sso.test/api: [app:two]\n"
+        with extra_file("remove.yaml", text) as mount:
+            res = sync_cli("--apply", "--file", "/extra/remove.yaml", mount=mount)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertIn('- role "e2e-alumni"', res.stdout)
+            self.assertIn("- permission app:two of https://apps.sso.test/api", res.stdout)
+            again = sync_cli("--check", "--file", "/extra/remove.yaml", mount=mount)
+        self.assertIn("No changes", again.stdout)
+        self.assertEqual(query("select count(*) from roles where tenant_id = 'default' and name = 'e2e-alumni'"), "0")
+        self.assertEqual(
+            query("select string_agg(s.name, ',') from scopes s join resources r on r.id = s.resource_id where r.indicator = 'https://apps.sso.test/api'"),
+            "app:one",
+        )
+        self.assertEqual(query("select count(*) from roles where tenant_id = 'default' and name = 'e2e-student'"), "1")
+        self.assertEqual(query(f"select count(*) from applications where id = '{S.config_app_id}'"), "1", "the config app stays")
+
+    def test_78_config_secret_never_printed(self) -> None:
+        self.assertTrue(S.sync_output, "the config tests ran")
+        self.assertNotIn(S.config_secret, S.sync_output)
+        self.assertNotRegex(S.sync_output, r"eyJ[A-Za-z0-9_-]{10,}\.", "no access token")
+
+
+# ------------------------------------------------- settings-as-code helpers --
+def sync_cli(*args: str, secret: str | None = None, mount: str | None = None) -> subprocess.CompletedProcess:
+    """Runs config/sync.mjs with the Node of the Logto image, on the host
+    network so that sso.test:18080 reaches the core container. Needs
+    `npm ci` in config/ first (tests/run.sh checks)."""
+    env = {
+        **os.environ,
+        "LOGTO_ENDPOINT": ENDPOINT,
+        "LOGTO_CONFIG_APP_ID": S.config_app_id,
+        "LOGTO_CONFIG_APP_SECRET": secret or S.config_secret,
+    }
+    cmd = [
+        "run", "--rm", "--network", "host", "--add-host", "sso.test:127.0.0.1",
+        "-v", f"{APP_DIR / 'config'}:/cfg:ro", "-v", f"{HERE}:/tests:ro",
+    ]
+    if mount:
+        cmd += ["-v", f"{mount}:/extra:ro"]
+    cmd += ["-w", "/cfg", "-e", "LOGTO_ENDPOINT", "-e", "LOGTO_CONFIG_APP_ID", "-e", "LOGTO_CONFIG_APP_SECRET"]
+    cmd += ["--entrypoint", "node", LOGTO_IMAGE, "sync.mjs", *args]
+    res = docker(*cmd, env=env, check=False, timeout=180)
+    S.sync_output += res.stdout + res.stderr
+    return res
+
+
+class extra_file:
+    """A temporary file the sync container can read at /extra/<name>."""
+
+    def __init__(self, name: str, text: str) -> None:
+        import tempfile
+
+        self.dir = tempfile.mkdtemp(prefix="ppisso-cfg-")
+        os.chmod(self.dir, 0o755)
+        path = Path(self.dir) / name
+        path.write_text(text)
+        os.chmod(path, 0o644)
+
+    def __enter__(self) -> str:
+        return self.dir
+
+    def __exit__(self, *exc: object) -> None:
+        import shutil
+
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+def config_snapshot() -> str:
+    """What the sync may change, to show that a run changed nothing."""
+    return query(
+        "select md5(string_agg(x, '|' order by x)) from ("
+        " select 'a ' || name || ' ' || type || ' ' || oidc_client_metadata::text || custom_client_metadata::text || coalesce(description, '') as x from applications where tenant_id = 'default'"
+        " union all select 'r ' || name || ' ' || description || ' ' || is_default from roles where tenant_id = 'default'"
+        " union all select 'p ' || indicator || ' ' || name || ' ' || access_token_ttl from resources where tenant_id = 'default'"
+        " union all select 's ' || resource_id || ' ' || name || ' ' || coalesce(description, '') from scopes where tenant_id = 'default'"
+        " union all select 'rs ' || role_id || ' ' || scope_id from roles_scopes where tenant_id = 'default'"
+        " union all select 'e ' || color::text || coalesce(terms_of_use_url, '') || sign_in_mode from sign_in_experiences where tenant_id = 'default'"
+        ") t"
+    )
 
 
 if __name__ == "__main__":

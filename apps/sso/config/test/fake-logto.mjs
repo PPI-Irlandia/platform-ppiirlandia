@@ -1,0 +1,202 @@
+// A small in-memory stand-in for the parts of Logto's Management API that
+// sync.mjs uses, shaped like Logto 1.47's answers. Made-up data only. The
+// end-to-end tests (apps/sso/tests/test_sso.py) run the script against the
+// real Logto image as well.
+
+export const APP_ID = 'cfgapp0000000000000001';
+export const APP_SECRET = 'fake-secret-0123456789abcdefghij';
+export const TOKEN = 'fake-token-zyxwvutsrqponmlkjihg';
+
+let counter = 0;
+const id = (prefix) => `${prefix}${String((counter += 1)).padStart(6, '0')}`;
+
+export class FakeLogto {
+  constructor() {
+    this.calls = [];
+    this.tokenFailures = 0; // answer 503 this many times first
+    this.failOn = undefined; // "METHOD /path" prefix to answer 500
+    this.apps = [
+      { id: APP_ID, name: 'ppi-config-ci', type: 'MachineToMachine', description: null, secret: 'internal-secret-xyz', oidcClientMetadata: { redirectUris: [], postLogoutRedirectUris: [] }, customClientMetadata: {} },
+    ];
+    this.resources = [
+      { id: 'mgmt', name: 'Logto Management API', indicator: 'https://default.logto.app/api', accessTokenTtl: 3600, scopes: [{ id: 'all', name: 'all', description: 'Default scope', resourceId: 'mgmt' }] },
+    ];
+    this.roles = [{ id: 'm2mrole', name: 'Logto Management API access', description: 'm2m', type: 'MachineToMachine', isDefault: false }];
+    this.roleScopes = new Map([['m2mrole', ['all']]]);
+    this.sie = {
+      signInMode: 'SignIn',
+      privacyPolicyUrl: 'https://sso.example.test/ppi/privacy',
+      termsOfUseUrl: null,
+      branding: { logoUrl: 'https://logto.io/logo.svg' },
+      color: { primaryColor: '#6139F6', isDarkModeEnabled: false, darkPrimaryColor: '#8768F8' },
+      languageInfo: { autoDetect: true, fallbackLanguage: 'en' },
+    };
+    this.fetch = this.fetch.bind(this);
+  }
+
+  scope(scopeId) {
+    for (const r of this.resources) {
+      const s = r.scopes.find((x) => x.id === scopeId);
+      if (s) return s;
+    }
+    return undefined;
+  }
+
+  addApp(app) {
+    const full = { id: id('app'), description: null, secret: 'internal-secret', customClientMetadata: {}, ...app };
+    this.apps.push(full);
+    return full;
+  }
+
+  addResource(name, indicator, scopeNames = []) {
+    const r = { id: id('res'), name, indicator, accessTokenTtl: 3600, scopes: [] };
+    for (const n of scopeNames) r.scopes.push({ id: id('scp'), name: n, description: `about ${n}`, resourceId: r.id });
+    this.resources.push(r);
+    return r;
+  }
+
+  addRole(name, scopeIds = [], extra = {}) {
+    const r = { id: id('rol'), name, description: `the ${name} role`, type: 'User', isDefault: false, ...extra };
+    this.roles.push(r);
+    this.roleScopes.set(r.id, [...scopeIds]);
+    return r;
+  }
+
+  async fetch(url, init = {}) {
+    const u = new URL(url);
+    const method = init.method ?? 'GET';
+    const path = u.pathname;
+    this.calls.push(`${method} ${path}${u.search}`);
+    const json = (status, body) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    const auth = new Headers(init.headers).get('authorization') ?? '';
+
+    if (path === '/oidc/token') {
+      if (this.tokenFailures > 0) {
+        this.tokenFailures -= 1;
+        return json(503, { error: 'unavailable' });
+      }
+      const expected = `Basic ${Buffer.from(`${APP_ID}:${APP_SECRET}`).toString('base64')}`;
+      const form = new URLSearchParams(String(init.body));
+      if (auth !== expected) return json(401, { error: 'invalid_client', error_description: `client secret ${APP_SECRET} wrong` });
+      if (form.get('resource') !== 'https://default.logto.app/api' || form.get('scope') !== 'all') return json(400, { error: 'invalid_target' });
+      return json(200, { access_token: TOKEN, token_type: 'Bearer', expires_in: 3600, scope: 'all' });
+    }
+    if (!path.startsWith('/api/')) return json(404, {});
+    if (auth !== `Bearer ${TOKEN}`) return json(401, { code: 'auth.unauthorized' });
+    if (this.failOn && `${method} ${path}`.startsWith(this.failOn)) {
+      return json(500, { code: 'unexpected', message: `boom with ${APP_SECRET} and ${TOKEN}`, data: { email: 'member@example.com' } });
+    }
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    const p = path.slice(4).split('/').filter(Boolean); // ['applications', id, ...]
+
+    // Applications
+    if (p[0] === 'applications') {
+      if (p.length === 1 && method === 'GET') return json(200, this.apps);
+      if (p.length === 1 && method === 'POST') {
+        const app = this.addApp({ name: body.name, type: body.type, description: body.description ?? null, oidcClientMetadata: body.oidcClientMetadata, customClientMetadata: body.customClientMetadata ?? {}, secret: 'new-app-secret-should-never-print' });
+        return json(200, app);
+      }
+      const app = this.apps.find((a) => a.id === p[1]);
+      if (!app) return json(404, { code: 'entity.not_exists' });
+      if (method === 'PATCH') {
+        Object.assign(app, body); // Logto replaces each given field whole
+        return json(200, app);
+      }
+      if (method === 'DELETE') {
+        this.apps = this.apps.filter((a) => a !== app);
+        return json(204);
+      }
+    }
+
+    // API resources and their scopes
+    if (p[0] === 'resources') {
+      if (p.length === 1 && method === 'GET') return json(200, u.searchParams.get('includeScopes') === 'true' ? this.resources : this.resources.map(({ scopes, ...r }) => r));
+      if (p.length === 1 && method === 'POST') {
+        if (this.resources.some((r) => r.indicator === body.indicator)) return json(422, { code: 'resource.indicator_exists' });
+        const r = this.addResource(body.name, body.indicator);
+        if (body.accessTokenTtl) r.accessTokenTtl = body.accessTokenTtl;
+        const { scopes, ...out } = r;
+        return json(201, out);
+      }
+      const res = this.resources.find((r) => r.id === p[1]);
+      if (!res) return json(404, { code: 'entity.not_exists' });
+      if (p.length === 2 && method === 'PATCH') {
+        Object.assign(res, body);
+        return json(200, res);
+      }
+      if (p.length === 2 && method === 'DELETE') {
+        this.resources = this.resources.filter((r) => r !== res);
+        for (const [rid, list] of this.roleScopes) this.roleScopes.set(rid, list.filter((s) => !res.scopes.some((x) => x.id === s)));
+        return json(204);
+      }
+      if (p[2] === 'scopes' && p.length === 3 && method === 'POST') {
+        if (res.scopes.some((s) => s.name === body.name)) return json(422, { code: 'scope.name_exists' });
+        const s = { id: id('scp'), name: body.name, description: body.description ?? null, resourceId: res.id };
+        res.scopes.push(s);
+        return json(201, s);
+      }
+      const scope = res.scopes.find((s) => s.id === p[3]);
+      if (!scope) return json(404, { code: 'entity.not_exists' });
+      if (method === 'PATCH') {
+        Object.assign(scope, body);
+        return json(200, scope);
+      }
+      if (method === 'DELETE') {
+        res.scopes = res.scopes.filter((s) => s !== scope);
+        for (const [rid, list] of this.roleScopes) this.roleScopes.set(rid, list.filter((s) => s !== scope.id));
+        return json(204);
+      }
+    }
+
+    // Roles (paged like Logto: page and page_size required in effect)
+    if (p[0] === 'roles') {
+      if (p.length === 1 && method === 'GET') {
+        const page = Number(u.searchParams.get('page') ?? 1);
+        const size = Number(u.searchParams.get('page_size') ?? 20);
+        if (size > 100) return json(400, { code: 'guard.invalid_pagination' });
+        const users = [{ id: 'u1', name: 'Fake Member', primaryEmail: 'member@example.com' }];
+        return json(200, this.roles.slice((page - 1) * size, page * size).map((r) => ({ ...r, usersCount: 1, featuredUsers: users, applicationsCount: 0, featuredApplications: [] })));
+      }
+      if (p.length === 1 && method === 'POST') {
+        if (this.roles.some((r) => r.name === body.name)) return json(422, { code: 'role.name_in_use' });
+        if (body.scopeIds?.some((s) => !this.scope(s))) return json(400, { code: 'scope.not_found' });
+        const r = this.addRole(body.name, body.scopeIds ?? [], { description: body.description, type: body.type ?? 'User', isDefault: body.isDefault ?? false });
+        return json(200, r);
+      }
+      const role = this.roles.find((r) => r.id === p[1]);
+      if (!role) return json(404, { code: 'entity.not_exists' });
+      if (p.length === 2 && method === 'PATCH') {
+        Object.assign(role, body);
+        return json(200, role);
+      }
+      if (p.length === 2 && method === 'DELETE') {
+        this.roles = this.roles.filter((r) => r !== role);
+        return json(204);
+      }
+      const list = this.roleScopes.get(role.id);
+      if (p[2] === 'scopes' && p.length === 3 && method === 'GET') return json(200, list.map((s) => this.scope(s)));
+      if (p[2] === 'scopes' && p.length === 3 && method === 'POST') {
+        if (body.scopeIds.some((s) => !this.scope(s) || list.includes(s))) return json(422, { code: 'role.scope_exists' });
+        list.push(...body.scopeIds);
+        return json(201, body.scopeIds.map((s) => this.scope(s)));
+      }
+      if (p[2] === 'scopes' && p.length === 4 && method === 'DELETE') {
+        this.roleScopes.set(role.id, list.filter((s) => s !== p[3]));
+        return json(204);
+      }
+    }
+
+    if (p[0] === 'sign-in-exp') {
+      if (method === 'GET') return json(200, this.sie);
+      if (method === 'PATCH') {
+        Object.assign(this.sie, body);
+        return json(200, this.sie);
+      }
+    }
+    return json(404, { code: 'route.not_found' });
+  }
+
+  writes() {
+    return this.calls.filter((c) => !c.startsWith('GET ') && !c.startsWith('POST /oidc/'));
+  }
+}

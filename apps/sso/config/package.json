@@ -1,0 +1,19 @@
+{
+  "name": "ppi-sso-config",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Applies logto.yaml (apps, permissions, roles, sign-in page) to the PPI Irlandia Logto through its Management API.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "validate": "node sync.mjs --validate",
+    "check": "node sync.mjs --check",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
+  }
+}

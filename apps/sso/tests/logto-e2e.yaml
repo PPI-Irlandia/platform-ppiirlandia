@@ -1,0 +1,37 @@
+# Settings file for the end-to-end tests of config/sync.mjs (test_sso.py,
+# tests 70+). Made-up names and *.test addresses only.
+signInExperience:
+  signInMode: SignIn
+  termsOfUseUrl: https://sso.test/ppi/terms
+  color:
+    primaryColor: "#0A5C36"
+
+resources:
+  - name: E2E apps
+    indicator: https://apps.sso.test/api
+    accessTokenTtl: 600
+    permissions:
+      - name: app:one
+        description: Show app one
+      - name: app:two
+        description: Show app two
+
+roles:
+  - name: e2e-student
+    description: E2E students
+    permissions:
+      https://apps.sso.test/api: [app:one]
+  - name: e2e-alumni
+    description: E2E alumni
+
+applications:
+  - name: E2E dashboard
+    type: SPA
+    description: E2E single-page app
+    redirectUris: [https://dash.sso.test/callback]
+    postLogoutRedirectUris: [https://dash.sso.test/]
+    allowTokenExchange: false
+  - name: E2E server app
+    type: Traditional
+    redirectUris: [https://server.sso.test/callback]
+    postLogoutRedirectUris: []

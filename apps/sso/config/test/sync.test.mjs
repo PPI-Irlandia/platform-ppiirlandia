@@ -1,0 +1,420 @@
+// Unit tests for sync.mjs against an in-memory fake Logto (made-up data).
+// Run: npm test (in apps/sso/config).
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { ConfigError, DEFAULT_FILE, LogtoApi, checkEndpoint, loadConfig, main, merge, same, sync } from '../sync.mjs';
+import { APP_ID, APP_SECRET, FakeLogto, TOKEN } from './fake-logto.mjs';
+
+const ENDPOINT = 'https://sso.example.test';
+const ENV = { LOGTO_ENDPOINT: ENDPOINT, LOGTO_CONFIG_APP_ID: APP_ID, LOGTO_CONFIG_APP_SECRET: APP_SECRET };
+
+const SAMPLE = `
+signInExperience:
+  signInMode: SignIn
+  privacyPolicyUrl: https://sso.example.test/ppi/privacy
+  color:
+    primaryColor: "#0A5C36"
+resources:
+  - name: Example apps
+    indicator: https://apps.example.test/apps
+    accessTokenTtl: 3600
+    permissions:
+      - name: app:one
+        description: Show app one
+      - name: app:two
+        description: Show app two
+roles:
+  - name: student
+    description: Example students
+    permissions:
+      https://apps.example.test/apps: [app:one, app:two]
+  - name: alumni
+    description: Example alumni
+applications:
+  - name: Example dashboard
+    type: SPA
+    description: Example SPA
+    redirectUris: [https://apps.example.test/callback]
+    postLogoutRedirectUris: [https://apps.example.test/]
+    allowTokenExchange: false
+`;
+
+function problemsOf(text) {
+  try {
+    loadConfig(text);
+  } catch (error) {
+    assert.ok(error instanceof ConfigError, `expected ConfigError, got ${error}`);
+    return error.problems.join('\n');
+  }
+  assert.fail('the file was accepted');
+}
+
+async function run(fake, config, opts = {}) {
+  const api = new LogtoApi(ENDPOINT, { fetchImpl: fake.fetch, wakeMs: 50, retryMs: 5 });
+  await api.signIn(APP_ID, APP_SECRET);
+  return sync(config, api, { selfAppId: APP_ID, ...opts });
+}
+
+async function cli(argv, { fake = new FakeLogto(), env = ENV, wakeMs = 50 } = {}) {
+  const out = [];
+  const err = [];
+  const code = await main(argv, env, { out: (l) => out.push(l), err: (l) => err.push(l), fetchImpl: fake.fetch, wakeMs });
+  return { code, out: out.join('\n'), err: err.join('\n'), all: [...out, ...err].join('\n'), fake };
+}
+
+let dir;
+before(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'sso-config-test-'));
+});
+after(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+async function file(name, text) {
+  const path = join(dir, name);
+  await writeFile(path, text);
+  return path;
+}
+
+describe('the repo file', () => {
+  test('apps/sso/config/logto.yaml is valid', async () => {
+    const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    assert.ok(config.applications.length >= 1);
+    for (const a of config.applications) assert.notEqual(a.type, 'MachineToMachine');
+  });
+
+  test('--validate needs no network or settings', async () => {
+    const r = await cli(['--validate'], { env: {} });
+    assert.equal(r.code, 0);
+    assert.match(r.out, /valid/);
+    assert.equal(r.fake.calls.length, 0);
+  });
+});
+
+describe('loadConfig refuses bad files', () => {
+  const cases = {
+    'unknown top-level key': ['users:\n  - name: x\n', /file\.users: unknown setting/],
+    'unknown app key': ['applications:\n  - {name: a, type: SPA, redirectUris: [], postLogoutRedirectUris: [], secret: x}\n', /secret: unknown setting/],
+    'http redirect': ['applications:\n  - {name: a, type: SPA, redirectUris: ["http://a.example.test/cb"], postLogoutRedirectUris: []}\n', /must start with https/],
+    'redirect with #': ['applications:\n  - {name: a, type: SPA, redirectUris: ["https://a.example.test/#x"], postLogoutRedirectUris: []}\n', /must not contain #/],
+    'redirect with password': ['applications:\n  - {name: a, type: SPA, redirectUris: ["https://u:p@a.example.test/"], postLogoutRedirectUris: []}\n', /user name or password/],
+    'machine-to-machine app': ['applications:\n  - {name: a, type: MachineToMachine, redirectUris: [], postLogoutRedirectUris: []}\n', /type: must be one of SPA, Traditional, Native/],
+    'missing app fields': ['applications:\n  - {name: a}\n', /type: is required/],
+    'cors with a path': ['applications:\n  - {name: a, type: SPA, redirectUris: [], postLogoutRedirectUris: [], corsAllowedOrigins: ["https://a.example.test/x"]}\n', /only scheme and host/],
+    'duplicate app names': ['applications:\n  - {name: a, type: SPA, redirectUris: [], postLogoutRedirectUris: []}\n  - {name: a, type: Native, redirectUris: [], postLogoutRedirectUris: []}\n', /applications: has the same name twice/],
+    'duplicate roles': ['roles:\n  - {name: r, description: d}\n  - {name: r, description: e}\n', /roles: has the same name twice/],
+    'duplicate list entry': ['applications:\n  - {name: a, type: SPA, redirectUris: ["https://a.example.test/cb", "https://a.example.test/cb"], postLogoutRedirectUris: []}\n', /twice/],
+    'undefined permission': ['resources:\n  - {name: R, indicator: "https://r.example.test", permissions: [{name: p1, description: d}]}\nroles:\n  - {name: r, description: d, permissions: {"https://r.example.test": [p2]}}\n', /p2 is not a permission/],
+    'permission of unknown resource': ['roles:\n  - {name: r, description: d, permissions: {"https://other.example.test": [p]}}\n', /is not an API resource in this file/],
+    "Logto's own API": ['resources:\n  - {name: M, indicator: "https://default.logto.app/api"}\n', /Logto's own API/],
+    'removing Logto API': ['remove:\n  resources: ["https://default.logto.app/api"]\n', /Logto's own API/],
+    'bad permission name': ['resources:\n  - {name: R, indicator: "https://r.example.test", permissions: [{name: "has space", description: d}]}\n', /letters, digits/],
+    'token TTL too long': ['resources:\n  - {name: R, indicator: "https://r.example.test", accessTokenTtl: 999999}\n', /60 to 86400/],
+    'overlap with remove': ['roles:\n  - {name: r, description: d}\nremove:\n  roles: [r]\n', /r is also in roles/],
+    'leading space': ['roles:\n  - {name: " r", description: d}\n', /must not start or end with a space/],
+    'control character': ['roles:\n  - {name: "a\\tb", description: d}\n', /control characters/],
+    'bad colour': ['signInExperience:\n  color: {primaryColor: red}\n', /colour like/],
+    'unknown sign-in key': ['signInExperience:\n  customCss: "body{}"\n', /customCss: unknown setting/],
+    'YAML alias': ['roles:\n  - &r {name: r, description: d}\n  - *r\n', /not readable YAML/],
+    'duplicate YAML key': ['roles:\n  - name: r\n    name: s\n', /not readable YAML/],
+    'not a mapping': ['- a\n- b\n', /must be a mapping/],
+  };
+  for (const [name, [text, expected]] of Object.entries(cases)) {
+    test(name, () => assert.match(problemsOf(text), expected));
+  }
+
+  test('an empty file is refused', () => {
+    assert.match(problemsOf(''), /must be a mapping|empty/);
+  });
+
+  test('a huge file is refused', () => {
+    assert.match(problemsOf(`# ${'x'.repeat(300 * 1024)}\n`), /larger than 256 kB/);
+  });
+
+  test('lists every problem at once', () => {
+    const problems = problemsOf('applications:\n  - {name: a, type: Bad, redirectUris: ["http://x"], postLogoutRedirectUris: []}\nextra: 1\n').split('\n');
+    assert.ok(problems.length >= 3, problems.join('\n'));
+  });
+});
+
+describe('helpers', () => {
+  test('merge keeps other keys and replaces arrays', () => {
+    assert.deepEqual(merge({ a: 1, b: [1, 2], c: { d: 1, e: 2 } }, { b: [3], c: { e: 3 } }), { a: 1, b: [3], c: { d: 1, e: 3 } });
+  });
+  test('same ignores key order', () => {
+    assert.ok(same({ a: 1, b: { c: 2, d: 3 } }, { b: { d: 3, c: 2 }, a: 1 }));
+    assert.ok(!same({ a: [1, 2] }, { a: [2, 1] }));
+  });
+  test('checkEndpoint allows https, and http only for local test hosts', () => {
+    assert.equal(checkEndpoint('https://sso.ppiirlandia.com'), 'https://sso.ppiirlandia.com');
+    assert.equal(checkEndpoint('https://sso.ppiirlandia.com/'), 'https://sso.ppiirlandia.com');
+    assert.equal(checkEndpoint('http://sso.test:18080'), 'http://sso.test:18080');
+    assert.equal(checkEndpoint('http://evil.com'), undefined);
+    assert.equal(checkEndpoint('https://sso.ppiirlandia.com/api'), undefined);
+    assert.equal(checkEndpoint('https://user:pw@sso.ppiirlandia.com'), undefined);
+    assert.equal(checkEndpoint(undefined), undefined);
+  });
+});
+
+describe('sync against a fake Logto', () => {
+  test('apply creates everything, then a second run has no changes', async () => {
+    const fake = new FakeLogto();
+    const config = loadConfig(SAMPLE);
+    const first = await run(fake, config, { apply: true });
+    assert.ok(first.changes >= 6, first.lines.join('\n'));
+    assert.match(first.lines.join('\n'), /Applied \d+ change\(s\)\./);
+
+    const res = fake.resources.find((r) => r.indicator === 'https://apps.example.test/apps');
+    assert.deepEqual(res.scopes.map((s) => s.name).sort(), ['app:one', 'app:two']);
+    const student = fake.roles.find((r) => r.name === 'student');
+    assert.equal(student.type, 'User');
+    assert.equal(student.isDefault, false);
+    assert.equal(fake.roleScopes.get(student.id).length, 2);
+    const app = fake.apps.find((a) => a.name === 'Example dashboard');
+    assert.equal(app.type, 'SPA');
+    assert.deepEqual(app.oidcClientMetadata.redirectUris, ['https://apps.example.test/callback']);
+    assert.equal(app.customClientMetadata.allowTokenExchange, false);
+    assert.equal(fake.sie.color.primaryColor, '#0A5C36');
+    assert.equal(fake.sie.color.darkPrimaryColor, '#8768F8', 'other colour settings stay');
+
+    const before = fake.writes().length;
+    const second = await run(fake, config, { apply: true });
+    assert.equal(second.changes, 0);
+    assert.match(second.lines.join('\n'), /No changes: Logto matches logto\.yaml\./);
+    assert.equal(fake.writes().length, before, 'second run wrote nothing');
+  });
+
+  test('check mode lists changes and writes nothing', async () => {
+    const fake = new FakeLogto();
+    const result = await run(fake, loadConfig(SAMPLE));
+    assert.ok(result.changes > 0);
+    assert.match(result.lines.join('\n'), /Check only: nothing was changed\./);
+    assert.deepEqual(fake.writes(), []);
+  });
+
+  test('things not in the file are listed and left alone', async () => {
+    const fake = new FakeLogto();
+    fake.addApp({ name: 'Console-made app', type: 'Traditional', oidcClientMetadata: { redirectUris: ['https://x.example.test/cb'], postLogoutRedirectUris: [] } });
+    fake.addRole('board');
+    fake.addResource('Other API', 'https://other.example.test', ['read']);
+    const result = await run(fake, loadConfig(SAMPLE), { apply: true });
+    const text = result.lines.join('\n');
+    assert.match(text, /left as they are: .*application "Console-made app"/);
+    assert.match(text, /role "board"/);
+    assert.match(text, /API resource https:\/\/other\.example\.test/);
+    assert.doesNotMatch(text, /ppi-config-ci|Logto Management API/, 'own app and Logto API are not listed');
+    assert.ok(fake.apps.some((a) => a.name === 'Console-made app'));
+    assert.ok(fake.roles.some((r) => r.name === 'board'));
+    assert.ok(fake.resources.some((r) => r.indicator === 'https://other.example.test'));
+    assert.ok(!fake.writes().some((c) => c.startsWith('DELETE')));
+  });
+
+  test('role permissions change only for the resources listed under the role', async () => {
+    const fake = new FakeLogto();
+    const mine = fake.addResource('Example apps', 'https://apps.example.test/apps', ['app:one', 'app:two', 'app:old']);
+    mine.scopes.forEach((s) => (s.description = `Show ${s.name.replace('app:', 'app ')}`));
+    const other = fake.addResource('Other API', 'https://other.example.test', ['read']);
+    const old = mine.scopes.find((s) => s.name === 'app:old');
+    const student = fake.addRole('student', [old.id, other.scopes[0].id], { description: 'Example students' });
+
+    await run(fake, loadConfig(SAMPLE), { apply: true });
+    const names = fake.roleScopes.get(student.id).map((id) => fake.scope(id).name).sort();
+    assert.deepEqual(names, ['app:one', 'app:two', 'read'], 'app:old dropped, other resource kept');
+    assert.ok(mine.scopes.some((s) => s.name === 'app:old'), 'the permission itself stays (not in remove)');
+  });
+
+  test('a role without permissions in the file keeps its console ticks', async () => {
+    const fake = new FakeLogto();
+    const res = fake.addResource('Example apps', 'https://apps.example.test/apps', ['app:one']);
+    const alumni = fake.addRole('alumni', [res.scopes[0].id], { description: 'Example alumni' });
+    await run(fake, loadConfig(SAMPLE), { apply: true });
+    assert.deepEqual(fake.roleScopes.get(alumni.id), [res.scopes[0].id]);
+  });
+
+  test('a default role is turned off', async () => {
+    const fake = new FakeLogto();
+    const alumni = fake.addRole('alumni', [], { description: 'Example alumni', isDefault: true });
+    const result = await run(fake, loadConfig(SAMPLE), { apply: true });
+    assert.match(result.lines.join('\n'), /role "alumni": isDefault/);
+    assert.equal(alumni.isDefault, false);
+  });
+
+  test('an app update keeps metadata the file does not mention', async () => {
+    const fake = new FakeLogto();
+    const app = fake.addApp({
+      name: 'Example dashboard',
+      type: 'SPA',
+      description: 'Example SPA',
+      oidcClientMetadata: { redirectUris: ['https://old.example.test/cb'], postLogoutRedirectUris: ['https://apps.example.test/'], backchannelLogoutUri: 'https://apps.example.test/bc' },
+      customClientMetadata: { rotateRefreshToken: true, refreshTokenTtlInDays: 14, allowTokenExchange: false },
+    });
+    const result = await run(fake, loadConfig(SAMPLE), { apply: true });
+    assert.match(result.lines.join('\n'), /application "Example dashboard": redirectUris/);
+    assert.deepEqual(app.oidcClientMetadata, { redirectUris: ['https://apps.example.test/callback'], postLogoutRedirectUris: ['https://apps.example.test/'], backchannelLogoutUri: 'https://apps.example.test/bc' });
+    assert.deepEqual(app.customClientMetadata, { rotateRefreshToken: true, refreshTokenTtlInDays: 14, allowTokenExchange: false });
+  });
+
+  test('remove deletes only what it names, permissions before resources', async () => {
+    const fake = new FakeLogto();
+    fake.addApp({ name: 'Old app', type: 'SPA', oidcClientMetadata: { redirectUris: [], postLogoutRedirectUris: [] } });
+    fake.addRole('old role');
+    const keep = fake.addResource('Keep', 'https://keep.example.test', ['a', 'b']);
+    fake.addResource('Gone', 'https://gone.example.test', ['x']);
+    const config = loadConfig(`${SAMPLE}
+remove:
+  applications: [Old app, Never existed]
+  roles: [old role]
+  resources: ["https://gone.example.test"]
+  permissions:
+    "https://keep.example.test": [a]
+`);
+    const result = await run(fake, config, { apply: true });
+    assert.ok(!fake.apps.some((a) => a.name === 'Old app'));
+    assert.ok(!fake.roles.some((r) => r.name === 'old role'));
+    assert.ok(!fake.resources.some((r) => r.indicator === 'https://gone.example.test'));
+    assert.deepEqual(keep.scopes.map((s) => s.name), ['b']);
+    const deletes = fake.writes().filter((c) => c.startsWith('DELETE'));
+    assert.equal(deletes.length, 4, deletes.join('\n'));
+    assert.match(result.lines.join('\n'), /left as they are: API resource https:\/\/keep\.example\.test/);
+
+    const again = await run(fake, config, { apply: true });
+    assert.equal(again.changes, 0, again.lines.join('\n'));
+  });
+
+  test('a sign-in URL left empty in Logto matches an empty value', async () => {
+    const fake = new FakeLogto();
+    fake.sie.termsOfUseUrl = '';
+    const config = loadConfig("signInExperience:\n  termsOfUseUrl: ''\n");
+    assert.equal((await run(fake, config)).changes, 0);
+  });
+});
+
+describe('sync refuses conflicts before changing anything', () => {
+  const conflict = async (fake, text, expected) => {
+    await assert.rejects(run(fake, loadConfig(text), { apply: true }), expected);
+    assert.deepEqual(fake.writes(), []);
+  };
+
+  test('its own app', async () => {
+    await conflict(new FakeLogto(), `${SAMPLE}\n  - {name: ppi-config-ci, type: SPA, redirectUris: [], postLogoutRedirectUris: []}\n`, /cannot manage itself/);
+  });
+  test('removing its own app or another machine-to-machine app', async () => {
+    await conflict(new FakeLogto(), 'remove:\n  applications: [ppi-config-ci]\n', /machine-to-machine app/);
+    const fake = new FakeLogto();
+    fake.addApp({ name: 'Other robot', type: 'MachineToMachine', oidcClientMetadata: {} });
+    await conflict(fake, 'remove:\n  applications: [Other robot]\n', /machine-to-machine app/);
+  });
+  test('a machine-to-machine role', async () => {
+    await conflict(new FakeLogto(), 'roles:\n  - {name: Logto Management API access, description: x}\n', /machine-to-machine role/);
+    await conflict(new FakeLogto(), 'remove:\n  roles: [Logto Management API access]\n', /machine-to-machine role/);
+  });
+  test('an app of another type', async () => {
+    const fake = new FakeLogto();
+    fake.addApp({ name: 'Example dashboard', type: 'Traditional', oidcClientMetadata: {} });
+    await conflict(fake, SAMPLE, /cannot change an app's type/);
+  });
+  test('two apps with the same name in Logto', async () => {
+    const fake = new FakeLogto();
+    fake.addApp({ name: 'Example dashboard', type: 'SPA', oidcClientMetadata: {} });
+    fake.addApp({ name: 'Example dashboard', type: 'SPA', oidcClientMetadata: {} });
+    await conflict(fake, SAMPLE, /2 applications named/);
+  });
+  test('a new role without a description', async () => {
+    await conflict(new FakeLogto(), 'roles:\n  - {name: newcomer}\n', /give it a description/);
+  });
+});
+
+describe('command line and secrets', () => {
+  test('missing settings exit 2 without calling Logto', async () => {
+    for (const env of [{}, { ...ENV, LOGTO_ENDPOINT: 'http://evil.example.com' }, { ...ENV, LOGTO_CONFIG_APP_SECRET: 'short' }, { ...ENV, LOGTO_CONFIG_APP_ID: 'bad id!' }]) {
+      const r = await cli(['--check'], { env });
+      assert.equal(r.code, 2, r.all);
+      assert.equal(r.fake.calls.length, 0);
+    }
+  });
+
+  test('a bad file exits 2 and changes nothing', async () => {
+    const path = await file('bad.yaml', 'users: []\n');
+    const r = await cli(['--apply', '--file', path]);
+    assert.equal(r.code, 2);
+    assert.match(r.err, /not valid/);
+    assert.equal(r.fake.calls.length, 0);
+  });
+
+  test('an unreadable file exits 2', async () => {
+    const r = await cli(['--validate', '--file', join(dir, 'missing.yaml')]);
+    assert.equal(r.code, 2);
+  });
+
+  test('bad usage exits 2', async () => {
+    assert.equal((await cli(['--apply', '--check'])).code, 2);
+    assert.equal((await cli(['--force'])).code, 2);
+  });
+
+  test('apply prints changes and never the secret or token', async () => {
+    const path = await file('good.yaml', SAMPLE);
+    const r = await cli(['--apply', '--file', path]);
+    assert.equal(r.code, 0, r.all);
+    assert.match(r.out, /Applied \d+ change\(s\)/);
+    assert.ok(!r.all.includes(APP_SECRET));
+    assert.ok(!r.all.includes(TOKEN));
+    assert.ok(!r.all.includes('new-app-secret'), 'new app secrets are never printed');
+    assert.ok(!r.all.includes('member@example.com'), 'role members are never printed');
+    const again = await cli(['--check', '--file', path], { fake: r.fake });
+    assert.match(again.out, /No changes/);
+  });
+
+  test('a wrong secret exits 1 and prints no secret', async () => {
+    const wrong = 'wrong-secret-abcdefghijklmnop';
+    const r = await cli(['--check'], { env: { ...ENV, LOGTO_CONFIG_APP_SECRET: wrong } });
+    assert.equal(r.code, 1);
+    assert.match(r.err, /refused the config app's sign-in: 401 invalid_client/);
+    assert.ok(!r.all.includes(wrong));
+    assert.ok(!r.all.includes(APP_SECRET), 'Logto error text is not printed');
+  });
+
+  test('a Logto error shows only its code, never its message', async () => {
+    const fake = new FakeLogto();
+    fake.failOn = 'POST /api/resources';
+    const path = await file('good2.yaml', SAMPLE);
+    const r = await cli(['--apply', '--file', path], { fake });
+    assert.equal(r.code, 1);
+    assert.match(r.err, /stopped after 0 of \d+ changes: POST \/resources: Logto answered 500 unexpected/);
+    assert.ok(!r.all.includes(APP_SECRET));
+    assert.ok(!r.all.includes(TOKEN));
+    assert.ok(!r.all.includes('member@example.com'));
+  });
+
+  test('waits for a cold Logto, then gives up after the wait time', async () => {
+    const fake = new FakeLogto();
+    fake.tokenFailures = 3;
+    const path = await file('good3.yaml', SAMPLE);
+    const r = await cli(['--check', '--file', path], { fake, wakeMs: 2000 });
+    assert.equal(r.code, 0, r.all);
+    assert.equal(fake.calls.filter((c) => c.startsWith('POST /oidc/token')).length, 4);
+
+    const cold = new FakeLogto();
+    cold.tokenFailures = 1000;
+    const r2 = await cli(['--check', '--file', path], { fake: cold, wakeMs: 300 });
+    assert.equal(r2.code, 1);
+    assert.match(r2.err, /did not answer within/);
+  });
+
+  test('no answer at all is a clear error', async () => {
+    const path = await file('good4.yaml', SAMPLE);
+    const out = [];
+    const err = [];
+    const code = await main(['--check', '--file', path], ENV, {
+      out: (l) => out.push(l),
+      err: (l) => err.push(l),
+      fetchImpl: async () => {
+        throw new Error(`ECONNREFUSED ${APP_SECRET}`);
+      },
+      wakeMs: 200,
+    });
+    assert.equal(code, 1);
+    assert.ok(![...out, ...err].join('\n').includes(APP_SECRET));
+  });
+});

@@ -1,0 +1,88 @@
+# Applies apps/sso/config/logto.yaml (Logto apps, API resources, permissions,
+# roles, sign-in page settings) to the live Logto after a human merges to
+# main, in two steps that each wait for approval in the `production`
+# environment (which also holds the only copy of the config app's secret):
+#   1. check: shows what would change (the run's summary page), changes nothing
+#   2. apply: makes those changes; approve it only if the check looks right
+# Never touches users, their roles, logs, connectors or console accounts.
+# See apps/sso/docs/settings-as-code.md.
+name: sso-config
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/sso/config/**"
+      - ".github/workflows/sso-config.yml"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "check = show what would change; apply = check, then make the changes (main only)"
+        type: choice
+        options: [check, apply]
+        default: check
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sso-config
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+    outputs:
+      changes: ${{ steps.sync.outputs.changes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - name: Install (exact versions, no install scripts)
+        working-directory: apps/sso/config
+        run: npm ci --ignore-scripts --no-fund
+      - name: Check the file (no network)
+        working-directory: apps/sso/config
+        run: node sync.mjs --validate
+      - name: What would change
+        id: sync
+        env:
+          MODE: check
+          LOGTO_CONFIG_APP_ID: ${{ secrets.SSO_CONFIG_APP_ID }}
+          LOGTO_CONFIG_APP_SECRET: ${{ secrets.SSO_CONFIG_APP_SECRET }}
+        run: sh apps/sso/config/run-sync.sh
+
+  apply:
+    needs: check
+    if: >-
+      needs.check.outputs.changes == 'true' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || inputs.mode == 'apply')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - name: Install (exact versions, no install scripts)
+        working-directory: apps/sso/config
+        run: npm ci --ignore-scripts --no-fund
+      - name: Apply
+        env:
+          MODE: apply
+          LOGTO_CONFIG_APP_ID: ${{ secrets.SSO_CONFIG_APP_ID }}
+          LOGTO_CONFIG_APP_SECRET: ${{ secrets.SSO_CONFIG_APP_SECRET }}
+        run: sh apps/sso/config/run-sync.sh

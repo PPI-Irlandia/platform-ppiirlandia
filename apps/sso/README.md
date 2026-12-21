@@ -62,10 +62,14 @@ admin ──IAP──────> ppi-ie-sso-admin (super-sso.ppiirlandia.com) 
 | `scripts/check_image.sh` | Checks the tag still points to the pinned digest |
 | `sql/setup.sql` | Turns member self-registration off, links the privacy page |
 | `sql/purge-role.sql` | Limited role and function for the daily clean-up |
+| `config/logto.yaml` | Logto apps, API resources, roles, sign-in page settings, as code ([settings-as-code.md](docs/settings-as-code.md)) |
+| `config/sync.mjs` | Applies `logto.yaml` through Logto's Management API (check or apply) |
 | `tests/` | Node unit tests for run.js, end-to-end tests with Docker |
 
 Workflows: `.github/workflows/sso-ci.yml` (tests), `sso-deploy.yml` (deploy
-after merge, needs `production` approval), `sso-log-purge.yml` (daily).
+after merge, needs `production` approval), `sso-config.yml` (applies
+`config/logto.yaml` after merge, check then apply, each needs `production`
+approval), `sso-log-purge.yml` (daily).
 
 ## Docs
 
@@ -76,10 +80,12 @@ after merge, needs `production` approval), `sso-log-purge.yml` (daily).
 5. [backup-plan.md](docs/backup-plan.md): what a backup must cover (plan only).
 6. [updates.md](docs/updates.md): updating Logto.
 7. [data-map.md](docs/data-map.md): personal data, where it goes, how long.
+8. [settings-as-code.md](docs/settings-as-code.md): changing Logto apps, roles and settings through `config/logto.yaml`.
 
 ## Tests
 
 ```sh
 node apps/sso/tests/test_runjs.js   # run.js helpers, no Docker
+(cd apps/sso/config && npm ci --ignore-scripts && npm test)   # settings sync, no Docker
 sh apps/sso/tests/run.sh            # end-to-end, needs Docker; fake data only
 ```

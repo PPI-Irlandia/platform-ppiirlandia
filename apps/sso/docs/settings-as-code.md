@@ -1,0 +1,125 @@
+# Logto settings as code
+
+Logto's apps, API resources and permissions, roles and sign-in page
+settings are written in [`config/logto.yaml`](../config/logto.yaml). A change
+is a pull request: reviewed, tested, merged, then applied by the
+`sso-config` workflow after approval. Anyone (the builder too) can propose a
+change; only a human merges and approves it.
+
+```
+pull request ─> CI (tests, file check) ─> human merges
+   ─> sso-config "check": approve ─> run summary shows what would change
+   ─> sso-config "apply": approve only if the check looks right ─> Logto updated
+```
+
+## What it manages, and what never
+
+| In `logto.yaml` | Never (stays in the console) |
+| --- | --- |
+| Apps of type SPA, Traditional, Native: name, description, redirect and sign-out URIs, CORS origins, token exchange | Users, their roles, their data, activity logs |
+| API resources, their permissions and token lifetime | Secrets of apps, the Brevo SMTP key, connectors ([email.md](email.md)) |
+| User roles, their descriptions, and (if listed) their permissions | Machine-to-machine apps and roles, Logto's own Management API |
+| Sign-in page: sign-in mode, privacy and terms links, logo, colours, languages, sign-in and sign-up methods | Admin console accounts, MFA, IAP |
+
+Rules the script enforces:
+
+- **Only what the file names is managed.** Apps, roles, resources or
+  permissions that exist in Logto but not in the file are listed ("Not in
+  logto.yaml, left as they are") and never changed.
+- **Nothing is deleted** unless it is named under `remove:`. Removing a role
+  takes it away from every member who has it.
+- **Role permissions** are compared only for the API resources listed under
+  that role. A role without `permissions:` keeps whatever is ticked in the
+  console. Today no role lists permissions, so the ticks stay a console job
+  ([access-rules.md](../../platform/docs/access-rules.md)).
+- Roles are always user roles and never default roles.
+- App settings the file does not mention (for example refresh-token
+  settings) are kept.
+- Things are matched **by name** (apps, roles) or **API identifier**
+  (resources). A name in the file that does not match the console exactly
+  shows as a new item (`+`) in the check. Do not approve the apply then: fix
+  the name in the file first.
+- The script refuses a bad file before it calls Logto (unknown settings,
+  `http://` addresses, duplicates, permissions that do not exist, ...).
+- It never prints the secret, the access token, Logto's error messages
+  (they can repeat input) or member data. The output names apps, roles and
+  permissions only.
+
+## One-time setup (IT)
+
+1. **Logto console** (`super-sso.ppiirlandia.com`): **Applications** >
+   **Create application** > **Machine-to-Machine**, name `ppi-config-ci`.
+   On the app's **Roles** tab: **Assign roles** > `Logto Management API
+   access`. Under **Endpoints & Credentials**, copy the **App ID** and the
+   **App secret**.
+2. **GitHub** > repository **Settings** > **Environments** > `production`
+   (it already has required reviewers) > **Environment secrets**:
+   - `SSO_CONFIG_APP_ID`: the App ID
+   - `SSO_CONFIG_APP_SECRET`: the App secret
+
+   Put the secret nowhere else: not in the repo, chat, Secret Manager or the
+   bot server.
+3. First run: **Actions** > `sso-config` > **Run workflow** on `main`, mode
+   `check`. Approve it and read the run's summary page. If it shows changes
+   you did not expect (for example `+ application "PPI Platform"` because
+   the console name is different), fix `logto.yaml` in a pull request first.
+
+**Risk.** Logto OSS has no narrower key: the `Logto Management API access`
+role can change every setting and every account. That is why the secret
+lives only in the `production` environment, where every run waits for a
+reviewer, and why the script itself only changes the items listed above.
+If the secret may have leaked: delete it in the console (app
+`ppi-config-ci` > **Endpoints & Credentials**), make a new one and replace
+`SSO_CONFIG_APP_SECRET`. To turn the whole thing off, delete the app
+`ppi-config-ci`.
+
+## Making a change
+
+Edit `config/logto.yaml` in a pull request. Examples:
+
+```yaml
+# a new app on the dashboard: permission app:<id> (apps/platform/docs/access-rules.md)
+resources:
+  - name: PPI Platform apps
+    indicator: https://platform.ppiirlandia.com/apps
+    permissions:
+      - name: "app:2fauth"
+        description: Show 2FAuth on the dashboard
+      - name: "app:articles"
+        description: Show Articles on the dashboard
+
+# manage which apps a role sees from here instead of the console
+roles:
+  - name: alumni
+    description: Former students (limited apps)
+    permissions:
+      https://platform.ppiirlandia.com/apps: ["app:2fauth"]
+
+# delete something
+remove:
+  applications: ["Old app"]
+```
+
+CI checks the file on every pull request (`node sync.mjs --validate`). After
+the merge, approve the `check` job, read its summary, then approve `apply`.
+If Logto is cold (about 30 s to start), the script waits up to 90 s.
+
+Run by hand (IT, with the two values in the environment, never on the bot
+server):
+
+```sh
+cd apps/sso/config && npm ci --ignore-scripts
+node sync.mjs --validate        # file only, no network
+LOGTO_ENDPOINT=https://sso.ppiirlandia.com LOGTO_CONFIG_APP_ID=... \
+LOGTO_CONFIG_APP_SECRET=... node sync.mjs --check   # or --apply
+```
+
+Exit codes: 0 done, 1 Logto refused or a conflict (nothing after the failed
+step is changed; the output says how far it got), 2 bad file or settings.
+
+## Tests
+
+- `npm test` in `apps/sso/config`: unit tests against a fake Logto (bad files,
+  idempotence, only listed items change, no secrets in the output).
+- `sh apps/sso/tests/run.sh` (tests 70+): the same script against the real
+  Logto image with a made-up config app and `tests/logto-e2e.yaml`.
