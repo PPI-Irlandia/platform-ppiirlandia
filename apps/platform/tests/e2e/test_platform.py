@@ -623,7 +623,7 @@ class PlatformTests(unittest.TestCase):
             status, headers, body = web(path)
             self.assertEqual(status, 200, path)
             self.assertIn(b'<script type="module" src="/akun.js">', body, path)
-            self.assertIn(b"Sebelum melanjutkan", body, path)
+            self.assertIn(b"Pendataan Anggota PPI Irlandia", body, path)
             self.assertIn(f"connect-src 'self' {ENDPOINT}", headers["content-security-policy"])
         status, _, body = web("/akun.js")
         self.assertEqual(status, 200)
