@@ -28,6 +28,7 @@ async function run(args, { logto = new FakeLogto(), neon = new FakeNeon(), answe
     neon,
     domains: DOMAINS,
     today: TODAY,
+    now: () => TODAY,
     log: (s) => lines.push(s),
     stdin: Readable.from(answer === undefined ? [] : [`${answer}\n`]),
   });
@@ -80,8 +81,20 @@ test('apply: creates accounts with a role, records them verified; a second run m
     ['imported', true, true, 'bachelor', '2028-05-01'],
     ['imported', true, true, 'phd', '2026-06-01'],
   ]);
+  // The member's display copy (member-data.md section 2), the same values as Neon.
+  assert.match(first.out, /Display copy written for 3 account\(s\)/);
+  assert.deepEqual(users[1].customData, {
+    schema: 1,
+    display: {
+      campusEmail: 'fake-ppi-test-02@ucdconnect.ie', university: 'University College Dublin',
+      studyLevel: 'bachelor', expectedGraduation: '2028-05', at: '2026-12-21T10:00:00.000Z',
+    },
+  });
   // Never phone or county, in Logto or Neon.
-  for (const u of users) assert.deepEqual(Object.keys(u).sort(), ['id', 'name', 'primaryEmail', 'roleNames']);
+  for (const u of users) {
+    assert.deepEqual(Object.keys(u).sort(), ['customData', 'id', 'name', 'primaryEmail', 'roleNames']);
+    assert.deepEqual(Object.keys(u.customData).sort(), ['display', 'schema']);
+  }
   for (const m of neon.members.values()) assert.ok(!('phone' in m) && !('county' in m));
 
   const again = await run(['--file', FILE, '--apply'], { logto, neon, answer: 'IMPORT 3' });
@@ -110,6 +123,41 @@ test('a waiting self sign-up with the same email is updated and verified, not du
     user_id: 'u-old', source: 'self_signup', verified: true, eligible: true,
     university: 'Trinity College Dublin', study_level: 'master', expected_graduation: '2027-09-01',
   });
+});
+
+test("the display copy keeps the member's own answers and replaces an old copy", async () => {
+  const mine = {
+    schema: 1,
+    noticeRead: { version: '1.2', at: '2027-01-10T09:00:00Z' },
+    consents: { phone: { given: true, version: '1.2', at: '2027-01-10T09:00:00Z' } },
+    phone: '+353870000000',
+    display: { campusEmail: 'fake-ppi-test-01@tcd.ie', university: 'Old Fake', studyLevel: 'other', expectedGraduation: '2026-01', at: 'x' },
+    requests: { studyLevel: { value: 'phd', at: '2027-01-10T09:00:00Z' } },
+  };
+  const logto = new FakeLogto({ users: [{ id: 'u-old', primaryEmail: 'fake-ppi-test-01@tcd.ie', name: 'Fake Member Satu', roleNames: ['student'], customData: mine }] });
+  const { code, out } = await run(['--file', FILE, '--apply'], { logto, answer: 'IMPORT 3' });
+  assert.equal(code, 0, out);
+  const after = logto.users.get('u-old').customData;
+  assert.deepEqual(after.display, {
+    campusEmail: 'fake-ppi-test-01@tcd.ie', university: 'Trinity College Dublin', studyLevel: 'master',
+    expectedGraduation: '2027-09', at: '2026-12-21T10:00:00.000Z',
+  });
+  for (const k of ['noticeRead', 'consents', 'phone', 'requests']) assert.deepEqual(after[k], mine[k], k);
+});
+
+test('a failure while writing the display copy says Logto and Neon are done and a re-run is safe', async () => {
+  const logto = new FakeLogto();
+  const neon = new FakeNeon();
+  logto.failOn = 'setCustomData';
+  const { code, out } = await run(['--file', FILE, '--apply'], { logto, neon, answer: 'IMPORT 3' });
+  assert.equal(code, 1);
+  assert.match(out, /Stopped writing the display copy after 0 of 3 account\(s\): setCustomData: Logto answered 500/);
+  assert.match(out, /safe to repeat/);
+  assert.equal(neon.members.size, 3);
+  logto.failOn = null;
+  const again = await run(['--file', FILE, '--apply'], { logto, neon, answer: 'IMPORT 3' });
+  assert.equal(again.code, 0, again.out);
+  assert.equal([...logto.users.values()].filter((u) => u.customData?.display).length, 3);
 });
 
 test('an account that switched its sign-in email is found through its campus email', async () => {

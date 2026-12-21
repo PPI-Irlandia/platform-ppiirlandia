@@ -11,7 +11,7 @@ alumni-network, board) may use. The member data model shared by all apps:
 
 > **Before any real member data** (see [README](../README.md#blockers-before-any-real-member-data)):
 >
-> 1. ~~Lawful basis~~: decided in the approved notice (now v1.1), below.
+> 1. ~~Lawful basis~~: decided in the approved notice (now v1.2), below.
 > 2. ~~Privacy notice~~: the newest version is live at
 >    `https://sso.ppiirlandia.com/ppi/privacy`, each version at
 >    `/ppi/privacy/v<version>` ([runtime/privacy/](../runtime/privacy/),
@@ -28,13 +28,13 @@ alumni-network, board) may use. The member data model shared by all apps:
 > - the import of initial data, by the IT lead only (MEM-13; tool:
 >   [tools/import/](../tools/import/README.md)).
 
-## Lawful basis (privacy notice v1.1, §3)
+## Lawful basis (privacy notice v1.2, §3)
 
 | Data | Basis |
 | --- | --- |
 | Name, campus email, university, study level, expected graduation, programme start or length, membership status and role, sign-in activity log | Legitimate interest of the association (GDPR 6(1)(f)); the member confirms reading the notice, never "agrees" (MEM-02) |
 | Alternative email (optional, e.g. Gmail), to sign in and to be contacted, also after graduating | Legitimate interest (GDPR 6(1)(f)) |
-| Phone number, county of residence, Jaringan Alumni status | Consent (GDPR 6(1)(a)): separate unticked box each, stored with notice version and time, withdrawable in Settings |
+| Phone number (to be contacted about activities and account verification, since v1.2), county of residence, Jaringan Alumni status | Consent (GDPR 6(1)(a)): separate unticked box each, stored with notice version and time, withdrawable in Settings. Phone consents given under v1.0 or v1.1 are asked again, because the purpose grew |
 
 Organisation basis: AD Pasal 18, ART Pasal 4 and 21. Never collected:
 citizenship versus descent, religion, ethnicity, health, political views,
@@ -49,7 +49,7 @@ passwords).
 | Data | Whose | Table | Why | Kept for |
 | --- | --- | --- | --- | --- |
 | Email, name, roles, created and last sign-in time | Members | `users`, `users_roles`, `organization_*` | Account and app access | While a member; see retention below |
-| Notice version read, consents (version and time per choice), phone, county, the alternative email the member gave | Members | `users.custom_data` ([member-data.md](member-data.md)) | Consent records; contact for activities; regional planning | Phone and county until consent is withdrawn; the rest with the account |
+| Notice version read, consents (version and time per choice), phone, county, the alternative email the member gave, the member's display copy of their study details (campus email, university, study level, expected graduation) and their requests waiting for IT | Members | `users.custom_data` ([member-data.md](member-data.md) sections 1b and 2) | Consent records; contact for activities and verification; regional planning; showing and editing their own details | Phone and county until consent is withdrawn; requests until IT decides; the rest with the account |
 | Eligibility (yes only), membership type, university, study level, expected graduation, programme start and length, how the account came in (imported / self sign-up), verification time, lifecycle dates, corrections waiting for IT. *Defined in [`sql/ppi-members.sql`](../sql/ppi-members.sql); filled by the KPU import and, later, the lifecycle job* | Members | `ppi.members`, `ppi.member_corrections` | Membership type (AD Pasal 18), verification (MEM-14), lifecycle | With the account (deleted with it, database key); corrections 30 days after IT decides |
 | Campus email and alternative email, kind, source, verification time | Members | `ppi.member_emails` | One address per account across all accounts; which addresses IT verified | With the account |
 | Official consent record: choice, given or withdrawn, notice version, device time, recorded time | Members | `ppi.member_consents` | Proof of consent (GDPR 7(1)) | With the account |
@@ -126,7 +126,7 @@ usage reporting. No analytics.
 | End of membership, no answer about Jaringan Alumni | Deleted after 3 months |
 | No sign-in for 3 years | Deleted, after an email 30 days before |
 | Left under ART Pasal 6, or the member deletes the account | Deleted within 3 months |
-| Self sign-up that IT cannot verify (notice v1.1 §6) | Deleted after 3 months |
+| Self sign-up that IT cannot verify (notice §6) | Deleted after 3 months |
 | Phone, county | Until consent is withdrawn |
 | Anonymous statistics | Permanent |
 | Encrypted backups | 30 days |

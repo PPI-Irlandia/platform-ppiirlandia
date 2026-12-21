@@ -49,10 +49,12 @@ customPhrases:
 accountCenter:
   # Logto's Account API: what signed-in members may read or change about
   # themselves (../docs/member-data.md). Every field not listed is Off; the
-  # script refuses anything but customData and email. Members only ever reach
-  # their own account, through a first-party app ("PPI Akun" below).
-  #   customData: their own consents, phone and county (scope custom_data).
-  #     IT-held fields live in Neon, never in customData.
+  # script refuses anything but customData, email and name. Members only ever
+  # reach their own account, through a first-party app ("PPI Akun" below).
+  #   customData: their own consents, phone, county, alternative email, the
+  #     display copy of their study details and their requests (scope
+  #     custom_data). The official study details live in Neon, never here.
+  #   name: their own full name (MEM-02: changed straight away).
   #   email: their own sign-in email (privacy notice part D, scope email).
   #     Logto asks for a code sent to the current email and one sent to the
   #     new email, and refuses an email another account signs in with.
@@ -61,6 +63,7 @@ accountCenter:
   fields:
     customData: Edit
     email: Edit
+    name: Edit
 
 resources:
   # Decides which apps a member sees on platform.ppiirlandia.com

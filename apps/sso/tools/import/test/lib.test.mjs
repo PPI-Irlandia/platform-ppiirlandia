@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { ImportError, Logto, Neon, jsonLiteral, parseCsv, pgEnv, plan, readRows, roleFor, runPsql } from '../lib.mjs';
+import { ImportError, Logto, Neon, jsonLiteral, parseCsv, pgEnv, plan, readRows, roleFor, runPsql, withDisplay } from '../lib.mjs';
 
 const TODAY = new Date('2026-12-21T10:00:00Z');
 const HEADER = 'name,campus_email,university,study_level,expected_graduation\n';
@@ -252,4 +252,17 @@ test('Logto: a wrong secret stops with the code only', async () => {
     assert.equal(e.message, "Logto refused the import app's sign-in: 401 oidc.invalid_client (check PPI_IMPORT_APP_ID, PPI_IMPORT_APP_SECRET and its role)");
     return true;
   });
+});
+
+test('withDisplay: sets only the display copy (no phone or county), keeps the rest', () => {
+  const row = { email: 'fake@tcd.ie', university: 'Fake University', studyLevel: 'phd', graduation: '2029-06-01', name: 'Fake Member' };
+  const before = { schema: 1, consents: { county: { given: false, version: '1.2', at: 'x' } }, other: 1 };
+  const after = withDisplay(before, row, '2026-12-21T10:00:00.000Z');
+  assert.deepEqual(after, {
+    ...before,
+    display: { campusEmail: 'fake@tcd.ie', university: 'Fake University', studyLevel: 'phd', expectedGraduation: '2029-06', at: '2026-12-21T10:00:00.000Z' },
+  });
+  assert.equal(before.display, undefined, 'the input is not changed');
+  assert.deepEqual(withDisplay(null, row, 'now').schema, 1);
+  assert.deepEqual(withDisplay([], row, 'now').display.studyLevel, 'phd');
 });

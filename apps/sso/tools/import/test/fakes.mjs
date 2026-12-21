@@ -61,6 +61,16 @@ export class FakeLogto {
     const u = this.users.get(id);
     if (!u.roleNames.includes(name)) u.roleNames.push(name);
   }
+
+  async customData(id) {
+    this.calls.push('customData');
+    return structuredClone(this.users.get(id).customData ?? {});
+  }
+
+  async setCustomData(id, customData) {
+    this.#write('setCustomData');
+    this.users.get(id).customData = structuredClone(customData);
+  }
 }
 
 /** Follows ppi.import_lookup() and ppi.import_verified() in sql/ppi-members.sql. */

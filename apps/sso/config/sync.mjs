@@ -34,10 +34,11 @@ export const ACCOUNT_FIELDS = [
 const ACCOUNT_VALUES = ['Off', 'ReadOnly', 'Edit'];
 /**
  * The only fields members may use (docs/member-data.md): customData (their
- * own consents, phone and county) and email (changing their own sign-in
- * email, with a code sent to the new address, privacy notice part D).
+ * own consents, phone, county, display copy and requests), email (changing
+ * their own sign-in email, with a code sent to the new address, privacy
+ * notice part D) and name (their full name, MEM-02).
  */
-const MEMBER_FIELDS = ['customData', 'email'];
+const MEMBER_FIELDS = ['customData', 'email', 'name'];
 const SIGN_IN_MODES = ['SignIn', 'Register', 'SignInAndRegister'];
 const MAX_FILE_BYTES = 256 * 1024;
 const REQUEST_MS = 30_000;
@@ -212,7 +213,7 @@ function checkAccountCenter(c, v, path) {
     if (!ACCOUNT_FIELDS.includes(k)) continue;
     const fp = `${path}.fields.${k}`;
     if (!ACCOUNT_VALUES.includes(value)) c.fail(fp, `must be one of ${ACCOUNT_VALUES.join(', ')}`);
-    else if (value !== 'Off' && !MEMBER_FIELDS.includes(k)) c.fail(fp, 'must be Off: members change only their own customData and sign-in email (docs/member-data.md)');
+    else if (value !== 'Off' && !MEMBER_FIELDS.includes(k)) c.fail(fp, 'must be Off: members change only their own customData, sign-in email and name (docs/member-data.md)');
     else out.fields[k] = value;
   }
   return out;
