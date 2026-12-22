@@ -46,7 +46,13 @@ to the pinned digest and scans the image for known vulnerabilities.
      ([`sql/ppi-members.sql`](../sql/ppi-members.sql)). An alteration that
      drops or rebuilds `users` would stop at that key or lose the link; the
      e2e tests 42 and 80+ show it still works;
-   - features that moved behind the paid licence.
+   - features that moved behind the paid licence;
+   - the size limits of Logto's body parsers (koa-body 1 MB JSON, 56 KB form
+     and `/oidc` bodies). `run.js` refuses bodies over its own lower limits,
+     so a new Logto request that needs more would fail there first;
+   - whether the scan still finds the ignored findings: remove every rule in
+     `apps/sso/.grype.yaml` it no longer finds, and its IDs in
+     `GUARDRAIL-EXCEPTIONS.md` (SEC-15).
 4. **Before merging**: make a restore point. Today that is a Neon branch of
    the production branch (Neon console > Branches > Create branch, name
    `before-logto-NEW_VERSION`). When the backup job exists

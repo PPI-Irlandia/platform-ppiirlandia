@@ -164,6 +164,8 @@ $$;
 -- rolls back) if an address belongs to another account, is someone's
 -- alternative address, or the account already has another campus address.
 --   in: [{"user_id", "email", "university", "study_level", "expected_graduation": "YYYY-MM-01"}]
+--   "university" is an official name from docs/institutions.json, or null
+--   when the KPU name was not on the list (an existing value is then kept).
 create or replace function ppi.import_verified(
   rows jsonb,
   out members_added integer,
@@ -209,7 +211,9 @@ begin
       update ppi.members
          set verified_at = coalesce(verified_at, now()),
              eligible = true,
-             university = r.v ->> 'university',
+             -- No university: the KPU name was not on docs/institutions.json;
+             -- keep the one recorded.
+             university = coalesce(r.v ->> 'university', university),
              study_level = r.v ->> 'study_level',
              expected_graduation = (r.v ->> 'expected_graduation')::date,
              updated_at = now()

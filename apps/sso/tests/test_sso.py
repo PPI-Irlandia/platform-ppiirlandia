@@ -14,6 +14,8 @@ run in order and share one set of containers.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import http.client
 import json
 import os
@@ -23,6 +25,7 @@ import subprocess
 import sys
 import time
 import unittest
+import urllib.parse
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -114,6 +117,53 @@ def request(port: int, path: str, host: str, method: str = "GET", headers: dict 
         return res.status, {k.lower(): v for k, v in res.getheaders()}, res.read()
     finally:
         conn.close()
+
+
+def request_raw(port: int, path: str, host: str, method: str = "GET", headers: dict | None = None, body: bytes | None = None) -> tuple[int, list[tuple[str, str]], bytes]:
+    """Like request(), with every header line (Set-Cookie can come more than once)."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+    try:
+        conn.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+        conn.putheader("Host", host)
+        for name, value in (headers or {}).items():
+            conn.putheader(name, value)
+        if body is not None:
+            conn.putheader("Content-Length", str(len(body)))
+        conn.endheaders(body)
+        res = conn.getresponse()
+        return res.status, [(k.lower(), v) for k, v in res.getheaders()], res.read()
+    finally:
+        conn.close()
+
+
+class Browser:
+    """A member's browser on the core service: keeps cookies, follows nothing by itself."""
+
+    def __init__(self) -> None:
+        self.cookies: dict[str, str] = {}
+
+    def call(self, path: str, method: str = "GET", payload: object | None = None, form: dict | None = None) -> tuple[int, dict, bytes]:
+        headers = {}
+        body = None
+        if self.cookies:
+            headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.cookies.items())
+        if payload is not None:
+            headers["Content-Type"] = "application/json"
+            body = json.dumps(payload).encode()
+        elif form is not None:
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+            body = urllib.parse.urlencode(form).encode()
+        elif method in ("POST", "PUT", "PATCH"):
+            body = b""
+        status, lines, raw = request_raw(CORE_PORT, path, CORE_HOST, method, headers, body)
+        for name, value in lines:
+            if name == "set-cookie":
+                cookie_name, _, cookie_value = value.split(";", 1)[0].partition("=")
+                if cookie_value and "expires=thu, 01 jan 1970" not in value.lower():
+                    self.cookies[cookie_name.strip()] = cookie_value.strip()
+                else:
+                    self.cookies.pop(cookie_name.strip(), None)
+        return status, dict(lines), raw
 
 
 def get_json(port: int, path: str, host: str, headers: dict | None = None) -> dict:
@@ -439,6 +489,18 @@ class SsoTests(unittest.TestCase):
         )
         self.assertEqual(json.loads(out), {"members_added": 1, "members_updated": 0, "emails_added": 1, "emails_verified": 0})
         self.assertEqual(query("select email || ' ' || kind from ppi.member_emails where user_id = 'fake-member-2'"), "fake-two@example.com campus")
+        # A university name not on docs/institutions.json comes as null: the
+        # recorded university stays.
+        out = query(
+            "select row_to_json(r) from ppi.import_verified('[{\"user_id\":\"fake-member-2\",\"email\":\"fake-two@example.com\","
+            "\"university\":null,\"study_level\":\"phd\",\"expected_graduation\":\"2031-09-01\"}]') r",
+            user="ppi_member_data",
+        )
+        self.assertEqual(json.loads(out), {"members_added": 0, "members_updated": 1, "emails_added": 0, "emails_verified": 0})
+        self.assertEqual(
+            query("select university || ' ' || study_level from ppi.members where user_id = 'fake-member-2'", user="ppi_member_data"),
+            "Fake University phd",
+        )
         query("insert into ppi.member_consents (user_id, choice, given, version, recorded_at) values ('fake-member-2', 'notice', true, '1.1', now())", user="ppi_member_data")
         # Deleting the Logto account deletes its rows (cascade).
         query("delete from users where id = 'fake-member-2'")
@@ -501,6 +563,41 @@ class SsoTests(unittest.TestCase):
         status, headers, _ = request(ADMIN_PORT, "/console", ADMIN_HOST)
         csp = headers.get("content-security-policy", "")
         self.assertNotIn("svhd.workers.dev", csp)
+
+    def test_53_deep_huge_and_malformed_bodies_refused(self) -> None:
+        """SEC-15 exception for CVE-2026-143945: run.js refuses JSON that is
+        too deep or too large before Logto's Node parses it (runtime/run.js,
+        "Request guard"). Generic answers, no body in the logs."""
+        marker = "marker" + secrets.token_hex(4)
+        deep = ("[" * 33 + "]" * 33).encode()
+        cases = [
+            (CORE_PORT, CORE_HOST, "PUT", "/api/experience", "application/json", f'{{"{marker}":'.encode() + deep + b"}", 400),
+            (CORE_PORT, CORE_HOST, "PUT", "/api/experience", "application/json", b"[" * 100000, 400),
+            (CORE_PORT, CORE_HOST, "PUT", "/api/experience", "application/json", f'{{"interactionEvent":"{marker}'.encode(), 400),
+            (CORE_PORT, CORE_HOST, "PUT", "/api/experience", "application/json", b'"' + b"a" * (600 * 1024) + b'"', 413),
+            (CORE_PORT, CORE_HOST, "POST", "/oidc/token", "application/x-www-form-urlencoded",
+             b"grant_type=authorization_code&claims=" + urllib.parse.quote(deep).encode(), 400),
+            (ADMIN_PORT, ADMIN_HOST, "PATCH", "/api/sign-in-exp", "application/json", deep, 400),
+        ]
+        for port, host, method, path, ctype, body, expected in cases:
+            status, headers, raw = request(port, path, host, method=method, headers={"Content-Type": ctype}, body=body)
+            self.assertEqual(status, expected, f"{method} {path} ({len(body)} bytes)")
+            self.assertEqual(raw, b"Bad request\n" if expected == 400 else b"Payload too large\n")
+            self.assertEqual(headers.get("content-type"), "text/plain; charset=utf-8")
+        status, _, _ = request(CORE_PORT, "/oidc/auth?client_id=x&claims=" + urllib.parse.quote(deep.decode()), CORE_HOST)
+        self.assertEqual(status, 400, "deep claims in the query")
+        # A well-formed body still reaches Logto (its own error, as JSON).
+        status, headers, _ = request(CORE_PORT, "/api/experience", CORE_HOST, method="PUT",
+                                     headers={"Content-Type": "application/json"}, body=b'{"interactionEvent":"SignIn"}')
+        self.assertNotEqual(status, 413)
+        self.assertIn("json", headers.get("content-type", ""))
+        time.sleep(1)
+        for name in (CORE, ADMIN):
+            text = logs(name)
+            self.assertIn("ppi-run: request refused (deep)", text, name)
+            self.assertNotIn(marker, text, name)
+        self.assertIn("ppi-run: request refused (malformed)", logs(CORE))
+        self.assertIn("ppi-run: request refused (large)", logs(CORE))
 
     # ----------------------------------------------------------- restarts --
     def test_60_core_restart_skips_seeding(self) -> None:
@@ -737,6 +834,85 @@ class SsoTests(unittest.TestCase):
         for value in (S.config_secret, S.member_db_password, "fake-ppi-test", "FAKE-PPI-TEST", "Fake Member", "Trinity", "ucdconnect", "2027-09"):
             self.assertNotIn(value, S.import_output)
         self.assertNotRegex(S.import_output, r"eyJ[A-Za-z0-9_-]{10,}\.", "no access token")
+
+
+    # ------------------------------------------------- a member signs in --
+    def test_90_member_signs_in_end_to_end(self) -> None:
+        """A whole sign-in through run.js, as a browser and a single-page app
+        do it: /oidc/auth, the sign-in page's Experience API calls (JSON
+        bodies), back to the app with a code, the code for tokens (form body).
+        A made-up account with a username and a random password."""
+        sie = get_json(CORE_PORT, "/api/.well-known/sign-in-exp", CORE_HOST)
+        self.assertTrue(
+            any(m.get("identifier") == "username" and m.get("password") for m in sie["signIn"]["methods"]),
+            "Logto's default username and password sign-in is on in the e2e database",
+        )
+        basic = base64.b64encode(f"{S.config_app_id}:{S.config_secret}".encode()).decode()
+        status, _, raw = request(
+            CORE_PORT, "/oidc/token", CORE_HOST, method="POST",
+            headers={"Content-Type": "application/x-www-form-urlencoded", "Authorization": f"Basic {basic}"},
+            body=urllib.parse.urlencode({"grant_type": "client_credentials", "resource": "https://default.logto.app/api", "scope": "all"}).encode(),
+        )
+        self.assertEqual(status, 200, raw[:300])
+        mgmt = json.loads(raw)["access_token"]
+        username = "e2e_fake_" + secrets.token_hex(4)
+        password = secrets.token_urlsafe(18)
+        status, _, raw = request(
+            CORE_PORT, "/api/users", CORE_HOST, method="POST",
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {mgmt}"},
+            body=json.dumps({"username": username, "password": password}).encode(),
+        )
+        self.assertIn(status, (200, 201), raw[:300])
+        user_id = json.loads(raw)["id"]
+
+        client_id = query("select id from applications where tenant_id = 'default' and name = 'E2E dashboard'")
+        redirect_uri = "https://dash.sso.test/callback"
+        verifier = secrets.token_urlsafe(48)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        state = secrets.token_hex(8)
+        browser = Browser()
+        status, headers, _ = browser.call("/oidc/auth?" + urllib.parse.urlencode({
+            "client_id": client_id, "redirect_uri": redirect_uri, "response_type": "code", "scope": "openid profile",
+            "state": state, "code_challenge": challenge, "code_challenge_method": "S256",
+        }))
+        self.assertIn(status, (302, 303), headers)
+        self.assertIn("/sign-in", headers.get("location", ""))
+
+        status, _, raw = browser.call("/api/experience", "PUT", {"interactionEvent": "SignIn"})
+        self.assertEqual(status, 204, raw[:300])
+        status, _, raw = browser.call("/api/experience/verification/password", "POST",
+                                      {"identifier": {"type": "username", "value": username}, "password": password})
+        self.assertEqual(status, 200, raw[:300])
+        verification_id = json.loads(raw)["verificationId"]
+        status, _, raw = browser.call("/api/experience/identification", "POST", {"verificationId": verification_id})
+        self.assertEqual(status, 204, raw[:300])
+        status, _, raw = browser.call("/api/experience/submit", "POST")
+        self.assertEqual(status, 200, raw[:300])
+        location = json.loads(raw)["redirectTo"]
+
+        for _ in range(10):
+            if location.startswith(redirect_uri):
+                break
+            target = urllib.parse.urlsplit(location)
+            self.assertIn(target.netloc, ("", CORE_HOST), "stays on the sign-in service until the app")
+            status, headers, raw = browser.call(target.path + (f"?{target.query}" if target.query else ""))
+            self.assertIn(status, (302, 303), raw[:300])
+            location = headers["location"]
+        params = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(location).query))
+        self.assertEqual(params.get("state"), state)
+        self.assertIn("code", params, "back at the app with a code, not an error")
+
+        status, _, raw = browser.call("/oidc/token", "POST", form={
+            "grant_type": "authorization_code", "code": params["code"], "redirect_uri": redirect_uri,
+            "client_id": client_id, "code_verifier": verifier,
+        })
+        self.assertEqual(status, 200, raw[:300])
+        tokens = json.loads(raw)
+        payload = tokens["id_token"].split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        self.assertEqual(claims["sub"], user_id)
+        self.assertEqual(claims["iss"], f"{ENDPOINT}/oidc")
+        self.assertNotIn(password, logs(CORE))
 
 
 # ------------------------------------------------- settings-as-code helpers --

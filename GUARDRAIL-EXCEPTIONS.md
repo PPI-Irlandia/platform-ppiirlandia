@@ -23,6 +23,18 @@
 - **Reason:** 1.47.0 is the newest Logto release. The fixes need a new upstream image; building our own would need a container registry, which this project does not use.
 - **Expires:** when a Logto release fixes them, or on 2027-01-15, whichever comes first. CI fails after the date.
 - **Approved by:** adityaldy, 2026-12-18
+- **Extended:** 2026-12-22, two findings the scanner reported later, same image and expiry, approved by adityaldy in #platform:
+  - `CVE-2026-143945` (critical): Node 26.14.0, a use-after-free in V8's JSON parser on deeply nested, malformed input.
+  - `GHSA-f27v-pv5m-c5g6` (high): http-cache-semantics 4.1.1.
+- **Conditions for CVE-2026-143945** (Logto parses JSON from requests that need no sign-in):
+  1. **Request guard** in `apps/sso/runtime/run.js`, in front of Logto on both services (core and admin). Before a request reaches Logto it refuses:
+     - JSON bodies nested deeper than **32**, or not well formed (400). Nesting is counted byte by byte, tracking strings and escapes, never with `JSON.parse` (run.js runs on the same Node).
+     - JSON bodies over **512 KB** (half of Logto's own 1 MB) and form bodies over **56 KB** (Logto's own limit) (413).
+     - Query and form values, JSON string values, JWTs (header and payload) and the `Authorization` and `DPoP` headers with brackets nested deeper than 32 (400). oidc-provider parses `claims`, `authorization_details` and JWTs as JSON later.
+     - JSON and form bodies with a `Content-Encoding` or a charset other than UTF-8 (400): they cannot be checked byte by byte.
+     - Answers are generic (SEC-16); the log line names the reason only, never the body or the URL.
+     - Tests: `apps/sso/tests/test_runjs.js` (unit) and `apps/sso/tests/test_sso.py` tests 53 and 90 (deep, huge and malformed bodies refused; a whole member sign-in still works).
+  2. **Weekly check:** an OpenBot routine checks every week for a Logto release with a fixed Node and reports to adityaldy in #platform. When one ships, update the image and remove these rules and the guard's note here.
 
 ### GDPR-07: Logto activity log in the database
 - **What:** Logto's activity log (table `logs` in the SSO database, not Cloud Logging) stores the IP address, browser (user agent) and email address for sign-ins and email code requests.

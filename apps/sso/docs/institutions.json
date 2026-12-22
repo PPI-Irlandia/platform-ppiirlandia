@@ -1,0 +1,1173 @@
+{
+  "checked": "2026-12-22",
+  "sources": [
+    {
+      "name": "HEA - Higher Education Institutions (current and archived)",
+      "url": "https://hea.ie/higher-education-institutions/"
+    },
+    {
+      "name": "gov.ie (DFHERIS) - List of publicly-funded higher education institutions (universities and colleges), last updated 7 November 2022",
+      "url": "https://www.gov.ie/en/department-of-further-and-higher-education-research-innovation-and-science/publications/list-of-publicly-funded-higher-education-institutions-universities-and-colleges/"
+    },
+    {
+      "name": "QQI Irish Register of Qualifications - Search Providers (filtered to sector 'Higher Education'; 64 of 221 providers)",
+      "url": "https://irq.ie/search/providers"
+    },
+    {
+      "name": "QQI Annual Report 2025 (list of the 28 TrustEd Ireland HE Pathway providers)",
+      "url": "https://www.qqi.ie/sites/default/files/2026-09/annual-report-2025.pdf"
+    },
+    {
+      "name": "QQI Insights - Quality in Irish Private and Independent Higher Education Institutions (2023; Table 1, the 24 private/independent HEIs that submitted AQRs in 2022)",
+      "url": "https://www.qqi.ie/sites/default/files/2023-05/QQI%20Insight%20on%20Quality%20in%20Private%20%26%20Independent%20HEIs.pdf"
+    },
+    {
+      "name": "QQI Insights - Quality Assurance in Higher Education 2025: Independent and Private",
+      "url": "https://www.qqi.ie/sites/default/files/2025-10/qqi-insights-quality-assurance-in-higher-education-2025-independent-and-private.pdf"
+    }
+  ],
+  "institutions": [
+    {
+      "name": "Atlantic Technological University",
+      "short": "ATU",
+      "type": "technological-university",
+      "aliases": [
+        "Atlantic TU",
+        "OTA",
+        "Ollscoil Teicneolaíochta an Atlantaigh",
+        "Galway-Mayo Institute of Technology",
+        "GMIT",
+        "Institute of Technology Sligo",
+        "IT Sligo",
+        "Letterkenny Institute of Technology",
+        "LYIT",
+        "St Angela's College, Sligo",
+        "St Angela's College"
+      ],
+      "domains": [
+        {
+          "domain": "atu.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://web.archive.org/web/20241106015810/https://www.atu.ie/sites/default/files/2024-10/IT.POL_.USM_.pdf"
+        },
+        {
+          "domain": "gmit.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "status": "old domain, not known if it still receives mail",
+          "source": "https://web.archive.org/web/20211005015722/https://www.gmit.ie/general/practicalities"
+        },
+        {
+          "domain": "itsligo.ie",
+          "use": "staff",
+          "confirmed": true,
+          "status": "old domain, not known if it still receives mail",
+          "source": "https://web.archive.org/web/2021/https://www.itsligo.ie/administration/it-services/"
+        },
+        {
+          "domain": "lyit.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "status": "old domain, not known if it still receives mail",
+          "source": "https://web.archive.org/web/20220626113109/https://www.lyit.ie/Student-Hub/Campus-Services/Getting-Started"
+        },
+        {
+          "domain": "stangelas.ie",
+          "use": "staff",
+          "confirmed": false,
+          "status": "old domain, not known if it still receives mail"
+        }
+      ],
+      "source": "https://irq.ie/providers/atlantic-technological-university?id=2f6c7fb5-680b-4345-a6a7-4eb5a20f75a2"
+    },
+    {
+      "name": "Bridge Mills Galway Language Centre",
+      "type": "private-college",
+      "aliases": [
+        "Galway Language Centre",
+        "Bridge Mills"
+      ],
+      "domains": [
+        {
+          "domain": "galwaylanguage.com",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.galwaylanguage.com/contact-us/"
+        }
+      ],
+      "source": "https://irq.ie/providers/bridge-mills-galway-language-centre?id=f7754766-f1fa-4577-bdae-f2f0643385ab"
+    },
+    {
+      "name": "Burren College of Art",
+      "short": "BCA",
+      "type": "private-college",
+      "aliases": [],
+      "domains": [
+        {
+          "domain": "burrencollege.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.burrencollege.ie/"
+        }
+      ],
+      "source": "https://irq.ie/providers/burren-college-of-art?id=992a15fd-44c2-4dd7-8b5d-74bb37f17b4e"
+    },
+    {
+      "name": "Carlow College, St. Patrick's",
+      "type": "college",
+      "aliases": [
+        "Carlow College",
+        "St Patrick's, Carlow College",
+        "St. Patrick's College, Carlow"
+      ],
+      "domains": [
+        {
+          "domain": "carlowcollege.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://carlowcollege.ie/media/Office-365-Teams-Student-Intro.pdf"
+        }
+      ],
+      "source": "https://irq.ie/providers/carlow-college-st-patrick-s?id=a179825a-983d-412b-af9f-8fb0067a0940"
+    },
+    {
+      "name": "CCT College Dublin",
+      "short": "CCT",
+      "type": "private-college",
+      "aliases": [
+        "College of Computing Technology"
+      ],
+      "domains": [
+        {
+          "domain": "cct.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.cct.ie/contact/"
+        }
+      ],
+      "source": "https://irq.ie/providers/cct-college-dublin?id=fec9ea7a-ace4-42c7-9fd5-7fccb6f0a53a"
+    },
+    {
+      "name": "Chevron College Ltd",
+      "type": "private-college",
+      "aliases": [
+        "Chevron College",
+        "Chevron Training"
+      ],
+      "domains": [
+        {
+          "domain": "chevrontraining.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://chevrontraining.ie/contact/"
+        },
+        {
+          "domain": "chevroncollege.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://chevrontraining.ie/contact/"
+        }
+      ],
+      "source": "https://irq.ie/providers/chevron-college-ltd?id=3ffa5cd6-9968-45c4-9e88-261bfa3f64b3"
+    },
+    {
+      "name": "Childrens Therapy Centre",
+      "short": "CTC",
+      "type": "private-college",
+      "aliases": [],
+      "domains": [],
+      "source": "https://irq.ie/providers/childrens-therapy-centre?id=2ff47889-4344-441d-8c3e-49044fa40882"
+    },
+    {
+      "name": "City College Dublin",
+      "type": "private-college",
+      "aliases": [
+        "City Colleges",
+        "City Education Group",
+        "CCD"
+      ],
+      "domains": [
+        {
+          "domain": "citycollegedublin.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://citycollegedublin.ie/"
+        }
+      ],
+      "source": "https://irq.ie/providers/city-college-dublin?id=694759b4-1321-4623-867b-786abd4a1a0d"
+    },
+    {
+      "name": "Clanwilliam Institute",
+      "type": "private-college",
+      "aliases": [
+        "Clanwilliam"
+      ],
+      "domains": [
+        {
+          "domain": "clanwilliam.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://clanwilliam.ie/contact-us/"
+        }
+      ],
+      "source": "https://irq.ie/providers/clanwilliam-institute?id=cb5d2c4a-2cdf-4c54-a115-f61073678573"
+    },
+    {
+      "name": "Dorset College",
+      "type": "private-college",
+      "aliases": [
+        "Dorset College Dublin"
+      ],
+      "domains": [
+        {
+          "domain": "dorset.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://dorset.ie/home/contact-us/"
+        }
+      ],
+      "source": "https://irq.ie/providers/dorset-college?id=fa19ac3f-52d7-4997-80c4-abd01ba7b89e"
+    },
+    {
+      "name": "Dublin Business School",
+      "short": "DBS",
+      "type": "private-college",
+      "aliases": [],
+      "domains": [
+        {
+          "domain": "dbs.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.dbs.ie/about-dbs/contact-us"
+        },
+        {
+          "domain": "mydbs.ie",
+          "use": "students",
+          "confirmed": true,
+          "source": "https://students.dbs.ie/computer-services"
+        }
+      ],
+      "source": "https://irq.ie/providers/dublin-business-school?id=d6e963fe-c9bc-43df-80bd-24b5326bec48"
+    },
+    {
+      "name": "Dublin City University",
+      "short": "DCU",
+      "type": "university",
+      "aliases": [
+        "Ollscoil Chathair Bhaile Átha Cliath",
+        "St Patrick's College, Drumcondra",
+        "Mater Dei Institute of Education",
+        "Church of Ireland College of Education",
+        "DCU Institute of Education"
+      ],
+      "domains": [
+        {
+          "domain": "dcu.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://www.dcu.ie/alumni_switch_FAQs"
+        }
+      ],
+      "source": "https://irq.ie/providers/dublin-city-university?id=fb940fd1-404c-4d59-87ae-afc6383f0e2e"
+    },
+    {
+      "name": "Dublin International Study Centre",
+      "short": "DISC",
+      "type": "private-college",
+      "aliases": [
+        "Dublin ISC"
+      ],
+      "domains": [],
+      "source": "https://irq.ie/providers/dublin-international-study-centre?id=597023e7-a0b8-45fd-8150-603689356810"
+    },
+    {
+      "name": "Dundalk Institute of Technology",
+      "short": "DkIT",
+      "type": "college",
+      "aliases": [
+        "Institiúid Teicneolaíochta Dhún Dealgan"
+      ],
+      "domains": [
+        {
+          "domain": "dkit.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://www.dkit.ie/system/files/2025-08/Student-Services-Handbook-2025-Web.pdf"
+        }
+      ],
+      "source": "https://irq.ie/providers/dundalk-institute-of-technology?id=2ce4fcdd-6d2b-48d7-bd86-046c85325a84"
+    },
+    {
+      "name": "Dún Laoghaire Institute of Art, Design and Technology",
+      "short": "IADT",
+      "type": "college",
+      "aliases": [
+        "Dun Laoghaire Institute of Art and Design & Technology",
+        "Institiúid Ealaíne, Deartha agus Teicneolaíochta Dhún Laoghaire"
+      ],
+      "domains": [
+        {
+          "domain": "iadt.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://iadt.ie/services/information-services/faq/"
+        }
+      ],
+      "source": "https://irq.ie/providers/dun-laoghaire-institute-of-art-design-and-technology?id=9f0a18fc-4dcf-41e1-b77e-34d1f020914e"
+    },
+    {
+      "name": "Gaelchultúr Teoranta",
+      "type": "private-college",
+      "aliases": [
+        "Gaelchultúr"
+      ],
+      "domains": [
+        {
+          "domain": "gaelchultur.com",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.gaelchultur.com/en/contact-us"
+        }
+      ],
+      "source": "https://irq.ie/providers/gaelchult-r-teoranta?id=0d8d076e-f0ed-428b-809f-c1a963b0e5c9"
+    },
+    {
+      "name": "Galway Business School",
+      "short": "GBS",
+      "type": "private-college",
+      "aliases": [],
+      "domains": [
+        {
+          "domain": "galwaybusinessschool.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.galwaybusinessschool.ie/contact/"
+        }
+      ],
+      "source": "https://irq.ie/providers/galway-business-school?id=7e72ced9-b744-4a1f-b026-a646baae5978"
+    },
+    {
+      "name": "Griffith College",
+      "type": "private-college",
+      "aliases": [
+        "Griffith",
+        "Griffith College Dublin",
+        "Griffith College Cork",
+        "Griffith College Limerick",
+        "GCD"
+      ],
+      "domains": [
+        {
+          "domain": "griffith.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://www.griffith.ie/help/moodle"
+        },
+        {
+          "domain": "gcd.ie",
+          "use": "staff",
+          "confirmed": false,
+          "status": "old domain, not known if it still receives mail",
+          "source": "https://gcd.ie/"
+        }
+      ],
+      "source": "https://irq.ie/providers/griffith-college?id=82e9befe-ea37-4801-a6a6-59e3df81d985"
+    },
+    {
+      "name": "Hibernia College",
+      "type": "private-college",
+      "aliases": [
+        "Hibernia",
+        "Coláiste Hibernia"
+      ],
+      "domains": [
+        {
+          "domain": "hiberniacollege.net",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.hiberniacollege.com/contact-us/"
+        },
+        {
+          "domain": "hiberniacollege.com",
+          "use": "staff",
+          "confirmed": false,
+          "source": "https://www.hiberniacollege.com/"
+        }
+      ],
+      "source": "https://irq.ie/providers/hibernia-college?id=dcec8a26-2203-4a30-9991-c636382a260e"
+    },
+    {
+      "name": "Holmes Institute Dublin",
+      "short": "HID",
+      "type": "private-college",
+      "aliases": [
+        "Holmes Institute"
+      ],
+      "domains": [
+        {
+          "domain": "hid.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.hid.ie/"
+        }
+      ],
+      "source": "https://irq.ie/providers/holmes-institute-dublin?id=a198e21a-7a61-4122-beee-03a44d818d84"
+    },
+    {
+      "name": "IBAT College Dublin",
+      "short": "IBAT",
+      "type": "private-college",
+      "aliases": [],
+      "domains": [
+        {
+          "domain": "ibat.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://my.ibat.ie/helpdesk/show/initial-online-class-instructions"
+        }
+      ],
+      "source": "https://irq.ie/providers/ibat-college-dublin?id=9e078b12-8888-417d-9231-10cc83ea10b0"
+    },
+    {
+      "name": "ICD Business School",
+      "short": "ICD",
+      "type": "private-college",
+      "aliases": [
+        "International College Dublin"
+      ],
+      "domains": [
+        {
+          "domain": "icd.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.icd.ie/contact-us/"
+        }
+      ],
+      "source": "https://irq.ie/providers/icd-business-school?id=cb9e0038-e0ee-412b-88d3-cbcde5de5023"
+    },
+    {
+      "name": "ICEP Europe",
+      "short": "ICEP",
+      "type": "private-college",
+      "aliases": [],
+      "domains": [
+        {
+          "domain": "icepe.eu",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.icepe.eu/contact-us"
+        }
+      ],
+      "source": "https://irq.ie/providers/icep-europe?id=f69cbc0e-923a-43f2-9556-e2c185bcdba5"
+    },
+    {
+      "name": "IICP Education and Training Limited",
+      "short": "IICP",
+      "type": "private-college",
+      "aliases": [
+        "IICP College",
+        "Institute of Integrative Counselling and Psychotherapy"
+      ],
+      "domains": [
+        {
+          "domain": "iicp.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.iicp.ie/contact-us/"
+        }
+      ],
+      "source": "https://irq.ie/providers/iicp-education-and-training-limited?id=5dfbb720-4537-49d1-920f-692f510bfda2"
+    },
+    {
+      "name": "Independent College",
+      "type": "private-college",
+      "aliases": [
+        "Independent College Dublin"
+      ],
+      "domains": [
+        {
+          "domain": "independentcollege.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.independentcollege.ie/contact-us/"
+        }
+      ],
+      "source": "https://irq.ie/providers/independent-college?id=f9c0d6c9-0bc5-440d-9deb-d392ce146da9"
+    },
+    {
+      "name": "Innopharma Labs Ltd",
+      "type": "private-college",
+      "aliases": [
+        "Innopharma Education",
+        "Innopharma"
+      ],
+      "domains": [
+        {
+          "domain": "innopharmalabs.com",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.innopharmaeducation.com/contact-us"
+        },
+        {
+          "domain": "innopharmaeducation.com",
+          "use": "staff",
+          "confirmed": false,
+          "source": "https://www.innopharmaeducation.com/"
+        }
+      ],
+      "source": "https://irq.ie/providers/innopharma-labs-ltd?id=85318ca4-520c-444d-8232-9ef371ccf211"
+    },
+    {
+      "name": "Institute of Banking",
+      "short": "IOB",
+      "type": "private-college",
+      "aliases": [],
+      "domains": [
+        {
+          "domain": "iob.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://iob.ie/info/student-info"
+        }
+      ],
+      "source": "https://irq.ie/providers/institute-of-banking?id=041a19d6-f3d5-4080-9cbd-a1850d86cb6a"
+    },
+    {
+      "name": "Institute of Public Administration",
+      "short": "IPA",
+      "type": "private-college",
+      "aliases": [
+        "An Foras Riaracháin"
+      ],
+      "domains": [
+        {
+          "domain": "ipa.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.ipa.ie/contact-us/"
+        }
+      ],
+      "source": "https://irq.ie/providers/institute-of-public-administration?id=90aca4de-dbf1-4889-b6b9-f9ac06a1deb8"
+    },
+    {
+      "name": "International College for Personal and Professional Development",
+      "short": "ICPPD",
+      "type": "private-college",
+      "aliases": [],
+      "domains": [
+        {
+          "domain": "icppd.com",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://icppd.com/contact-us/"
+        }
+      ],
+      "source": "https://irq.ie/providers/international-college-for-personal-and-professional-development?id=dcd608a2-420f-4bf1-9a88-34167b47fc8e"
+    },
+    {
+      "name": "International School of Business",
+      "short": "ISB",
+      "type": "private-college",
+      "aliases": [
+        "ISB Dublin"
+      ],
+      "domains": [
+        {
+          "domain": "isb.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.isb.ie/contact"
+        }
+      ],
+      "source": "https://irq.ie/providers/international-school-of-business?id=1eada235-c146-45b2-b69b-cb4878a766a8"
+    },
+    {
+      "name": "Irish College of Humanities and Applied Sciences",
+      "short": "ICHAS",
+      "type": "private-college",
+      "aliases": [
+        "Irish College of Humanities and Applied Sciences Limited"
+      ],
+      "domains": [
+        {
+          "domain": "ichas.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://ichas.ie/contact-us/"
+        }
+      ],
+      "source": "https://irq.ie/providers/irish-college-of-humanities-and-applied-sciences-limited?id=81c75f92-678a-4ef5-a9ce-b4b0c55238e3"
+    },
+    {
+      "name": "Marino Institute of Education",
+      "short": "MIE",
+      "type": "college",
+      "aliases": [
+        "Institiúid Oideachais Marino"
+      ],
+      "domains": [
+        {
+          "domain": "mie.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://www.mie.ie/media/vnletxpm/guidelines-on-email-internet-use-in-mie.pdf"
+        }
+      ],
+      "source": "https://irq.ie/providers/marino-institute-of-education?id=86869b43-6cf1-4ea1-aa10-46f8081af7e3"
+    },
+    {
+      "name": "Mary Immaculate College",
+      "short": "MIC",
+      "type": "college",
+      "aliases": [
+        "Mary Immaculate College Limerick",
+        "Coláiste Mhuire gan Smál",
+        "MIC Thurles",
+        "St Patrick's College, Thurles"
+      ],
+      "domains": [
+        {
+          "domain": "mic.ul.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://www.mic.ul.ie/sites/default/files/2026-05/Student%20Email%20Updated.pdf"
+        }
+      ],
+      "source": "https://irq.ie/providers/mary-immaculate-college-limerick?id=3687c8a8-75e0-4e50-9859-090e9ce4fd33"
+    },
+    {
+      "name": "Maynooth University",
+      "short": "MU",
+      "type": "university",
+      "aliases": [
+        "National University of Ireland, Maynooth",
+        "NUI Maynooth",
+        "NUIM",
+        "Ollscoil Mhá Nuad"
+      ],
+      "domains": [
+        {
+          "domain": "mu.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.maynoothuniversity.ie/it-services/faqs"
+        },
+        {
+          "domain": "mumail.ie",
+          "use": "students",
+          "confirmed": true,
+          "source": "https://www.maynoothuniversity.ie/computer-centre/email/student-email-upgrade"
+        },
+        {
+          "domain": "nuim.ie",
+          "use": "staff",
+          "confirmed": false,
+          "status": "old domain, not known if it still receives mail",
+          "source": "https://www.maynoothuniversity.ie/sites/default/files/assets/document/Change%20Email%20Signature%20to%20mu.ie_July%202017_1.pdf"
+        }
+      ],
+      "source": "https://irq.ie/providers/maynooth-university?id=1c8500ab-afa9-427c-8913-8d12f0b482e1"
+    },
+    {
+      "name": "Munster Technological University",
+      "short": "MTU",
+      "type": "technological-university",
+      "aliases": [
+        "Ollscoil Teicneolaíochta na Mumhan",
+        "Cork Institute of Technology",
+        "CIT",
+        "Institute of Technology Tralee",
+        "IT Tralee",
+        "MTU Cork",
+        "MTU Kerry"
+      ],
+      "domains": [
+        {
+          "domain": "mtu.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://lta.mtu.ie/staff-email"
+        },
+        {
+          "domain": "mymtu.ie",
+          "use": "students",
+          "confirmed": true,
+          "source": "https://web.archive.org/web/20250715123146/https://servicedesk.cit.ie/support/solutions/articles/4000197815-how-do-i-log-into-mtu-computers-windows-and-office-365-applications"
+        },
+        {
+          "domain": "mycit.ie",
+          "use": "students",
+          "confirmed": true,
+          "source": "https://web.archive.org/web/20251108100750/https://servicedesk.cit.ie/support/solutions/articles/137512-mtu-student-email-how-do-i-log-into-my-student-email-"
+        },
+        {
+          "domain": "cit.ie",
+          "use": "staff",
+          "confirmed": true,
+          "status": "old domain, not known if it still receives mail",
+          "source": "https://web.archive.org/web/20220925214213/https://servicedesk.cit.ie/support/solutions/articles/137512-mtu-student-email"
+        },
+        {
+          "domain": "ittralee.ie",
+          "use": "staff (old IT Tralee domain, staff.ittralee.ie)",
+          "confirmed": false,
+          "status": "old domain, not known if it still receives mail"
+        }
+      ],
+      "source": "https://irq.ie/providers/munster-technological-university?id=65cd4b26-9592-4d38-a489-f25962a17b69"
+    },
+    {
+      "name": "National College of Art and Design",
+      "short": "NCAD",
+      "type": "college",
+      "aliases": [
+        "Coláiste Náisiúnta Ealaíne is Deartha"
+      ],
+      "domains": [
+        {
+          "domain": "ncad.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://www.ncad.ie/staff/it-support/collaboration-tools/ncad-google-apps-for-education/ncad-email"
+        }
+      ],
+      "source": "https://irq.ie/providers/national-college-of-art-and-design?id=8d0f3861-a489-457e-b50d-25920fadf063"
+    },
+    {
+      "name": "National College of Ireland",
+      "short": "NCI",
+      "type": "college",
+      "aliases": [
+        "National College of Industrial Relations",
+        "Catholic Workers' College"
+      ],
+      "domains": [
+        {
+          "domain": "ncirl.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://www.ncirl.ie/Students/New-Students/Full-time-Registration-and-Orientation"
+        }
+      ],
+      "source": "https://irq.ie/providers/national-college-of-ireland?id=61d9b611-7543-41f0-8f56-5bf08ee4287e"
+    },
+    {
+      "name": "PCI College",
+      "short": "PCI",
+      "type": "private-college",
+      "aliases": [],
+      "domains": [
+        {
+          "domain": "pcicollege.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://www.pcicollege.ie/about-us/policies/terms-conditions/"
+        }
+      ],
+      "source": "https://irq.ie/providers/pci-college?id=036c067b-8c13-4ec8-ba34-ffa2d2e47141"
+    },
+    {
+      "name": "RCSI University of Medicine and Health Sciences",
+      "short": "RCSI",
+      "type": "college",
+      "aliases": [
+        "Royal College of Surgeons in Ireland",
+        "RCSI Ollscoil an Leighis agus na hEolaíochtaí Sláinte"
+      ],
+      "domains": [
+        {
+          "domain": "rcsi.com",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://www.rcsi.com/alumni/rcsi-for-life"
+        },
+        {
+          "domain": "rcsi.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.rcsi.com/dublin/contact-us"
+        }
+      ],
+      "source": "https://irq.ie/providers/rcsi-university-of-medicine-and-health-sciences?id=bd6712c7-c214-45e4-9056-a0364a7432bf"
+    },
+    {
+      "name": "Royal Irish Academy of Music",
+      "short": "RIAM",
+      "type": "college",
+      "aliases": [],
+      "domains": [
+        {
+          "domain": "riam.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://www.riam.ie/sites/default/files/media/file-uploads/2019-09/Quick%20Start%20to%20Office%20365.pdf"
+        }
+      ],
+      "source": "https://irq.ie/providers/royal-irish-academy-of-music?id=217344f8-24bb-40b3-acdb-09155e6830d0"
+    },
+    {
+      "name": "Saint Nicholas Montessori College Ireland",
+      "short": "SNMCI",
+      "type": "private-college",
+      "aliases": [
+        "St Nicholas Montessori College",
+        "St Nicholas Montessori Society of Ireland"
+      ],
+      "domains": [
+        {
+          "domain": "smsi.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://smsi.ie/transcript-request/"
+        },
+        {
+          "domain": "snmci.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://smsi.ie/donate/"
+        }
+      ],
+      "source": "https://irq.ie/providers/saint-nicholas-montessori-college-ireland?id=bf9b4554-8e8c-4316-a669-9ea9c88e0b77"
+    },
+    {
+      "name": "Setanta College",
+      "type": "private-college",
+      "aliases": [
+        "Setanta"
+      ],
+      "domains": [
+        {
+          "domain": "setantacollege.com",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://web.archive.org/web/20260116094709/https://www.setantacollege.com/student-services/"
+        }
+      ],
+      "source": "https://irq.ie/providers/setanta-college?id=1fa2fa60-d557-405a-8a68-5df6be14b5c1"
+    },
+    {
+      "name": "South East Technological University",
+      "short": "SETU",
+      "type": "technological-university",
+      "aliases": [
+        "Ollscoil Teicneolaíochta an Oirdheiscirt",
+        "Waterford Institute of Technology",
+        "WIT",
+        "Institute of Technology Carlow",
+        "IT Carlow"
+      ],
+      "domains": [
+        {
+          "domain": "setu.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://techcentral.setu.ie/computer-services-carlow/support-and-services"
+        },
+        {
+          "domain": "wit.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "status": "old domain, still receives mail",
+          "source": "https://setu.ie/Craft/assets/general/SETU-Newsletter_April-25th.pdf"
+        },
+        {
+          "domain": "itcarlow.ie",
+          "use": "staff",
+          "confirmed": true,
+          "status": "old domain, still receives mail",
+          "source": "https://setu.ie/Craft/assets/general/SETU-Newsletter_April-25th.pdf"
+        }
+      ],
+      "source": "https://irq.ie/providers/south-east-technological-university?id=5e2525a8-f602-4dc3-971a-9e518b39acdb"
+    },
+    {
+      "name": "SQT Training Limited",
+      "short": "SQT",
+      "type": "private-college",
+      "aliases": [
+        "SQT Training"
+      ],
+      "domains": [
+        {
+          "domain": "sqt-training.com",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.sqt-training.com/moodle-support/"
+        }
+      ],
+      "source": "https://irq.ie/providers/sqt-training-limited?id=74f95779-1ffd-4201-a118-a43341383721"
+    },
+    {
+      "name": "St Patrick's Pontifical University, Maynooth",
+      "short": "SPPU",
+      "type": "college",
+      "aliases": [
+        "St Patrick's Pontifical University",
+        "Pontifical University of Maynooth",
+        "St Patrick's College, Maynooth",
+        "Maynooth College",
+        "Ollscoil Phontaifiúil Phádraig, Maigh Nuad"
+      ],
+      "domains": [
+        {
+          "domain": "spcm.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.maynoothuniversity.ie/it-services/staff"
+        },
+        {
+          "domain": "spcmail.ie",
+          "use": "students",
+          "confirmed": true,
+          "source": "https://www.maynoothuniversity.ie/it-services/students"
+        }
+      ],
+      "source": "https://irq.ie/providers/st-patrick-s-pontifical-university?id=99632d96-a72e-47c0-9faf-f55e8ba0cb75"
+    },
+    {
+      "name": "Technological University Dublin",
+      "short": "TU Dublin",
+      "type": "technological-university",
+      "aliases": [
+        "TUD",
+        "Ollscoil Teicneolaíochta Bhaile Átha Cliath",
+        "Dublin Institute of Technology",
+        "DIT",
+        "Institute of Technology Blanchardstown",
+        "ITB",
+        "IT Blanchardstown",
+        "Institute of Technology Tallaght",
+        "IT Tallaght",
+        "ITT Dublin"
+      ],
+      "domains": [
+        {
+          "domain": "tudublin.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.tudublin.ie/connect/technology-services/email/"
+        },
+        {
+          "domain": "mytudublin.ie",
+          "use": "students",
+          "confirmed": true,
+          "source": "https://www.tudublin.ie/connect/technology-services/email/"
+        },
+        {
+          "domain": "dit.ie",
+          "use": "staff",
+          "confirmed": true,
+          "status": "old domain, not known if it still receives mail",
+          "source": "https://web.archive.org/web/20191030145725/https://www.dit.ie/ContactUs"
+        },
+        {
+          "domain": "mydit.ie",
+          "use": "students",
+          "confirmed": false,
+          "status": "old domain, not known if it still receives mail"
+        },
+        {
+          "domain": "itb.ie",
+          "use": "staff",
+          "confirmed": true,
+          "status": "old domain, not known if it still receives mail",
+          "source": "https://web.archive.org/web/20181129221855/http://www.itb.ie/"
+        },
+        {
+          "domain": "it-tallaght.ie",
+          "use": "staff",
+          "confirmed": true,
+          "status": "old domain, not known if it still receives mail",
+          "source": "https://web.archive.org/web/20180523120429/http://www.it-tallaght.ie:80/contactus"
+        },
+        {
+          "domain": "ittdublin.ie",
+          "use": "staff",
+          "confirmed": false,
+          "status": "old domain, not known if it still receives mail"
+        }
+      ],
+      "source": "https://irq.ie/providers/technological-university-dublin?id=764e4d0c-7476-4fc1-96bc-40914b5163a3"
+    },
+    {
+      "name": "Technological University of the Shannon: Midlands Midwest",
+      "short": "TUS",
+      "type": "technological-university",
+      "aliases": [
+        "Technological University of the Shannon",
+        "Technological University Shannon: Midlands Midwest",
+        "Ollscoil Teicneolaíochta na Sionainne: Lár Tíre, An tIarthar Láir",
+        "Athlone Institute of Technology",
+        "AIT",
+        "Limerick Institute of Technology",
+        "LIT"
+      ],
+      "domains": [
+        {
+          "domain": "tus.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://tus.ie/it-services/systems-integration/staff/"
+        }
+      ],
+      "source": "https://irq.ie/providers/technological-university-of-the-shannon?id=80e964b3-f05f-4c49-826c-dd5900492a7c"
+    },
+    {
+      "name": "The American College Dublin",
+      "short": "ACD",
+      "type": "private-college",
+      "aliases": [
+        "Irish American University",
+        "IAMU"
+      ],
+      "domains": [
+        {
+          "domain": "iamu.edu",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://acd.iamu.edu/student-life/helpful-resources/"
+        },
+        {
+          "domain": "acdireland.edu",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://iamu.edu/wp-content/uploads/2023/04/ACD-Study-Abroad-Brochure.pdf"
+        }
+      ],
+      "source": "https://irq.ie/providers/the-american-college-dublin?id=3a745f19-0bfe-4621-bf42-ff6deed66631"
+    },
+    {
+      "name": "The Open Training College",
+      "short": "OTC",
+      "type": "private-college",
+      "aliases": [],
+      "domains": [
+        {
+          "domain": "opentrainingcollege.com",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://opentrainingcollege.com/contact-us/"
+        }
+      ],
+      "source": "https://irq.ie/providers/the-open-training-college?id=1128aaf9-0343-44cb-b8e2-d9af74848c6e"
+    },
+    {
+      "name": "Trinity College Dublin",
+      "short": "TCD",
+      "type": "university",
+      "aliases": [
+        "Trinity",
+        "Trinity College Dublin, the University of Dublin",
+        "University of Dublin",
+        "Coláiste na Tríonóide, Baile Átha Cliath"
+      ],
+      "domains": [
+        {
+          "domain": "tcd.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://www.tcd.ie/itservices/our-services/student-email/"
+        }
+      ],
+      "source": "https://irq.ie/providers/trinity-college-dublin-university-of-dublin?id=b0b82815-eeba-45e2-ac0b-be61d7232a75"
+    },
+    {
+      "name": "University College Cork",
+      "short": "UCC",
+      "type": "university",
+      "aliases": [
+        "Coláiste na hOllscoile Corcaigh"
+      ],
+      "domains": [
+        {
+          "domain": "ucc.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://www.ucc.ie/en/sit/new-to-student-it/"
+        }
+      ],
+      "source": "https://irq.ie/providers/university-college-cork?id=40a1a053-36d6-48c5-8f95-2a103239dcfa"
+    },
+    {
+      "name": "University College Dublin",
+      "short": "UCD",
+      "type": "university",
+      "aliases": [
+        "An Coláiste Ollscoile, Baile Átha Cliath"
+      ],
+      "domains": [
+        {
+          "domain": "ucd.ie",
+          "use": "staff",
+          "confirmed": true,
+          "source": "https://www.ucd.ie/itservices/ourservices/communicationcollaboration/emailcommunications/gmail/"
+        },
+        {
+          "domain": "ucdconnect.ie",
+          "use": "students",
+          "confirmed": true,
+          "source": "https://www.ucd.ie/itservices/ourservices/communicationcollaboration/emailcommunications/gmail/"
+        }
+      ],
+      "source": "https://irq.ie/providers/university-college-dublin?id=d58c8b89-b7e2-47b0-9b34-b33efdc97ae6"
+    },
+    {
+      "name": "University of Galway",
+      "type": "university",
+      "aliases": [
+        "NUI Galway",
+        "National University of Ireland, Galway",
+        "NUIG",
+        "Ollscoil na Gaillimhe",
+        "Shannon College of Hotel Management"
+      ],
+      "domains": [
+        {
+          "domain": "universityofgalway.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://universityofgalway.ie/information-solutions-services/domainnamechange/"
+        },
+        {
+          "domain": "nuigalway.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "status": "old domain, still receives mail",
+          "source": "https://universityofgalway.ie/information-solutions-services/domainnamechange/"
+        },
+        {
+          "domain": "ollscoilnagaillimhe.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://universityofgalway.ie/information-solutions-services/domainnamechange/"
+        },
+        {
+          "domain": "shannoncollege.com",
+          "use": "staff",
+          "confirmed": false,
+          "status": "old domain, not known if it still receives mail",
+          "source": "https://www.universityofgalway.ie/shannoncollege/"
+        }
+      ],
+      "source": "https://irq.ie/providers/university-of-galway?id=02b21c33-f186-4a03-bc1b-b95a58b625a9"
+    },
+    {
+      "name": "University of Limerick",
+      "short": "UL",
+      "type": "university",
+      "aliases": [
+        "Ollscoil Luimnigh"
+      ],
+      "domains": [
+        {
+          "domain": "ul.ie",
+          "use": "students and staff",
+          "confirmed": true,
+          "source": "https://www.ul.ie/itd/student-it-services/student-email-and-microsoft-365-apps"
+        }
+      ],
+      "source": "https://irq.ie/providers/university-of-limerick?id=6689d711-908b-4bb8-a609-b703d5b13952"
+    }
+  ]
+}

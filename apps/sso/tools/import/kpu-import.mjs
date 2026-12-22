@@ -25,7 +25,7 @@ import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { DEFAULT_ENDPOINT, ImportError, Logto, Neon, domainList, pgEnv, plan, readRows, withDisplay } from './lib.mjs';
+import { DEFAULT_ENDPOINT, ImportError, Logto, Neon, institutionList, pgEnv, plan, readRows, withDisplay } from './lib.mjs';
 
 const USAGE = 'Usage: node kpu-import.mjs --file <members.csv> [--apply]';
 
@@ -112,7 +112,7 @@ export async function main(argv, deps = {}) {
     const logto = deps.logto ?? new Logto(endpoint);
     const dbEnv = pgEnv(env.PPI_IMPORT_DB_URL); // checked also when a test brings its own Neon
     const neon = deps.neon ?? new Neon(dbEnv, { psql: env.PPI_PSQL || 'psql' });
-    const domains = deps.domains ?? domainList.loadDomains();
+    const institutions = deps.institutions ?? institutionList.load();
 
     // 3. What exists already (reads only).
     await logto.signIn(env.PPI_IMPORT_APP_ID, env.PPI_IMPORT_APP_SECRET);
@@ -128,7 +128,7 @@ export async function main(argv, deps = {}) {
       }
     }
     const lookup = logtoById.size ? await neon.lookup(emails, [...logtoByEmail.values(), ...logtoById.values()].map((u) => u.id)) : first;
-    const p = plan(rows, { logtoByEmail, logtoById, lookup, domains, today });
+    const p = plan(rows, { logtoByEmail, logtoById, lookup, institutions, today });
 
     // 4. The plan, counts and line numbers only.
     const all = [...p.creates, ...p.updates];
@@ -142,8 +142,12 @@ export async function main(argv, deps = {}) {
     log(`  Marked verified in Neon:      ${all.length}`);
     log(`  Display copy in customData:   ${all.length}`);
     if (p.outsideList.length) {
-      log(`  Campus email not in docs/university-domains.txt (imported anyway; check): ${p.outsideList.length}`);
+      log(`  Campus email on no domain in docs/institutions.json (imported anyway; check): ${p.outsideList.length}`);
       log(`    lines ${p.outsideList.join(', ')}`);
+    }
+    if (p.unmatched.length) {
+      log(`  University not in docs/institutions.json (imported with the university empty): ${p.unmatched.length}`);
+      log(`    lines ${p.unmatched.join(', ')}`);
     }
     if (p.skips.length) {
       log(`  Skipped, for IT to check: ${p.skips.length}`);
