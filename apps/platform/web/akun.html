@@ -57,8 +57,8 @@
           <div class="extra field">
             <label for="b1-alt-email">Email alternatif</label>
             <input id="b1-alt-email" name="alt-email" type="email" autocomplete="email" maxlength="254">
-            <span class="verified" data-alt-verified hidden>✓ terverifikasi</span>
           </div>
+          <p class="extra verified" data-alt-verified hidden>✓ Kode benar. Jika email ini sudah dipakai untuk masuk ke akun PPI Irlandia lain, email ini tidak bisa dipakai untuk masuk ke akun ini.</p>
           <p class="note"><em>Email ini bisa digunakan juga untuk login setelah email kampus terverifikasi.</em></p>
           <p><button type="button" data-alt-send>Kirim kode verifikasi</button></p>
           <div class="extra code" data-code hidden>
@@ -132,8 +132,8 @@
           <div class="field">
             <label for="set-alt-email">Email alternatif</label>
             <input id="set-alt-email" name="alt-email" type="email" autocomplete="email" maxlength="254">
-            <span class="verified" data-alt-verified hidden>✓ terverifikasi</span>
           </div>
+          <p class="extra verified" data-alt-verified hidden>✓ Kode benar. Jika email ini sudah dipakai untuk masuk ke akun PPI Irlandia lain, email ini tidak bisa dipakai untuk masuk ke akun ini.</p>
           <p class="note" data-alt-signin hidden>Email ini sedang dipakai untuk masuk. Untuk mengubah atau menghapusnya, ganti dulu email untuk masuk ke email kampus.</p>
           <p class="note"><em>Email ini bisa digunakan juga untuk login setelah email kampus terverifikasi.</em> Kosongkan kolom lalu tekan Simpan untuk menghapusnya.</p>
           <p><button type="button" data-alt-send>Kirim kode verifikasi</button></p>
@@ -176,6 +176,7 @@
           <p class="radio"><label><input type="radio" name="signin" value="campus"> <output data-email="campus" class="email"></output> · ✓ terverifikasi · Email kampus</label></p>
           <p class="radio"><label><input type="radio" name="signin" value="alternative"> <output data-email="alternative" class="email"></output> · ✓ terverifikasi · Email alternatif</label></p>
         </fieldset>
+        <p class="extra hint" data-alt-warning hidden>Jika email ini sudah dipakai untuk masuk ke akun PPI Irlandia lain, penggantian akan ditolak setelah kode diperiksa.</p>
         <p class="buttons"><button type="submit" class="primary">Simpan</button></p>
         <p class="note"><em>Email alternatif bisa digunakan juga untuk login setelah email kampus terverifikasi.</em></p>
         <div class="extra code" data-code hidden>

@@ -175,3 +175,23 @@ test('"Periksa dan perbaiki data saya" is a fixed mailto with no personal data',
   }
   assert.ok(!/@|\+\d|\d{4}/.test(body), 'no email, phone or year in the body');
 });
+
+// Texts outside the notice, approved word for word by the IT lead in
+// #platform on 2026-12-22: an alternative email that another account signs
+// in with (Logto refuses the switch; the page cannot see other accounts).
+const APPROVED = {
+  checked: '✓ Kode benar. Jika email ini sudah dipakai untuk masuk ke akun PPI Irlandia lain, email ini tidak bisa dipakai untuk masuk ke akun ini.',
+  warning: 'Jika email ini sudah dipakai untuk masuk ke akun PPI Irlandia lain, penggantian akan ditolak setelah kode diperiksa.',
+  inUse: 'Email ini sudah dipakai untuk masuk ke akun PPI Irlandia lain, jadi tidak dapat dipakai di sini. Email untuk masuk Anda tidak berubah. Butuh bantuan? Hubungi ppi.irlandia@ppi.id.',
+};
+const text = (html) => html.replace(/<[^>]+>/g, '').trim();
+
+test('alternative email texts are the approved wording', () => {
+  const checked = all(akun, 'data-alt-verified');
+  assert.equal(checked.length, 2, 'B1 and Pengaturan');
+  for (const html of checked) assert.equal(text(html), APPROVED.checked);
+  const warning = all(element(akun, /<form id="d"[\s\S]*?<\/form>/), 'data-alt-warning');
+  assert.equal(warning.length, 1);
+  assert.equal(text(warning[0]), APPROVED.warning);
+  assert.ok(read('../../web/akun.js').includes(`emailInUse: '${APPROVED.inUse}'`));
+});

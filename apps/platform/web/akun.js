@@ -58,7 +58,9 @@ const ERRORS = {
   wrongCode: 'Kode salah atau sudah kedaluwarsa. Periksa lagi, atau kirim ulang kode.',
   tooMany: 'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.',
   emailRefused: 'Alamat email ini tidak dapat dipakai.',
-  emailInUse: 'Email ini sudah dipakai akun lain. Hubungi ppi.irlandia@ppi.id.',
+  // Approved by the IT lead on 2026-12-22 (#platform), like the alternative
+  // email texts in akun.html (data-alt-verified, data-alt-warning).
+  emailInUse: 'Email ini sudah dipakai untuk masuk ke akun PPI Irlandia lain, jadi tidak dapat dipakai di sini. Email untuk masuk Anda tidak berubah. Butuh bantuan? Hubungi ppi.irlandia@ppi.id.',
   send: 'Kode belum terkirim. Coba lagi nanti.',
   save: 'Data belum tersimpan. Coba lagi nanti.',
 };
@@ -211,11 +213,25 @@ function showVerification(scope, roles) {
   }
 }
 
+/** True when the member signs in with their alternative email. */
+function alternativeSignsIn({ customData, primaryEmail }) {
+  const alternative = readAlternativeEmail(customData);
+  return alternative !== null && normalizeEmail(primaryEmail) === alternative;
+}
+
+/** Logto refused the new sign-in email: another account signs in with it. */
+class EmailInUse extends Error {}
+
+function switchMessage(error) {
+  if (error instanceof EmailInUse) return ERRORS.emailInUse;
+  return error instanceof Refused ? codeError(error) : ERRORS.save;
+}
+
 function codeError(error) {
   if (error instanceof Refused) {
     if (error.status === 429) return ERRORS.tooMany;
     if (error.status === 400) return ERRORS.wrongCode;
-    if (error.status === 422) return ERRORS.emailInUse;
+    if (error.status === 422) return ERRORS.emailRefused;
   }
   return ERRORS.send;
 }
@@ -324,7 +340,8 @@ function alternativeEmail(scope, api, onSessionEnded) {
 
   const refresh = () => {
     const typed = normalizeEmail(input.value);
-    badge.hidden = !(typed && typed === confirmed);
+    // Not while it signs in: Logto already accepted it for this account.
+    badge.hidden = locked || !(typed && typed === confirmed);
     sendButton.hidden = input.value.trim() === '' || typed === confirmed;
   };
   input.addEventListener('input', () => {
@@ -491,6 +508,14 @@ async function main() {
   const settingsAlt = alternativeEmail(settings.querySelector('.alt-email'), api, fail);
   const switcher = byId('d');
   const switchBox = codeBox(switcher.querySelector('[data-code]'), api, fail);
+  // Before any code is sent: switching to an address another account signs
+  // in with is refused only at the end, after both codes.
+  const switchWarning = switcher.querySelector('[data-alt-warning]');
+  const showSwitchWarning = () => {
+    const onAlternative = alternativeSignsIn(profile);
+    switchWarning.hidden = switcher.elements.signin.value !== 'alternative' || onAlternative;
+  };
+  switcher.addEventListener('change', showSwitchWarning);
 
   /** Pengaturan, from what Logto has now. */
   const showSettings = (current) => {
@@ -513,6 +538,7 @@ async function main() {
     switcher.querySelector('[data-email="campus"]').textContent = campus ?? '';
     switcher.querySelector('[data-email="alternative"]').textContent = alternative ?? '';
     switcher.elements.signin.value = onAlternative ? 'alternative' : 'campus';
+    showSwitchWarning();
     byId('reminder').hidden = !showGraduationReminder(customData, primaryEmail);
     byId('b1').hidden = true;
     byId('pengaturan').hidden = false;
@@ -714,7 +740,12 @@ async function main() {
         `Untuk memastikan ini Anda, kode verifikasi dikirim ke ${fresh.primaryEmail}.`,
       );
       const newId = await switchBox.ask(target, `Sekarang kode verifikasi dikirim ke ${target}.`);
-      await api.setSignInEmail(target, identityId, newId);
+      try {
+        await api.setSignInEmail(target, identityId, newId);
+      } catch (refusal) {
+        // 422: another account signs in with this address (Logto checks).
+        throw refusal instanceof Refused && refusal.status === 422 ? new EmailInUse() : refusal;
+      }
       showSettings(await api.read());
       done.hidden = false;
     } catch (switchError) {
@@ -722,7 +753,7 @@ async function main() {
         await fail(switchError);
       } else if (!(switchError instanceof Cancelled)) {
         setStatus('');
-        showError(error, switchError instanceof Refused ? codeError(switchError) : ERRORS.save);
+        showError(error, switchMessage(switchError));
       }
     } finally {
       button.disabled = false;
