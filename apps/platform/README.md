@@ -26,7 +26,7 @@ browser ──sign in (PKCE, scopes custom_data email roles)──> sso.ppiirlan
   (`/akun/pengaturan`) changes all of it, and switches the sign-in email
   (part D). A later graduation or a different study level waits for IT
   (MEM-02). The information bar (part C) shows once per browser. Wording: the
-  approved notice v1.2, word for word (`tests/unit/wording.test.js`). Data
+  approved notice v1.3, word for word (`tests/unit/wording.test.js`). Data
   model: [member-data.md](../sso/docs/member-data.md).
 - **No database, no secrets, no cookies.** Who sees what lives in Logto:
   roles and their permissions ([docs/access-rules.md](docs/access-rules.md)).
