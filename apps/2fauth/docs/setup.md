@@ -21,7 +21,7 @@ These resources are managed by the PPI Irlandia admin, not by this repo.
 | Neon | PostgreSQL 18, Frankfurt | Database `twofauth`, owner role for the app. Use the **direct** host (not `-pooler`). |
 | Secret Manager | see the table below | Values never go into the repo, chat or logs. |
 | Deploy identity | Workload Identity Federation + a deployer service account | For GitHub Actions. No stored Google keys. |
-| Backups | see [backup-restore.md](backup-restore.md) | Job, schedule, bucket, read-only role, age key. |
+| Backups | see [backup-restore.md](backup-restore.md) | GitHub Actions workflow `2fauth-backup` (environment `2fauth-backup`), bucket, service account, Workload Identity provider `twofauth-backup`, read-only role, age key. |
 | Log exclusion | `ppi-ie-2fauth-requests` on the `_Default` sink | **Required before the service is public** ([section 3, step 5](#3-first-admin-private-through-the-proxy)). Needs `roles/logging.configWriter`. |
 
 ### Secrets (Secret Manager)
@@ -95,8 +95,9 @@ these **variables** (they are identifiers, not secrets):
 
 The deployer service account needs: Artifact Registry writer on
 `ppi-ie-apps`, reader on `ppi-ie-dockerhub`, Cloud Run developer on the
-service and on the backup job, `iam.serviceAccountUser` on the runtime
-service accounts, and nothing else. It must **not** be allowed to change IAM
+service, `iam.serviceAccountUser` on the runtime service account, and nothing
+else (the backup runs in GitHub Actions with its own service account, see
+[backup-restore.md](backup-restore.md)). It must **not** be allowed to change IAM
 policies, so a deploy can never make the service public.
 
 ## 2. First deploy (private)

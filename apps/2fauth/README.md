@@ -28,8 +28,9 @@ rebuilt process manager, no composer; see [docs/updates.md](docs/updates.md)).
   switched off by email.
 - Logs: warning level and above only, no secrets or personal data (checked
   in CI).
-- Encrypted daily backups ([`backup/`](backup)), with a read-only database
-  role created with SQL and checked by the job before every backup.
+- Encrypted daily backups ([`backup/`](backup)) by the GitHub Actions
+  workflow `2fauth-backup`, with a read-only database role created with SQL
+  and checked before every backup.
 
 ## Folder
 

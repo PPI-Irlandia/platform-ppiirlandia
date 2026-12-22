@@ -31,7 +31,6 @@ jobs:
       PROJECT: ${{ vars.GCP_PROJECT_ID }}
       REGION: europe-west1
       SERVICE: ppi-ie-2fauth
-      BACKUP_JOB: ppi-ie-2fauth-backup
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,7 +49,9 @@ jobs:
           [ -n "$PROJECT" ] || { echo "GCP_PROJECT_ID is not set"; exit 1; }
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
           mirror="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-dockerhub"
-          for f in apps/2fauth/Dockerfile apps/2fauth/backup/Dockerfile; do
+          # The backup image is not deployed: the 2fauth-backup workflow
+          # builds it on each run.
+          for f in apps/2fauth/Dockerfile; do
             # Every FROM line (multi-stage builds have several) must be pinned
             # by digest, move to the mirror, and keep the same digest.
             before="$(grep '^FROM ' "$f" | sed 's/.*@//')"
@@ -61,18 +62,14 @@ jobs:
             [ "$before" = "$after" ] || { echo "$f: digest changed"; exit 1; }
           done
 
-      - name: Build and push images
+      - name: Build and push the image
         id: images
         run: |
           set -eu
           repo="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-apps"
-          for name in 2fauth 2fauth-backup; do
-            ctx=apps/2fauth; [ "$name" = 2fauth-backup ] && ctx=apps/2fauth/backup
-            docker build -t "${repo}/${name}:${GITHUB_SHA}" "$ctx"
-            docker push "${repo}/${name}:${GITHUB_SHA}"
-          done
+          docker build -t "${repo}/2fauth:${GITHUB_SHA}" apps/2fauth
+          docker push "${repo}/2fauth:${GITHUB_SHA}"
           echo "app=$(docker inspect --format '{{index .RepoDigests 0}}' "${repo}/2fauth:${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
-          echo "backup=$(docker inspect --format '{{index .RepoDigests 0}}' "${repo}/2fauth-backup:${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
 
       # gcloud cannot turn a secret variable into a plain one in one deploy.
       # When env.yaml now sets something the live service reads from Secret
@@ -108,15 +105,3 @@ jobs:
             --set-secrets="$secrets" \
             --quiet
           echo "Deployed \`$APP_IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Update the backup job image (if the job exists)
-        env:
-          BACKUP_IMAGE: ${{ steps.images.outputs.backup }}
-        run: |
-          set -eu
-          if gcloud run jobs describe "$BACKUP_JOB" --project="$PROJECT" --region="$REGION" --format='value(name)' > /dev/null 2>&1; then
-            gcloud run jobs update "$BACKUP_JOB" --project="$PROJECT" --region="$REGION" --image="$BACKUP_IMAGE" --quiet
-            echo "Backup job image: \`$BACKUP_IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::notice::Backup job $BACKUP_JOB does not exist yet (docs/backup-restore.md). Skipped."
-          fi

@@ -50,15 +50,16 @@ library could contain personal data; treat Cloud Logging as personal data.
 | age key custodian | Can decrypt backups (not the 2FA secrets inside, without APP_KEY) | Offline key |
 | APP_KEY escrow holders (2 people, not the age key custodian) | The key that decrypts 2FA secrets | Offline |
 | GitHub / CI | Code and **fake** test data only | Public repository |
+| Backup job (GitHub Actions `2fauth-backup`, daily 03:00 Dublin time): `twofauth_backup` role (Neon) and the `ppi-ie-2fauth-backup` service account | `twofauth_backup`: reads every table, changes nothing ([`backup/readonly-role.sql`](../backup/readonly-role.sql)). The dump is encrypted in memory to the age key before it is written. The service account can only add files to the backup bucket (no list, read, delete or overwrite) ([backup-restore.md](backup-restore.md)) | `TWOFAUTH_BACKUP_DB_URL`, only in the `2fauth-backup` environment, runs only from `main`; Google access through Workload Identity, only from that environment |
 
 ## Third parties (processors and recipients)
 
 | Who | What for | Location | Personal data |
 | --- | --- | --- | --- |
-| Google Cloud (Cloud Run, Secret Manager, Artifact Registry, Cloud Storage, Cloud Logging, Cloud Scheduler) | Hosting, secrets, backups, logs | europe-west1 (Belgium) | Everything passes through; backups encrypted; request logs |
+| Google Cloud (Cloud Run, Secret Manager, Artifact Registry, Cloud Storage, Cloud Logging) | Hosting, secrets, backups, logs | europe-west1 (Belgium) | Everything passes through; backups encrypted; request logs |
 | Neon | PostgreSQL database | Frankfurt (EU) | All app data (2FA secrets encrypted) |
 | Brevo | Sending email (SMTP relay) | EU (France) | Recipient email, reset link (contains the email), anonymous click and open tracking, 1-month logs |
-| GitHub | Source code, CI | US/global | None from the app (fake test data only) |
+| GitHub | Source code, CI, daily backup (`2fauth-backup`) | US/global | The backup job reads the whole database on a GitHub-hosted runner, in memory only (2FA secrets stay encrypted with APP_KEY); the backup leaves the runner only age-encrypted. Logs: backup file name and size only. CI uses fake test data only |
 | Icon sources: jsDelivr CDN, GitHub (2fa.directory, dashboard-icons) | Logo for a 2FA account, **only when a user asks** for one (automatic fetching is off) | Global CDN | The service name searched, sent from the server; no user data |
 
 Docker Hub (through the Artifact Registry mirror) supplies the official
