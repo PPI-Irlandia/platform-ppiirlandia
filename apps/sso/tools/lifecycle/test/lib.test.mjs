@@ -134,9 +134,14 @@ test('plan: unverified sign-ups are deleted after 3 months, with an anonymous st
   assert.deepEqual(p.deletes.sort(), ['fakeuser-old', 'fakeuser-old-2']);
   assert.deepEqual(p.neon.markDeleting.sort(), ['fakeuser-old', 'fakeuser-old-2']);
   assert.deepEqual(p.neon.addMembers.filter((m) => m.user_id.startsWith('fakeuser-old')).map((m) => m.verified), [false, false]);
-  assert.deepEqual(p.neon.stats, [{ university: null, study_level: 'bachelor', year: 2027, county: 'Galway' }]);
+  // fakeuser-old-2 gave no graduation year: its row has an empty year, and
+  // no county (no consent).
+  assert.deepEqual(p.neon.stats.sort((a, b) => (b.year ?? 0) - (a.year ?? 0)), [
+    { university: null, study_level: 'bachelor', year: 2027, county: 'Galway' },
+    { university: null, study_level: null, year: null, county: null },
+  ]);
   const c = p.counts;
-  assert.deepEqual([c.unverifiedDeleted, c.statsRows, c.statsNoYear, c.waiting, c.waitingOutsideList], [2, 1, 1, 3, 1]);
+  assert.deepEqual([c.unverifiedDeleted, c.statsRows, c.statsNoYear, c.waiting, c.waitingOutsideList], [2, 2, 1, 3, 1]);
 });
 
 test('plan: a deletion that did not finish is retried, unless IT gave a role since', () => {

@@ -30,8 +30,8 @@ no packages; `psql` for Neon.
      `biasa` for a programme of 12 months or more and `luar_biasa` below;
    - unverified self sign-ups 3 months after sign-up (no role, not imported,
      no override): one anonymous `ppi.member_stats` row (graduation year,
-     university, study level, county only with consent; no row when the
-     graduation year is unknown), then marked `deleting`;
+     empty when unknown; university, study level, county only with consent),
+     then marked `deleting`;
    - corrections IT decided more than 30 days ago are deleted.
 4. Logto `customData`, read again just before each write: removes keys not in
    member-data.md section 2, phone or county without a given consent, and the

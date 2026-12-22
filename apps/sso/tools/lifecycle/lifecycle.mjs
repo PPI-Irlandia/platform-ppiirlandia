@@ -73,7 +73,7 @@ function report(c, log) {
   line('Retried (deletion did not finish last time)', c.deleteRetry);
   line('Kept: IT gave a role while deleting (for IT)', c.deletingHasRole);
   line('Anonymous statistics rows', c.statsRows);
-  line('No statistics row: graduation year unknown', c.statsNoYear);
+  line('  of which without a graduation year', c.statsNoYear);
   log('Counted only, nothing done yet');
   line('Self sign-ups waiting for verification (no role)', c.waiting);
   line('  of them with an email outside the university list', c.waitingOutsideList);

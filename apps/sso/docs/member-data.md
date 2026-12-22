@@ -321,7 +321,8 @@ asked for by email. Other study changes do not wait: the job applies them to
 and with the account.
 
 **`ppi.member_stats`**: anonymous records (MEM-11): `university`,
-`study_level`, `year`, `county` (only if the member had consented). No ID,
+`study_level`, `year` (the graduation year; empty when the member never
+gave one), `county` (only if the member had consented). No ID,
 name, email, phone or exact date. Kept permanently. Only counts leave the
 database, with groups under 5 merged into "Lainnya" (MEM-12).
 
@@ -397,8 +398,8 @@ flowchart LR
 new accounts, verification, emails, consents (official time), study details
 and corrections, membership type, optional data, unverified self sign-ups
 (with their statistics row), and clean-up of decided corrections after 30
-days. A statistics row needs a graduation year (the column is required): a
-deleted sign-up that never gave one gets no row, and the run counts it.
+days. A deleted sign-up that never gave a graduation year still gets a
+statistics row, with an empty year (decided by IT), and the run counts it.
 
 **Counted only, not acted on yet** (they need emails through Brevo or the B2
 screen): end of membership 5 years after graduation, inactivity warnings,
@@ -437,8 +438,8 @@ How it runs (same idea as `sso-log-purge`):
    (section 1b); the platform never connects to Neon.
 2. ~~How IT reviews `ppi.member_corrections`~~: decided, SQL in the admin
    session for now ([corrections.md](corrections.md)); no console page yet.
-3. ~~`year` in `ppi.member_stats`~~: decided, the graduation year. Still
-   open: a deleted sign-up without a graduation year gets no row today.
+3. ~~`year` in `ppi.member_stats`~~: decided, the graduation year; empty
+   when the member never gave one (the row is still added).
 4. ~~The import of initial data (MEM-13)~~: built,
    [`tools/import/`](../tools/import/README.md); run by the IT lead only, never
    by a bot. Still open: when, after the blockers in the README are cleared.

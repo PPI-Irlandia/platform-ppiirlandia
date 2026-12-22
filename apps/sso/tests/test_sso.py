@@ -971,7 +971,9 @@ class SsoTests(unittest.TestCase):
         res = lifecycle_cli(mode="apply", confirm="6")
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("Accounts deleted: 6.", res.stdout)
-        self.assertRegex(res.stdout, r"No statistics row: graduation year unknown: +6\n")
+        self.assertRegex(res.stdout, r"Anonymous statistics rows: +6\n")
+        self.assertRegex(res.stdout, r"of which without a graduation year: +6\n")
+        self.assertEqual(query("select count(*) from ppi.member_stats where year is null"), "6")
         self.assertEqual(query("select count(*) from users where id like 'fake-life-b%'"), "0")
 
     def test_89_lifecycle_prints_no_member_data_or_secrets(self) -> None:

@@ -290,25 +290,24 @@ export function plan({ users, neon, institutions, today, now }) {
 
     const override = m?.status_override === true;
     // Unverified self sign-ups: deleted 3 months after sign-up, with one
-    // anonymous statistics row (MEM-11) when the graduation year is known.
+    // anonymous statistics row (MEM-11); its year is empty when the
+    // graduation year is unknown.
     if (!hasRole && !m?.verified && m?.source !== 'imported' && !override && addMonths(u.createdAt, UNVERIFIED_MONTHS) <= t) {
       if (!m) out.addMembers.push({ user_id: u.id, verified: false });
       out.markDeleting.push(u.id);
       deletes.push(u.id);
       counts.unverifiedDeleted += 1;
       const graduation = m?.expected_graduation ?? cd.display.expectedGraduation;
-      const year = graduation ? Number(graduation.slice(0, 4)) : 0;
-      if (year >= 2000 && year <= 2200) { // the table's check
-        out.stats.push({
-          university: m?.university ?? cd.display.university,
-          study_level: m?.study_level ?? cd.display.studyLevel,
-          year,
-          county: cd.consents.county?.given === true && cd.county ? cd.county : null,
-        });
-        counts.statsRows += 1;
-      } else {
-        counts.statsNoYear += 1;
-      }
+      const parsed = graduation ? Number(graduation.slice(0, 4)) : 0;
+      const year = parsed >= 2000 && parsed <= 2200 ? parsed : null; // the table's check
+      out.stats.push({
+        university: m?.university ?? cd.display.university,
+        study_level: m?.study_level ?? cd.display.studyLevel,
+        year,
+        county: cd.consents.county?.given === true && cd.county ? cd.county : null,
+      });
+      counts.statsRows += 1;
+      if (year === null) counts.statsNoYear += 1;
       continue;
     }
 
