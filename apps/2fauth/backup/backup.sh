@@ -24,7 +24,7 @@ case "${AGE_RECIPIENT:-}" in
   age1*) ;;
   *) fail "AGE_RECIPIENT must be an age public key (age1...)" ;;
 esac
-[ -n "${BACKUP_DIR:-}" ] && [ -d "$BACKUP_DIR" ] || fail "BACKUP_DIR is missing or not a folder"
+[ -d "${BACKUP_DIR:-}" ] || fail "BACKUP_DIR is missing or not a folder"
 
 # Refuse to run as a role that can change data. On Neon, roles made in the
 # console, API or CLI are members of neon_superuser (docs/backup-restore.md).
