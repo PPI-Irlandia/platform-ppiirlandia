@@ -20,7 +20,7 @@ anything is read from Logto or Neon.
 | --- | --- | --- |
 | `name` | Full name, as it should show in Logto | `Fake Member Satu` |
 | `campus_email` | The university address; matched without letter case | `fake-ppi-test-01@tcd.ie` |
-| `university` | University name | `Trinity College Dublin` |
+| `university` | University name, mapped to its official name in [institutions.json](../../docs/institutions.json) (a short name such as `TCD` works too) | `Trinity College Dublin` |
 | `study_level` | `foundation`, `bachelor`, `master`, `phd` or `other` (also `S1`, `S2`, `S3`, `undergraduate`, `masters`, `doctorate`) | `master` |
 | `expected_graduation` | Year and month, `YYYY-MM` (a full date is cut to its month) | `2027-09` |
 
@@ -38,7 +38,8 @@ keep the header). Up to 5000 rows.
 | Every case above, last | Logto `customData.display`: campus email, university, study level, expected graduation (the member's copy for display; the rest of `customData` stays as it is). Neon stays the official record; nothing is decided from this copy |
 | Graduated more than 5 years ago (membership ended, MEM-08) | Skipped, listed for IT |
 | The email is someone's alternative email, or belongs to two accounts, or the account already has another campus email | Skipped, listed for IT (by line number) |
-| Campus email not in [university-domains.txt](../../docs/university-domains.txt) | Imported, and its line number listed so IT can check |
+| University name not on [institutions.json](../../docs/institutions.json) (compared without case, accents or punctuation, also short names such as `TCD`) | Imported **with the university empty** (an already recorded university stays), and its line number listed. Add the campus to the list by pull request, then run the file again |
+| Campus email on no domain in [institutions.json](../../docs/institutions.json) | Imported, and its line number listed so IT can check |
 
 It prints **counts and line numbers only**, never a name, email or other
 value, also not in errors.
@@ -52,7 +53,7 @@ nothing is made twice, and the display copy is simply written again.
 1. **Node.js 22 or newer** and **psql 16 or newer** (`psql --version`;
    needed for `sslrootcert=system`). On macOS: `brew install node libpq`.
 2. A copy of this repository (only `apps/sso/tools/` and
-   `apps/sso/docs/university-domains.txt` are used; no `npm install`).
+   `apps/sso/docs/institutions.json` are used; no `npm install`).
 3. The admin session has run [`sql/ppi-members.sql`](../../sql/ppi-members.sql)
    ([setup.md](../../docs/setup.md) step 8a). Check: Neon has the schema `ppi`
    with `ppi.members`.

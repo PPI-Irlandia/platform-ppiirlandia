@@ -439,6 +439,18 @@ class SsoTests(unittest.TestCase):
         )
         self.assertEqual(json.loads(out), {"members_added": 1, "members_updated": 0, "emails_added": 1, "emails_verified": 0})
         self.assertEqual(query("select email || ' ' || kind from ppi.member_emails where user_id = 'fake-member-2'"), "fake-two@example.com campus")
+        # A university name not on docs/institutions.json comes as null: the
+        # recorded university stays.
+        out = query(
+            "select row_to_json(r) from ppi.import_verified('[{\"user_id\":\"fake-member-2\",\"email\":\"fake-two@example.com\","
+            "\"university\":null,\"study_level\":\"phd\",\"expected_graduation\":\"2031-09-01\"}]') r",
+            user="ppi_member_data",
+        )
+        self.assertEqual(json.loads(out), {"members_added": 0, "members_updated": 1, "emails_added": 0, "emails_verified": 0})
+        self.assertEqual(
+            query("select university || ' ' || study_level from ppi.members where user_id = 'fake-member-2'", user="ppi_member_data"),
+            "Fake University phd",
+        )
         query("insert into ppi.member_consents (user_id, choice, given, version, recorded_at) values ('fake-member-2', 'notice', true, '1.1', now())", user="ppi_member_data")
         # Deleting the Logto account deletes its rows (cascade).
         query("delete from users where id = 'fake-member-2'")

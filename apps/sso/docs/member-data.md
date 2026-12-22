@@ -98,7 +98,7 @@ card or LoA, and IT gives a role: that is the verification. No app ever
 offers an upload, photo capture or any other way to send proof; email (and
 WhatsApp, if the member gave a phone number) only arrange the meeting
 (notice v1.2 section 4). Emails outside
-[university-domains.txt](university-domains.txt) are flagged for a closer
+the domains in [institutions.json](institutions.json) are flagged for a closer
 look (the list never verifies anyone). Signing up never creates or changes
 membership (AD Pasal 18(3)). Unverified self sign-ups are deleted 3 months
 after sign-up (notice section 6).
@@ -194,7 +194,7 @@ campus email signs in.
 | `phone` | E.164 text, like `+353870000000` | Only while `consents.phone.given` is true |
 | `county` | One of the 26 counties: Carlow, Cavan, Clare, Cork, Donegal, Dublin, Galway, Kerry, Kildare, Kilkenny, Laois, Leitrim, Limerick, Longford, Louth, Mayo, Meath, Monaghan, Offaly, Roscommon, Sligo, Tipperary, Waterford, Westmeath, Wexford, Wicklow | Only while `consents.county.given` is true |
 | `alternativeEmail` | `{address, at}`, address lowercased, at most 254 characters | Optional (legitimate interest, notice section 2). Saved by the page after the member typed the code sent to it. Not proof (section 1a). Removing it deletes it in the same save |
-| `display` | `{campusEmail, university, studyLevel, expectedGraduation, at}`; `university` 1 to 200 characters, `studyLevel` one of `foundation`, `bachelor`, `master`, `phd`, `other`, `expectedGraduation` `YYYY-MM` | The member's **copy for display** of the study details (section 1b). Written by the import tool, the page and the lifecycle job. Never phone or county. Neon is the official record |
+| `display` | `{campusEmail, university, studyLevel, expectedGraduation, at}`; `university` an official name from [institutions.json](institutions.json) or absent (the pages show a value not on the list as empty; nothing else is trusted from this copy, SEC-03), `studyLevel` one of `foundation`, `bachelor`, `master`, `phd`, `other`, `expectedGraduation` `YYYY-MM` | The member's **copy for display** of the study details (section 1b). Written by the import tool, the page and the lifecycle job. Never phone or county. Neon is the official record |
 | `requests.<field>` | `{value, at}`; field `expectedGraduation` (`YYYY-MM`, later than `display`) or `studyLevel` | Changes that wait for IT (section 1b). The job queues them and removes them once IT decided. The member can take one back before then |
 
 Rules for every app:
@@ -285,7 +285,7 @@ agents have no database access). No other Neon project, $0.
 | `verified_at` | timestamp, null while waiting for IT | Import tool (at once) / lifecycle job (when IT gave a role) |
 | `eligible` | boolean, not null | IT only (MEM-05) |
 | `membership_type` | `biasa` / `luar_biasa`, null when ended | IT (AD Pasal 18) |
-| `university` | text, up to 200 characters | Import tool, IT; the member's change (job applies it) |
+| `university` | text, up to 200 characters: an official name from [institutions.json](institutions.json), so statistics group correctly; null when not known | Import tool (a KPU name not on the list is left empty, an existing value kept), IT; the member's change (job applies it, only a name on the list) |
 | `study_level` | `foundation` / `bachelor` / `master` / `phd` / `other` | Import tool, IT; a different level waits for IT |
 | `expected_graduation` | date (month) | Import tool, IT; an earlier or same date from the member (job applies it), a later one waits for IT |
 | `programme_start`, `programme_months` | date, whole months | IT; a different length waits for IT |

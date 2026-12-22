@@ -5,7 +5,7 @@
 
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import domainList from '../university-domains.js';
+import institutionList from '../institutions.js';
 
 export const COLUMNS = ['name', 'campus_email', 'university', 'study_level', 'expected_graduation'];
 export const ROLES = { student: 'student', alumni: 'alumni', alumniNetwork: 'alumni-network' };
@@ -115,7 +115,9 @@ export function readRows(text, { today = new Date() } = {}) {
     const email = get('campus_email').toLowerCase();
     if (email.length > 128 || !EMAIL.test(email)) bad.push('campus_email is not an email address');
     const university = get('university').replace(/\s+/g, ' ');
-    if (!university || university.length > 200 || CONTROL.test(university)) bad.push('university is empty or too long');
+    // Mapped to the official name in plan(); a name not on the list is
+    // imported with the university empty.
+    if (university.length > 200 || CONTROL.test(university)) bad.push('university is too long');
     const level = LEVELS.get(get('study_level').toLowerCase());
     if (!level) bad.push(`study_level must be one of ${[...new Set(LEVELS.values())].join(', ')} (or S1, S2, S3)`);
     const g = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(get('expected_graduation'));
@@ -156,14 +158,20 @@ export function roleFor(graduation, today = new Date()) {
  *  - logtoById: Map(id -> { id, name, roleNames }) for accounts found through
  *    ppi.member_emails only
  *  - lookup: ppi.import_lookup() result
- * Returns { creates, updates, skips, outsideList }.
+ *  - institutions: docs/institutions.json, parsed (institutionList.load())
+ * Returns { creates, updates, skips, outsideList, unmatched }: outsideList
+ * and unmatched are line numbers (campus email on no listed domain; a
+ * university name not on the list, imported with the university empty).
  */
-export function plan(rows, { logtoByEmail, logtoById, lookup, domains, today = new Date() }) {
+export function plan(rows, { logtoByEmail, logtoById, lookup, institutions, today = new Date() }) {
   const known = new Map(lookup.emails.map((e) => [e.email, e]));
   const campus = new Map(lookup.campus.map((c) => [c.user_id, c.email]));
-  const out = { creates: [], updates: [], skips: [], outsideList: [] };
+  const domains = institutions.institutions.flatMap((i) => i.domains.map((d) => d.domain));
+  const names = institutionList.nameIndex(institutions);
+  const out = { creates: [], updates: [], skips: [], outsideList: [], unmatched: [] };
   const usedBy = new Map();
-  for (const row of rows) {
+  for (const input of rows) {
+    const row = { ...input, university: institutionList.matchInstitution(input.university, names) };
     const role = roleFor(row.graduation, today);
     if (!role) {
       out.skips.push({ line: row.line, why: 'graduated more than 5 years ago: membership has ended' });
@@ -184,9 +192,10 @@ export function plan(rows, { logtoByEmail, logtoById, lookup, domains, today = n
       out.skips.push({ line: row.line, why: 'the email is recorded for an account that is not in Logto' });
       continue;
     }
-    const outside = !domainList.isUniversityEmail(row.email, domains);
+    const outside = !institutionList.isUniversityEmail(row.email, domains);
     if (!user) {
       if (outside) out.outsideList.push(row.line);
+      if (!row.university) out.unmatched.push(row.line);
       out.creates.push({ ...row, role });
       continue;
     }
@@ -200,6 +209,7 @@ export function plan(rows, { logtoByEmail, logtoById, lookup, domains, today = n
     }
     usedBy.set(user.id, row.line);
     if (outside) out.outsideList.push(row.line);
+    if (!row.university) out.unmatched.push(row.line);
     const hasMemberRole = Object.values(ROLES).some((r) => user.roleNames.includes(r));
     out.updates.push({
       ...row,
@@ -219,14 +229,18 @@ const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
  * study details (docs/member-data.md, section 2): what B1 and Pengaturan
  * show and pre-fill. Neon stays the official record; nothing is decided from
  * this copy. Every other key (consents, phone, county, requests...) is kept
- * as it is. `now`: ISO 8601 UTC.
+ * as it is. `now`: ISO 8601 UTC. A row without a university (its name was not
+ * on docs/institutions.json) keeps the university already shown, if any;
+ * Neon does the same (ppi.import_verified).
  */
 export function withDisplay(customData, row, now) {
   const data = isObject(customData) ? { ...customData } : {};
+  const before = isObject(data.display) ? data.display : {};
+  const university = row.university ?? (typeof before.university === 'string' ? before.university : undefined);
   data.schema = 1;
   data.display = {
     campusEmail: row.email,
-    university: row.university,
+    ...(university === undefined ? {} : { university }),
     studyLevel: row.studyLevel,
     expectedGraduation: row.graduation.slice(0, 7),
     at: now,
@@ -471,4 +485,4 @@ export class Neon {
   }
 }
 
-export { domainList };
+export { institutionList };

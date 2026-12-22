@@ -3,6 +3,23 @@
 
 import { ImportError } from '../lib.mjs';
 
+// A small made-up stand-in for docs/institutions.json.
+export const FAKE_INSTITUTIONS = {
+  checked: '2026-12-22',
+  sources: [{ name: 'Fake source', url: 'https://example.test/list' }],
+  institutions: [
+    {
+      name: 'Trinity College Dublin', short: 'TCD', type: 'university', aliases: ['Trinity College Dublin, the University of Dublin'],
+      domains: [{ domain: 'tcd.ie', use: 'students and staff', confirmed: true }], source: 'https://example.test/tcd',
+    },
+    {
+      name: 'University College Dublin', short: 'UCD', type: 'university', aliases: [],
+      domains: [{ domain: 'ucd.ie', use: 'staff', confirmed: true }, { domain: 'ucdconnect.ie', use: 'students', confirmed: true }],
+      source: 'https://example.test/ucd',
+    },
+  ],
+};
+
 export class FakeLogto {
   constructor({ users = [], roles = ['student', 'alumni', 'alumni-network', 'board'] } = {}) {
     this.users = new Map(users.map((u) => [u.id, { roleNames: [], name: null, ...u }]));
@@ -96,7 +113,8 @@ export class FakeNeon {
     for (const row of rows) {
       const m = this.members.get(row.user_id);
       if (m) {
-        Object.assign(m, { verified: true, eligible: true, university: row.university, study_level: row.study_level, expected_graduation: row.expected_graduation });
+        // Like ppi.import_verified: no university (not on the list) keeps the recorded one.
+        Object.assign(m, { verified: true, eligible: true, university: row.university ?? m.university, study_level: row.study_level, expected_graduation: row.expected_graduation });
         r.members_updated += 1;
       } else {
         this.members.set(row.user_id, { user_id: row.user_id, source: 'imported', verified: true, eligible: true, university: row.university, study_level: row.study_level, expected_graduation: row.expected_graduation });

@@ -72,8 +72,8 @@ admin ──IAP──────> ppi-ie-sso-admin (super-sso.ppiirlandia.com) 
 | `sql/ppi-members.sql` | Member tables in schema `ppi` (IT-held data, consents, statistics) and their one limited role `ppi_member_data` ([member-data.md](docs/member-data.md#3-neon-schema-ppi-it-held-data)) |
 | `tools/import/` | KPU import tool, run only by the IT lead on their own computer (MEM-13, [README](tools/import/README.md)) |
 | `config/logto.yaml` | Logto apps, API resources, roles, sign-in page, sign-in page texts and Account API settings, as code ([settings-as-code.md](docs/settings-as-code.md)) |
-| `docs/university-domains.txt` | University email domains in Ireland: flags self sign-ups outside it for IT, never verifies anyone (MEM-14) |
-| `tools/university-domains.js` | Reads that list and matches an address (exact domain or a subdomain) |
+| `docs/institutions.json` | The one list of higher-education institutions in Ireland: official names (the university field offers only these; the import tool maps KPU names to them) and email domains (self sign-ups outside them are flagged for IT; the list never verifies anyone, MEM-14). Official sources inside; changes by pull request, approved by the IT lead |
+| `tools/institutions.js` | Reads and checks that list; matches a name (any case, accents, punctuation) or an address (exact domain or a subdomain) |
 | `config/sync.mjs` | Applies `logto.yaml` through Logto's Management API (check or apply) |
 | `tests/` | Node unit tests for run.js, end-to-end tests with Docker |
 

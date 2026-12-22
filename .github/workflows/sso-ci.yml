@@ -93,7 +93,7 @@ jobs:
           node --check apps/sso/runtime/run.js
           node apps/sso/tests/test_runjs.js
           node apps/sso/tests/test_privacy.js
-          node apps/sso/tests/test_university_domains.js
+          node apps/sso/tests/test_institutions.js
       - name: KPU import tool unit tests (Node, fake data)
         run: |
           node --check apps/sso/tools/import/kpu-import.mjs

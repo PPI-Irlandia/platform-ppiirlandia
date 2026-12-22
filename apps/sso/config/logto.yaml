@@ -18,7 +18,7 @@ signInExperience:
   # can make an account with an email code, but a new account gets no role,
   # so it opens no app until IT verifies it ("menunggu verifikasi"). No
   # email-domain lock in Logto: IT flags emails outside
-  # ../docs/university-domains.txt. Signing up never makes someone a member.
+  # every domain in ../docs/institutions.json. Signing up never makes someone a member.
   signInMode: SignInAndRegister
   signUp:
     # Email and a code sent to it; no password, no user name.

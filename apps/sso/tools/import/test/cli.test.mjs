@@ -9,7 +9,7 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { main } from '../kpu-import.mjs';
-import { FakeLogto, FakeNeon } from './fakes.mjs';
+import { FAKE_INSTITUTIONS, FakeLogto, FakeNeon } from './fakes.mjs';
 
 const TODAY = new Date('2026-12-21T10:00:00Z');
 const FILE = fileURLToPath(new URL('./fake-kpu.csv', import.meta.url));
@@ -18,7 +18,6 @@ const ENV = {
   PPI_IMPORT_APP_SECRET: 'fake-secret',
   PPI_IMPORT_DB_URL: 'postgresql://ppi_member_data:FAKE-DB-PASS@ep-fake.neon.tech/logto',
 };
-const DOMAINS = ['tcd.ie', 'ucd.ie', 'ucdconnect.ie'];
 
 async function run(args, { logto = new FakeLogto(), neon = new FakeNeon(), answer, env = ENV } = {}) {
   const lines = [];
@@ -26,7 +25,7 @@ async function run(args, { logto = new FakeLogto(), neon = new FakeNeon(), answe
     env,
     logto,
     neon,
-    domains: DOMAINS,
+    institutions: FAKE_INSTITUTIONS,
     today: TODAY,
     now: () => TODAY,
     log: (s) => lines.push(s),
@@ -46,7 +45,8 @@ test('dry run by default: reads only, prints counts', async () => {
   assert.match(out, /KPU import \(dry run\): 3 row\(s\) in the file/);
   assert.match(out, /New accounts: +3/);
   assert.match(out, /Role given: student 2, alumni 1/);
-  assert.match(out, /not in docs\/university-domains\.txt .*: 1\n +lines 4/);
+  assert.match(out, /Campus email on no domain in docs\/institutions\.json .*: 1\n +lines 4/);
+  assert.match(out, /University not in docs\/institutions\.json \(imported with the university empty\): 1\n +lines 4/);
   assert.match(out, /Dry run: nothing was changed/);
   assert.deepEqual(logto.calls, ['signIn']);
   assert.equal(neon.members.size, 0);

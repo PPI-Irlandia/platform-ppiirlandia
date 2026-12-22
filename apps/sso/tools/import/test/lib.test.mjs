@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { FAKE_INSTITUTIONS } from './fakes.mjs';
 import { ImportError, Logto, Neon, jsonLiteral, parseCsv, pgEnv, plan, readRows, roleFor, runPsql, withDisplay } from '../lib.mjs';
 
 const TODAY = new Date('2026-12-21T10:00:00Z');
@@ -67,7 +68,6 @@ test('role: student, alumni once the graduation month is over, none after 5 year
 });
 
 const row = (n, email, graduation = '2027-06-01', name = `Fake ${n}`) => ({ line: n, name, email, university: 'TCD', studyLevel: 'master', graduation });
-const DOMAINS = ['tcd.ie', 'ucd.ie', 'ucdconnect.ie'];
 
 test('plan: new, matched by sign-in email, matched through ppi.member_emails, and skips', () => {
   const rows = [
@@ -101,7 +101,7 @@ test('plan: new, matched by sign-in email, matched through ppi.member_emails, an
       { user_id: 'u-oc', email: 'first@tcd.ie' },
     ],
   };
-  const p = plan(rows, { logtoByEmail, logtoById, lookup, domains: DOMAINS, today: TODAY });
+  const p = plan(rows, { logtoByEmail, logtoById, lookup, institutions: FAKE_INSTITUTIONS, today: TODAY });
   assert.deepEqual(p.creates.map((c) => [c.line, c.role]), [[2, 'student'], [10, 'student']]);
   assert.deepEqual(p.updates.map((u) => [u.line, u.userId, u.role, u.newName]), [
     [3, 'u-signin', 'alumni', 'Fake Renamed'],
@@ -116,6 +116,23 @@ test('plan: new, matched by sign-in email, matched through ppi.member_emails, an
     { line: 11, why: 'the same account as line 4' },
   ]);
   assert.deepEqual(p.outsideList, [10]);
+});
+
+test('plan: KPU university names become the official name; others are empty and listed by line', () => {
+  const names = ['trinity college dublin', ' TCD ', 'Trinity College Dublin, The University of Dublin', 'U.C.D.', 'Fake University', '', 'Trinity'];
+  const rows = names.map((university, i) => ({ ...row(i + 2, `fake-${i}@tcd.ie`), university }));
+  const p = plan(rows, { logtoByEmail: new Map(), logtoById: new Map(), lookup: { emails: [], campus: [] }, institutions: FAKE_INSTITUTIONS, today: TODAY });
+  assert.deepEqual(p.creates.map((c) => c.university), [
+    'Trinity College Dublin', 'Trinity College Dublin', 'Trinity College Dublin', 'University College Dublin', null, null, null,
+  ]);
+  assert.deepEqual(p.unmatched, [6, 7, 8]);
+  assert.equal(rows[0].university, 'trinity college dublin', 'the input rows are not changed');
+});
+
+test('an empty university is read (and later imported empty); a too long one is an error', () => {
+  const { rows, errors } = readRows(`${HEADER}Fake One,fake-ppi-test-01@tcd.ie,,master,2027-06\nFake Two,fake-ppi-test-02@tcd.ie,${'x'.repeat(201)},master,2027-06\n`, { today: TODAY });
+  assert.deepEqual(rows.map((r) => [r.line, r.university]), [[2, '']]);
+  assert.deepEqual(errors, ['line 3: university is too long']);
 });
 
 test('Neon settings come from the connection string, as variables', () => {
@@ -263,6 +280,10 @@ test('withDisplay: sets only the display copy (no phone or county), keeps the re
     display: { campusEmail: 'fake@tcd.ie', university: 'Fake University', studyLevel: 'phd', expectedGraduation: '2029-06', at: '2026-12-21T10:00:00.000Z' },
   });
   assert.equal(before.display, undefined, 'the input is not changed');
+  // No university (not on the list): the one already shown stays, or none.
+  const unmatched = { ...row, university: null };
+  assert.equal(withDisplay({ display: { university: 'Trinity College Dublin' } }, unmatched, 'now').display.university, 'Trinity College Dublin');
+  assert.ok(!('university' in withDisplay(before, unmatched, 'now').display));
   assert.deepEqual(withDisplay(null, row, 'now').schema, 1);
   assert.deepEqual(withDisplay([], row, 'now').display.studyLevel, 'phd');
 });
