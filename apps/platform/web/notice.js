@@ -121,7 +121,10 @@ export function normalizeName(input) {
   return name && name.length <= 128 && !CONTROL.test(name) ? name : null;
 }
 
-/** University: spaces collapsed, 1 to 200 characters. */
+/** University: spaces collapsed, 1 to 200 characters. The account pages
+ * offer only official names from apps/sso/docs/institutions.json (web/
+ * campus.js) and show any other value as empty; this check is the format
+ * only, so the dashboard does not need the list. */
 export function normalizeUniversity(input) {
   if (typeof input !== 'string') return null;
   const university = input.trim().replace(/\s+/g, ' ');
@@ -231,7 +234,8 @@ export function whatToAsk(customData) {
  * away and what waits for IT (MEM-02, notice v1.2 section 4). Waits: a
  * later expected graduation, or a different study level. A first value
  * (nothing shown yet) is not a change. Programme length and the campus email
- * are not on the pages.
+ * are not on the pages. A university of null means "not chosen" (the
+ * member's campus is not on the list yet): the shown one stays.
  *
  * @param {{university, studyLevel, expectedGraduation}} shown readStudy().display
  * @param {{university, studyLevel, expectedGraduation}} wanted checked values
@@ -241,7 +245,7 @@ export function whatToAsk(customData) {
 export function splitStudyChange(shown, wanted) {
   const direct = {};
   const requests = {};
-  if (wanted.university !== shown.university) direct.university = wanted.university;
+  if (wanted.university !== null && wanted.university !== shown.university) direct.university = wanted.university;
   if (wanted.studyLevel !== shown.studyLevel) {
     if (shown.studyLevel === null) direct.studyLevel = wanted.studyLevel;
     else requests.studyLevel = wanted.studyLevel;
@@ -265,7 +269,8 @@ export function splitStudyChange(shown, wanted) {
  * @param {Record<string, {given: boolean, value?: string}>} [change.choices]
  *        phone / county, with already checked values
  * @param {{university, studyLevel, expectedGraduation}} [change.study] the
- *        study details as the member wants them, already checked
+ *        study details as the member wants them, already checked; university
+ *        null keeps the shown one
  * @param {string} [change.campusEmail] the campus email to record in the
  *        display copy when it has none yet (a self sign-up's sign-in email)
  * @param {string|null} [change.alternativeEmail] an address the member
@@ -317,7 +322,9 @@ export function applyChanges(current, {
       changed = true;
     }
     if (study !== undefined) {
-      if (normalizeUniversity(study.university) !== study.university) throw new TypeError('university: not valid');
+      if (study.university !== null && normalizeUniversity(study.university) !== study.university) {
+        throw new TypeError('university: not valid');
+      }
       if (!isStudyLevel(study.studyLevel)) throw new TypeError('studyLevel: not valid');
       if (!isMonth(study.expectedGraduation, new Date(now))) throw new TypeError('expectedGraduation: not valid');
       const split = splitStudyChange(shown, study);

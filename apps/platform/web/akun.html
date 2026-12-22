@@ -34,9 +34,13 @@
             <span>Email kampus <span class="verified">· ✓ terverifikasi</span></span>
             <output id="b1-campus-email" class="email"></output>
           </div>
-          <div class="field">
-            <label for="b1-university">Universitas</label>
-            <input id="b1-university" name="university" type="text" autocomplete="organization" maxlength="200">
+          <div class="field campus" data-campus>
+            <label for="b1-university" id="b1-university-label">Universitas</label>
+            <input id="b1-university" name="university" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="b1-university-options" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" placeholder="Ketik nama kampus, misalnya TCD">
+            <ul id="b1-university-options" class="options" role="listbox" aria-labelledby="b1-university-label" hidden></ul>
+            <p class="extra none" role="status"></p>
+            <p class="extra"><button type="button" class="link" data-campus-missing aria-expanded="false" aria-controls="b1-university-help">Kampus saya tidak ada di daftar</button></p>
+            <p id="b1-university-help" class="extra hint" data-campus-help hidden>Kampus Anda belum ada di daftar? Hubungi <a href="mailto:ppi.irlandia@ppi.id">ppi.irlandia@ppi.id</a> dengan nama kampus Anda, dan kami akan menambahkannya.</p>
           </div>
           <div class="field">
             <label for="b1-level">Jenjang studi</label>
@@ -109,9 +113,13 @@
             <span>Email kampus <span class="verified">· ✓ terverifikasi</span></span>
             <output id="set-campus-email" class="email"></output>
           </div>
-          <div class="field">
-            <label for="set-university">Universitas</label>
-            <input id="set-university" name="university" type="text" autocomplete="organization" maxlength="200">
+          <div class="field campus" data-campus>
+            <label for="set-university" id="set-university-label">Universitas</label>
+            <input id="set-university" name="university" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="set-university-options" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" placeholder="Ketik nama kampus, misalnya TCD">
+            <ul id="set-university-options" class="options" role="listbox" aria-labelledby="set-university-label" hidden></ul>
+            <p class="extra none" role="status"></p>
+            <p class="extra"><button type="button" class="link" data-campus-missing aria-expanded="false" aria-controls="set-university-help">Kampus saya tidak ada di daftar</button></p>
+            <p id="set-university-help" class="extra hint" data-campus-help hidden>Kampus Anda belum ada di daftar? Hubungi <a href="mailto:ppi.irlandia@ppi.id">ppi.irlandia@ppi.id</a> dengan nama kampus Anda, dan kami akan menambahkannya.</p>
           </div>
           <div class="field">
             <label for="set-level">Jenjang studi</label>

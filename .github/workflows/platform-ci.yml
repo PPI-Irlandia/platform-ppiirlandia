@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - "apps/platform/**"
+      - "apps/sso/docs/institutions.json"
       - ".github/workflows/platform-*.yml"
       - "apps/sso/deploy/**"
       - "apps/sso/scripts/render_env.sh"

@@ -5,6 +5,14 @@
 # for the Artifact Registry Docker Hub mirror and checks that the digest stays
 # the same. Both stages use the same image, so only one needs updating.
 
+# The institution list for the university field (one list for the whole
+# repo: apps/sso/docs/institutions.json). The build gets that folder as the
+# named build context "lists", which replaces this empty stage:
+#   docker build --build-context lists=apps/sso/docs apps/platform
+# Without the flag the COPY below finds nothing and the build stops; nothing
+# is ever pulled for it.
+FROM scratch AS lists
+
 # Build stage: bundle the page script (Logto browser SDK) with esbuild, then
 # drop the build tools so only the server's runtime package (jose) is left.
 FROM docker.io/library/node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
@@ -14,6 +22,8 @@ COPY package.json package-lock.json ./
 # binary as an optional platform package, so it works without them).
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY web ./web
+# web/campus.js imports ../../sso/docs/institutions.json: /sso/docs here.
+COPY --from=lists institutions.json /sso/docs/institutions.json
 RUN npm run build \
  && npm prune --omit=dev --ignore-scripts --no-audit --no-fund
 
