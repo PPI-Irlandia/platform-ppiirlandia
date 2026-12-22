@@ -11,7 +11,7 @@ data may be imported until the blockers below are cleared.
 
 ## Blockers before any real member data
 
-1. ~~**Lawful basis**~~: decided in the approved privacy notice (now v1.1),
+1. ~~**Lawful basis**~~: decided in the approved privacy notice (now v1.2),
    written into [docs/data-map.md](docs/data-map.md#lawful-basis-privacy-notice-v11-3).
 2. ~~**Privacy notice**~~: the newest version at
    `https://sso.ppiirlandia.com/ppi/privacy`, every version at
@@ -93,7 +93,7 @@ approval), `sso-log-purge.yml` (daily).
 7. [data-map.md](docs/data-map.md): personal data, where it goes, how long.
 8. [settings-as-code.md](docs/settings-as-code.md): changing Logto apps, roles and settings through `config/logto.yaml`.
 9. [member-data.md](docs/member-data.md): member data model for all apps, Neon tables and lifecycle jobs (plan).
-10. [privacy-notice/](docs/privacy-notice/): the approved notices (current: [v1.1.md](docs/privacy-notice/v1.1.md)), consent screens, information bar and dashboard messages.
+10. [privacy-notice/](docs/privacy-notice/): the approved notices (current: [v1.2.md](docs/privacy-notice/v1.2.md)), consent screens, information bar and dashboard messages.
 
 ## Privacy notice versions
 
@@ -102,7 +102,7 @@ approval), `sso-log-purge.yml` (daily).
 | Address | Shows |
 | --- | --- |
 | `/ppi/privacy` | The newest version (the Logto sign-in page links here) |
-| `/ppi/privacy/v1.1`, `/ppi/privacy/v1.0`, … | That version exactly as published; older ones with the banner "Ini versi lama Pemberitahuan Privasi. Lihat versi terbaru" |
+| `/ppi/privacy/v1.2`, `/ppi/privacy/v1.1`, `/ppi/privacy/v1.0`, … | That version exactly as published; older ones with the banner "Ini versi lama Pemberitahuan Privasi. Lihat versi terbaru" |
 | Any other `/ppi/privacy/…` | 404 |
 
 The banner is added when the page is served, so published files never

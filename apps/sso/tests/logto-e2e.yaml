@@ -11,6 +11,7 @@ accountCenter:
   fields:
     customData: Edit
     email: Edit
+    name: Edit
 
 # Sign-in page texts. Test wording only; the real file has B3.
 customPhrases:

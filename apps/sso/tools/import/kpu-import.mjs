@@ -11,7 +11,10 @@
 // never come in. Matches existing accounts by email (Logto sign-in email and
 // ppi.member_emails) and updates them instead of making duplicates. Imported
 // accounts are verified: role student, or alumni once the expected graduation
-// has passed. Prints counts and line numbers only, never a value.
+// has passed. Last, it writes the member's own display copy of the study
+// details into their Logto customData (docs/member-data.md): what their
+// pendataan form shows. Neon stays the official record. Prints counts and
+// line numbers only, never a value.
 //
 // Needs: Node 22 or newer, psql, and these settings in the environment (never
 // on the command line): PPI_IMPORT_APP_ID, PPI_IMPORT_APP_SECRET (a temporary
@@ -22,7 +25,7 @@ import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { DEFAULT_ENDPOINT, ImportError, Logto, Neon, domainList, pgEnv, plan, readRows } from './lib.mjs';
+import { DEFAULT_ENDPOINT, ImportError, Logto, Neon, domainList, pgEnv, plan, readRows, withDisplay } from './lib.mjs';
 
 const USAGE = 'Usage: node kpu-import.mjs --file <members.csv> [--apply]';
 
@@ -137,6 +140,7 @@ export async function main(argv, deps = {}) {
     log(`    member role kept as it is:  ${p.updates.filter((u) => !u.role).length}`);
     log(`  Role given: student ${count(all, 'student')}, alumni ${count(all, 'alumni')}`);
     log(`  Marked verified in Neon:      ${all.length}`);
+    log(`  Display copy in customData:   ${all.length}`);
     if (p.outsideList.length) {
       log(`  Campus email not in docs/university-domains.txt (imported anyway; check): ${p.outsideList.length}`);
       log(`    lines ${p.outsideList.join(', ')}`);
@@ -195,6 +199,23 @@ export async function main(argv, deps = {}) {
       return 1;
     }
     log(`Neon: ${result.members_added} member row(s) added, ${result.members_updated} updated; ${result.emails_added} campus email(s) added, ${result.emails_verified} marked verified.`);
+
+    // 7. The member's display copy, after Neon (the official record). Read
+    // just before writing: Logto replaces customData whole.
+    let shown = 0;
+    try {
+      for (const x of all) {
+        const now = (deps.now ?? (() => new Date()))().toISOString();
+        await logto.setCustomData(x.userId, withDisplay(await logto.customData(x.userId), x, now));
+        shown += 1;
+      }
+    } catch (e) {
+      if (!(e instanceof ImportError)) throw e;
+      log(`Stopped writing the display copy after ${shown} of ${all.length} account(s): ${e.message}`);
+      log('Logto accounts and Neon are done. Run the same file again: it is safe to repeat.');
+      return 1;
+    }
+    log(`Display copy written for ${shown} account(s).`);
     log(`Done: ${done} account(s) imported and verified. Delete the file and the temporary Logto app when you have finished (README.md).`);
     return 0;
   } catch (e) {

@@ -12,8 +12,9 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const notice = read(`../../../sso/docs/privacy-notice/v${NOTICE_VERSION}.md`);
 const akun = read('../../web/akun.html');
 const index = read('../../web/index.html');
-// Part E (dashboard messages) is new in v1.1.
-const noticeV11 = read('../../../sso/docs/privacy-notice/v1.1.md');
+// Part E (dashboard messages): new in v1.1, E1 changed in v1.2 (verification
+// face to face or by video call). The dashboard shows the newest.
+const noticeE = read('../../../sso/docs/privacy-notice/v1.2.md');
 
 /** Words of a notice part: markdown marks, [links], [ buttons ], ☐ and the
  * [Nama] placeholder removed. */
@@ -71,9 +72,9 @@ test('information bar C is word for word, on both pages', () => {
   }
 });
 
-test('dashboard messages E1 and E2 are word for word (v1.1, part E)', () => {
-  const E1 = noticeWords(part(noticeV11, 'E1. Account not verified yet (self sign-up, waiting for IT):', '\nE2.'));
-  const E2 = noticeWords(part(noticeV11, 'E2. Account verified, but no app is open for its role yet (for example alumni-network):', '\n## C.'));
+test('dashboard messages E1 and E2 are word for word (v1.2, part E)', () => {
+  const E1 = noticeWords(part(noticeE, 'E1. Account not verified yet (self sign-up, waiting for IT):', '\nE2.'));
+  const E2 = noticeWords(part(noticeE, 'E2. Account verified, but no app is open for its role yet (for example alumni-network):', '\n## C.'));
   assert.ok(E1.length > 40 && E2.length > 15);
   assert.deepEqual(pageWords(element(index, /<section id="e1"[\s\S]*?<\/section>/)), E1);
   assert.deepEqual(pageWords(element(index, /<section id="e2"[\s\S]*?<\/section>/)), E2);

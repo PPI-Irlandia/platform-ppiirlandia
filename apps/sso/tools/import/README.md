@@ -2,8 +2,9 @@
 
 Imports the members KPU verified into the SSO: one Logto account each, marked
 verified, with the role `student`, or `alumni` once the expected graduation
-has passed. Data model: [member-data.md](../../docs/member-data.md) sections
-1a and 3.
+has passed. It also gives each member a display copy of their study details
+in their own Logto `customData`, which their pendataan form shows. Data model:
+[member-data.md](../../docs/member-data.md) sections 1a, 2 and 3.
 
 **Only the IT lead runs it, on their own computer.** The member file never
 goes to the bots, GitHub, CI, Google Drive, chat or any server, and is deleted
@@ -34,6 +35,7 @@ keep the header). Up to 5000 rows.
 | An account signs in with that email (also a self sign-up) | Same account: name updated if different; role added only if it has none of `student`, `alumni`, `alumni-network` |
 | An account has it as its recorded campus email, but signs in with another one | Same account (found through `ppi.member_emails`) |
 | Every case above | `ppi.members` row: `eligible = yes`, university, study level, expected graduation, verified now (a self sign-up keeps `source = self_signup`); campus email recorded and verified |
+| Every case above, last | Logto `customData.display`: campus email, university, study level, expected graduation (the member's copy for display; the rest of `customData` stays as it is). Neon stays the official record; nothing is decided from this copy |
 | Graduated more than 5 years ago (membership ended, MEM-08) | Skipped, listed for IT |
 | The email is someone's alternative email, or belongs to two accounts, or the account already has another campus email | Skipped, listed for IT (by line number) |
 | Campus email not in [university-domains.txt](../../docs/university-domains.txt) | Imported, and its line number listed so IT can check |
@@ -41,8 +43,9 @@ keep the header). Up to 5000 rows.
 It prints **counts and line numbers only**, never a name, email or other
 value, also not in errors.
 
-Order: Logto first, then Neon in one transaction. Running the same file again
-is safe: accounts already made are found, nothing is made twice.
+Order: Logto accounts first, then Neon in one transaction, then the display
+copies. Running the same file again is safe: accounts already made are found,
+nothing is made twice, and the display copy is simply written again.
 
 ## What you need (once)
 
@@ -61,7 +64,8 @@ is safe: accounts already made are found, nothing is made twice.
    application > Machine-to-machine, name `ppi-kpu-import`. Assign the role
    **Logto Management API access**. Copy its App ID and App secret, only into
    step 3. (Logto gives such an app the whole Management API; the tool only
-   reads and creates users and adds roles.)
+   reads and creates users, adds roles and writes the display copy in
+   `customData`.)
 2. **The database password.** Neon console > Roles > `ppi_member_data` > Reset
    password (or `neon roles reset-password ppi_member_data`). The connection
    string, with the direct host (not `-pooler`):
@@ -120,6 +124,7 @@ is safe: accounts already made are found, nothing is made twice.
 | `could not start psql` | Install psql, or set `PPI_PSQL` |
 | `Stopped in Logto after X of N account(s)` | Neon was not changed. Fix the cause and run the same file again |
 | `Neon was not changed (...)` | The Logto changes stay. Fix the cause and run the same file again |
+| `Stopped writing the display copy after X of N account(s)` | Logto accounts and Neon are done. Fix the cause and run the same file again |
 
 ## Tests
 

@@ -580,10 +580,11 @@ class SsoTests(unittest.TestCase):
         sie = get_json(CORE_PORT, "/api/.well-known/sign-in-exp", CORE_HOST)
         self.assertEqual(sie["signInMode"], "SignIn", "sign-in stays locked")
         self.assertEqual(sie["privacyPolicyUrl"], PRIVACY_URL, "settings not in the file stay")
-        self.assertIn("~ account API: turn on; fields customData Edit, email Edit", out)
+        self.assertIn("~ account API: turn on; fields customData Edit, email Edit, name Edit", out)
         fields = json.loads(query("select fields::text from account_centers where tenant_id = 'default' and id = 'default'"))
         self.assertEqual(fields.pop("customData"), "Edit")
         self.assertEqual(fields.pop("email"), "Edit", "members may change their own sign-in email (part D)")
+        self.assertEqual(fields.pop("name"), "Edit", "members may change their own name (MEM-02)")
         self.assertTrue(fields and all(v == "Off" for v in fields.values()), fields)
         self.assertEqual(query("select enabled from account_centers where tenant_id = 'default' and id = 'default'"), "t")
         self.assertEqual(query("select enabled from account_centers where tenant_id = 'admin'"), "t", "the console's own account center is untouched")
@@ -634,7 +635,7 @@ class SsoTests(unittest.TestCase):
         self.assertIn("Not in logto.yaml, left as they are:", out)
         self.assertIn('application "E2E dashboard"', out)
         self.assertIn('+ role "alumni-network"', out)
-        # test_72 turned it on with customData and email Edit, as the real file does.
+        # test_72 turned it on with customData, email and name Edit, as the real file does.
         self.assertNotIn("account API", out)
         # The real file opens sign-up (e2e keeps it closed: no email connector here).
         self.assertRegex(out, r"~ sign-in experience: [^\n]*signInMode[^\n]*signUp")

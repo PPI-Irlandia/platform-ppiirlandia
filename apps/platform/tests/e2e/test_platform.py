@@ -472,7 +472,7 @@ class PlatformTests(unittest.TestCase):
         does this in production)."""
         want = yaml_load((SSO_DIR / "config" / "logto.yaml").read_text())["accountCenter"]
         self.assertTrue(want["enabled"])
-        self.assertEqual(want["fields"], {"customData": "Edit", "email": "Edit"})
+        self.assertEqual(want["fields"], {"customData": "Edit", "email": "Edit", "name": "Edit"})
         current = mgmt("GET", "/account-center")
         fields = {k: "Off" for k in current.get("fields", {})}  # type: ignore[union-attr]
         fields.update(want["fields"])
@@ -485,8 +485,9 @@ class PlatformTests(unittest.TestCase):
         self.assertEqual(status, 200, me)
         self.assertEqual(me["id"], S.users["fake-student"])
         self.assertEqual(me.get("customData"), {})
-        for hidden in ("primaryEmail", "primaryPhone", "name", "username", "profile"):
-            self.assertNotIn(hidden, me, "the Account API shows customData only")
+        for hidden in ("primaryEmail", "primaryPhone", "username", "profile", "avatar"):
+            self.assertNotIn(hidden, me, "the Account API shows customData and the name only")
+        self.assertIn("name", me, "the member sees and changes their own name (MEM-02)")
 
         device = "2026-12-21T10:00:00.000Z"
         given = {
@@ -519,11 +520,14 @@ class PlatformTests(unittest.TestCase):
         # Only this member changed.
         self.assertEqual(mgmt("GET", f"/users/{S.users['fake-board']}")["customData"], {})  # type: ignore[index]
 
-    def test_35_only_custom_data_and_email_can_be_changed(self) -> None:
-        """Email (part D, switcher) only with the email scope and a code to both
-        addresses; nothing else at all."""
+    def test_35_only_custom_data_email_and_name_can_be_changed(self) -> None:
+        """Name straight away (MEM-02); email (part D, switcher) only with the
+        email scope and a code to both addresses; nothing else at all."""
         token = account_token("fake-alumni")
-        for payload in ({"name": "Fake Name"}, {"username": "fake_rename"}, {"avatar": "https://example.test/a.png"}):
+        status, _, body = my_account(token, "PATCH", {"name": "Fake Alumni Renamed"})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(mgmt("GET", f"/users/{S.users['fake-alumni']}")["name"], "Fake Alumni Renamed")  # type: ignore[index]
+        for payload in ({"username": "fake_rename"}, {"avatar": "https://example.test/a.png"}):
             status, _, body = my_account(token, "PATCH", payload)
             self.assertIn(status, (400, 403), (payload, body))
         status, _, body = sso("/api/my-account/primary-email", "POST",

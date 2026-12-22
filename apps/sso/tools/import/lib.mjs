@@ -211,6 +211,29 @@ export function plan(rows, { logtoByEmail, logtoById, lookup, domains, today = n
   return out;
 }
 
+// --------------------------------------------------------- display copy --
+const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * The customData to write back with the member's own display copy of their
+ * study details (docs/member-data.md, section 2): what B1 and Pengaturan
+ * show and pre-fill. Neon stays the official record; nothing is decided from
+ * this copy. Every other key (consents, phone, county, requests...) is kept
+ * as it is. `now`: ISO 8601 UTC.
+ */
+export function withDisplay(customData, row, now) {
+  const data = isObject(customData) ? { ...customData } : {};
+  data.schema = 1;
+  data.display = {
+    campusEmail: row.email,
+    university: row.university,
+    studyLevel: row.studyLevel,
+    expectedGraduation: row.graduation.slice(0, 7),
+    at: now,
+  };
+  return data;
+}
+
 // ---------------------------------------------------------------- Logto --
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -344,6 +367,15 @@ export class Logto {
 
   addRole(id, roleId) {
     return this.call('POST', `/users/${encodeURIComponent(id)}/roles`, '/users/:id/roles', { roleIds: [roleId] });
+  }
+
+  customData(id) {
+    return this.call('GET', `/users/${encodeURIComponent(id)}/custom-data`, '/users/:id/custom-data');
+  }
+
+  /** Logto replaces customData whole: read it just before, change one key. */
+  setCustomData(id, customData) {
+    return this.call('PATCH', `/users/${encodeURIComponent(id)}/custom-data`, '/users/:id/custom-data', { customData });
   }
 }
 
