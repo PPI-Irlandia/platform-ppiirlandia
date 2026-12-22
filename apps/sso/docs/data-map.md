@@ -23,8 +23,9 @@ alumni-network, board) may use. The member data model shared by all apps:
 > - the logo moved off logto.io ([branding.md](branding.md)): notice §5 does
 >   not list Logto Inc. as a recipient;
 > - the consent screen (notice B1), the Neon tables applied
->   ([setup.md](setup.md) step 8a) and the lifecycle jobs of
->   [member-data.md](member-data.md);
+>   ([setup.md](setup.md) step 8a) and the lifecycle job of
+>   [member-data.md](member-data.md) section 5 switched on (built, in dry
+>   run; [setup.md](setup.md) step 8b);
 > - the import of initial data, by the IT lead only (MEM-13; tool:
 >   [tools/import/](../tools/import/README.md)).
 
@@ -50,10 +51,10 @@ passwords).
 | --- | --- | --- | --- | --- |
 | Email, name, roles, created and last sign-in time | Members | `users`, `users_roles`, `organization_*` | Account and app access | While a member; see retention below |
 | Notice version read, consents (version and time per choice), phone, county, the alternative email the member gave, the member's display copy of their study details (campus email, university, study level, expected graduation) and their requests waiting for IT | Members | `users.custom_data` ([member-data.md](member-data.md) sections 1b and 2) | Consent records; contact for activities and verification; regional planning; showing and editing their own details | Phone and county until consent is withdrawn; requests until IT decides; the rest with the account |
-| Eligibility (yes only), membership type, university, study level, expected graduation, programme start and length, how the account came in (imported / self sign-up), verification time, lifecycle dates, corrections waiting for IT. *Defined in [`sql/ppi-members.sql`](../sql/ppi-members.sql); filled by the KPU import and, later, the lifecycle job* | Members | `ppi.members`, `ppi.member_corrections` | Membership type (AD Pasal 18), verification (MEM-14), lifecycle | With the account (deleted with it, database key); corrections 30 days after IT decides |
+| Eligibility (yes only), membership type, university, study level, expected graduation, programme start and length, how the account came in (imported / self sign-up), verification time, lifecycle dates, corrections waiting for IT. *Defined in [`sql/ppi-members.sql`](../sql/ppi-members.sql); filled by the KPU import and the lifecycle job ([tools/lifecycle/](../tools/lifecycle/README.md))* | Members | `ppi.members`, `ppi.member_corrections` | Membership type (AD Pasal 18), verification (MEM-14), lifecycle | With the account (deleted with it, database key); corrections 30 days after IT decides |
 | Campus email and alternative email, kind, source, verification time | Members | `ppi.member_emails` | One address per account across all accounts; which addresses IT verified | With the account |
 | Official consent record: choice, given or withdrawn, notice version, device time, recorded time | Members | `ppi.member_consents` | Proof of consent (GDPR 7(1)) | With the account |
-| *Planned:* anonymous statistics: university, study level, year, county | Nobody (no link back) | `ppi.member_stats` | Organisation statistics (MEM-11) | Permanent |
+| Anonymous statistics: university, study level, graduation year, county (only with consent); one row added by the lifecycle job for each account it deletes | Nobody (no link back) | `ppi.member_stats` | Organisation statistics (MEM-11) | Permanent |
 | Admin: username, password hash | Admin | `users` (tenant `admin`) | Console sign-in | Until deleted |
 | Activity log: event, time, **IP address, browser (user agent), email** for code requests and sign-ins | Members, admin, anyone trying to sign in | `logs` | Security monitoring and support (SEC-17). [Recorded GDPR-07 exception](../../../GUARDRAIL-EXCEPTIONS.md#gdpr-07-logto-activity-log-in-the-database) | **30 days** (daily purge) |
 | One-time email codes, with the email | Anyone requesting a code | `passcodes` | Sign-in | Valid 10 minutes, deleted after **1 day** |
@@ -98,7 +99,7 @@ that sign sign-in tokens and the Brevo SMTP key ([backup-plan.md](backup-plan.md
 | `ppi-config-ci` app (GitHub Actions, `sso-config`) | Logto Management API, all of it (Logto OSS has no narrower key). The script only reads and changes apps, API resources, roles, sign-in and Account API settings, never users ([settings-as-code.md](settings-as-code.md)) | `SSO_CONFIG_APP_SECRET`, only in the `production` environment; every run needs a reviewer |
 | `ppi_member_data` role (Neon) | The five `ppi` tables only (no delete of members, consents only added), never Logto's tables. Password reset by the admin session only when a tool needs it ([`sql/ppi-members.sql`](../sql/ppi-members.sql)) | Connection string, held only where it is used |
 | KPU import tool, run by the IT lead on their own computer (MEM-13) | With a temporary Logto app (deleted the same day): finds, creates and names accounts, adds `student` / `alumni`; with `ppi_member_data`: the `ppi` rows. Takes only name, campus email, university, study level, expected graduation; prints counts only ([tools/import/README.md](../tools/import/README.md)) | The KPU file stays on that computer and is deleted after the import |
-| *Planned:* `ppi-lifecycle-ci` app and a limited Neon role (GitHub Actions, `sso-lifecycle` environment) | Users, roles and `custom_data`; the `ppi` member tables. Logs counts only ([member-data.md](member-data.md#5-lifecycle-jobs-plan-later-pr)) | Own environment secrets, runs only from `main` |
+| Lifecycle job (GitHub Actions `sso-lifecycle`, daily 13:00 Dublin time): `ppi-lifecycle-ci` app and the `ppi_lifecycle` role (Neon) | Logto Management API, all of it (Logto OSS has no narrower key); the script reads users, roles and `custom_data`, writes `custom_data` and deletes unverified sign-ups after 3 months, never anything else. `ppi_lifecycle`: the five `ppi` tables only, statistics add-only, never Logto's tables ([`sql/lifecycle-role.sql`](../sql/lifecycle-role.sql)). Dry run until IT switches it on; more than 5 deletions wait for a person; logs counts only ([tools/lifecycle/README.md](../tools/lifecycle/README.md)) | `SSO_LIFECYCLE_APP_ID`, `SSO_LIFECYCLE_APP_SECRET`, `SSO_LIFECYCLE_DB_URL`, only in the `sso-lifecycle` environment, runs only from `main` |
 | GitHub / CI | Code and **fake** test data only | Public repository |
 
 ## Third parties (processors and recipients)

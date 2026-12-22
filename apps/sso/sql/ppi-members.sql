@@ -1,6 +1,6 @@
 -- PPI Irlandia SSO: the IT-held member tables (schema ppi) and their one
--- limited role, ppi_member_data, for the KPU import tool and the lifecycle
--- job. Data model and rules: docs/member-data.md section 3 (MEM-01 to MEM-14).
+-- limited role, ppi_member_data, for the KPU import tool (the lifecycle job
+-- has its own role: lifecycle-role.sql). Data model and rules: docs/member-data.md section 3 (MEM-01 to MEM-14).
 --
 -- Run as role logto (the owner of Logto's tables), by the admin session, with
 -- psql, NOT in the Neon console: roles made in the Neon console get

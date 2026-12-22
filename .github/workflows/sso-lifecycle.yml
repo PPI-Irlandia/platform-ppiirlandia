@@ -1,0 +1,93 @@
+# Daily lifecycle job for member data (apps/sso/docs/member-data.md section 5,
+# apps/sso/tools/lifecycle/README.md): keeps the ppi tables in Neon in step
+# with Logto, records consents, queues study corrections for IT, sets the
+# membership type, and deletes unverified sign-ups after 3 months.
+#
+# Dry run by default: counts only, Neon checked in a rolled-back transaction,
+# nothing changed. It changes data only when IT sets the environment variable
+# SSO_LIFECYCLE_MODE to "apply". More than 5 deletions in one run: it stops
+# and changes nothing until someone starts it by hand with that number in
+# confirm_deletions (the brake).
+#
+# Runs at 13:00 Dublin time, inside the SSO keep-warm window (12:00-22:00), so
+# Neon is not woken at night. Logs show counts only.
+#
+# Secrets (environment `sso-lifecycle`, main only): SSO_LIFECYCLE_APP_ID and
+# SSO_LIFECYCLE_APP_SECRET (Logto app ppi-lifecycle-ci), SSO_LIFECYCLE_DB_URL
+# (Neon role ppi_lifecycle, apps/sso/sql/lifecycle-role.sql). No Google
+# access, no repository write access.
+name: sso-lifecycle
+
+on:
+  schedule:
+    - cron: "0 13 * * *"
+      timezone: "Europe/Dublin"
+  workflow_dispatch:
+    inputs:
+      confirm_deletions:
+        description: "Only when the brake stopped a run: the number of deletions it reported (apps/sso/tools/lifecycle/README.md)"
+        required: false
+        default: ""
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: sso-lifecycle
+  cancel-in-progress: false
+
+jobs:
+  lifecycle:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: sso-lifecycle
+    steps:
+      - name: Only inside the keep-warm window
+        id: window
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -eu
+          hour="$(TZ=Europe/Dublin date +%H)"
+          if [ "$EVENT" = "schedule" ] && { [ "$hour" -lt 12 ] || [ "$hour" -gt 21 ]; }; then
+            echo "::warning::Scheduled run started at ${hour}h Dublin time, outside 12:00-22:00. Skipped, so Neon is not woken; the next run is tomorrow."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.window.outputs.run == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.window.outputs.run == 'true'
+        with:
+          node-version: "26"
+      - name: Lifecycle job
+        if: steps.window.outputs.run == 'true'
+        env:
+          PPI_LIFECYCLE_APP_ID: ${{ secrets.SSO_LIFECYCLE_APP_ID }}
+          PPI_LIFECYCLE_APP_SECRET: ${{ secrets.SSO_LIFECYCLE_APP_SECRET }}
+          PPI_LIFECYCLE_DB_URL: ${{ secrets.SSO_LIFECYCLE_DB_URL }}
+          PPI_LIFECYCLE_MODE: ${{ vars.SSO_LIFECYCLE_MODE || 'dry-run' }}
+          PPI_LIFECYCLE_CONFIRM_DELETIONS: ${{ inputs.confirm_deletions }}
+        run: |
+          set -eu
+          if [ -z "$PPI_LIFECYCLE_APP_ID" ] || [ -z "$PPI_LIFECYCLE_APP_SECRET" ] || [ -z "$PPI_LIFECYCLE_DB_URL" ]; then
+            echo "::warning::Secrets SSO_LIFECYCLE_APP_ID, SSO_LIFECYCLE_APP_SECRET and SSO_LIFECYCLE_DB_URL are not all set yet (apps/sso/docs/setup.md, step 8b). Nothing done."
+            exit 0
+          fi
+          case "$PPI_LIFECYCLE_DB_URL" in
+            postgresql://ppi_lifecycle:*sslmode=verify-full*) ;;
+            *) echo "::error::SSO_LIFECYCLE_DB_URL must be for role ppi_lifecycle with sslmode=verify-full (apps/sso/docs/setup.md, step 8b)"; exit 1 ;;
+          esac
+          status=0
+          node apps/sso/tools/lifecycle/lifecycle.mjs > lifecycle.log 2>&1 || status=$?
+          cat lifecycle.log
+          { echo '```'; cat lifecycle.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          rm -f lifecycle.log
+          if [ "$status" -eq 3 ]; then
+            echo "::error::Stopped by the brake: nothing was changed. See the summary for the number to confirm."
+          fi
+          exit "$status"

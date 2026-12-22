@@ -101,6 +101,11 @@ jobs:
           node --check apps/sso/tools/import/kpu-import.mjs
           node --check apps/sso/tools/import/lib.mjs
           node --test --test-timeout=20000 apps/sso/tools/import/test/
+      - name: Lifecycle job unit tests (Node, fake data)
+        run: |
+          node --check apps/sso/tools/lifecycle/lifecycle.mjs
+          node --check apps/sso/tools/lifecycle/lib.mjs
+          node --test --test-timeout=20000 apps/sso/tools/lifecycle/test/
       - name: Python syntax
         run: python -m py_compile apps/sso/tests/*.py
       - name: Settings as code - install (exact versions, no install scripts)

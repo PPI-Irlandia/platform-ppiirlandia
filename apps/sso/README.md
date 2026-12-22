@@ -19,7 +19,8 @@ data may be imported until the blockers below are cleared.
    New wording needs IT lead approval and a new version (MEM-01).
 
 Still open before the first real member: the backup job, the logo off
-logto.io, and the consent screen, Neon tables and lifecycle jobs of
+logto.io, and the consent screen, Neon tables and lifecycle job (built,
+in dry run until IT switches it on) of
 [docs/member-data.md](docs/member-data.md). See the
 [data map](docs/data-map.md).
 
@@ -95,8 +96,9 @@ approval), `sso-log-purge.yml` (daily).
 6. [updates.md](docs/updates.md): updating Logto.
 7. [data-map.md](docs/data-map.md): personal data, where it goes, how long.
 8. [settings-as-code.md](docs/settings-as-code.md): changing Logto apps, roles and settings through `config/logto.yaml`.
-9. [member-data.md](docs/member-data.md): member data model for all apps, Neon tables and lifecycle jobs (plan).
-10. [privacy-notice/](docs/privacy-notice/): the approved notices (current: [v1.2.md](docs/privacy-notice/v1.2.md)), consent screens, information bar and dashboard messages.
+9. [member-data.md](docs/member-data.md): member data model for all apps, Neon tables and lifecycle jobs (phase 1 built, in dry run: [tools/lifecycle/](tools/lifecycle/README.md)).
+10. [corrections.md](docs/corrections.md): how IT reviews the study corrections members asked for (SQL in the admin session).
+11. [privacy-notice/](docs/privacy-notice/): the approved notices (current: [v1.2.md](docs/privacy-notice/v1.2.md)), consent screens, information bar and dashboard messages.
 
 ## Privacy notice versions
 
