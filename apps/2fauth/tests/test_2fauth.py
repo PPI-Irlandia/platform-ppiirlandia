@@ -747,10 +747,21 @@ class T07BackupRestore(unittest.TestCase):
         (work / "key.txt").write_text(keygen.stdout)
         (work / "key.txt").chmod(0o600)
         recipient = re.search(r"public key: (age1[0-9a-z]+)", keygen.stdout + keygen.stderr).group(1)
+        # The 2fauth-backup workflow accepts only post-quantum keys.
+        self.assertTrue(recipient.startswith("age1pq1"), "age-keygen makes a post-quantum key")
 
         pgurl = f"postgresql://twofauth_backup:{S.db_backup_password}@{DB}:5432/twofauth?sslmode=verify-full&sslrootcert=/certs/ca.crt"
-        backup_args = ["run", "--rm", "--user", as_me, "--network", NET, "-v", f"{work}:/out", "-v", f"{S.tmp / 'certs'}:/certs:ro",
-                       "-e", f"PGURL={pgurl}", "-e", f"AGE_RECIPIENT={recipient}", "-e", "BACKUP_DIR=/out", BACKUP_IMAGE]
+        # Same container limits as the 2fauth-backup workflow.
+        run_args = ["run", "--rm", "--user", as_me, "--network", NET, "--read-only", "--tmpfs", "/tmp:rw,size=256m",
+                    "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+                    "-v", f"{work}:/out", "-v", f"{S.tmp / 'certs'}:/certs:ro",
+                    "-e", f"PGURL={pgurl}", "-e", f"AGE_RECIPIENT={recipient}"]
+        backup_args = [*run_args, "-e", "BACKUP_DIR=/out", BACKUP_IMAGE]
+
+        # Without a folder for the file it stops before connecting.
+        no_dir = docker(*run_args, BACKUP_IMAGE, check=False)
+        self.assertNotEqual(no_dir.returncode, 0)
+        self.assertIn("BACKUP_DIR is missing", no_dir.stderr)
 
         # The backup job refuses a role that can write.
         psql("GRANT pg_write_all_data TO twofauth_backup;", "postgres")

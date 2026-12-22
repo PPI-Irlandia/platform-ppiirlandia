@@ -4,20 +4,20 @@
 
 | Question | Answer |
 | --- | --- |
-| How often | Every day at 03:00 Europe/Dublin (Cloud Scheduler) |
-| What | Full database dump (`pg_dump` custom format), encrypted with [age](https://age-encryption.org) to a public key |
-| Where | Cloud Storage bucket `ppi-ie-2fauth-backups`, europe-west1, private, one new object per day (`2fauth-YYYYMMDDTHHMMSSZ.dump.age`) |
+| How often | Every day at 03:00 Europe/Dublin, GitHub Actions workflow [`2fauth-backup`](../../../.github/workflows/2fauth-backup.yml), plus manual runs |
+| What | Full database dump (`pg_dump` 18, custom format), encrypted with [age](https://age-encryption.org) to a post-quantum public key (`age1pq1...`) before it leaves the job's container |
+| Where | Cloud Storage bucket `ppi-ie-2fauth-backups`, europe-west1, private, one new object per run (`2fauth-YYYYMMDDTHHMMSSZ.dump.age`) |
 | How long | 30 days, then deleted by a bucket lifecycle rule (GDPR-10) |
-| Who can read it | Nobody can decrypt it without the age private key, which is kept offline. The backup job can only create objects, not read or delete them. |
+| Who can read it | Nobody can decrypt it without the age private key, which is kept offline. The backup can only create objects, not read, replace or delete them. |
 | APP_KEY | Never in the bucket and never next to the age key. See below. |
 | Also | Neon keeps its own history for point-in-time restore. Its window depends on the Neon plan (check Neon console, project settings). |
 
 ```mermaid
 flowchart LR
-  S[Cloud Scheduler 03:00] --> J[Cloud Run job ppi-ie-2fauth-backup]
-  J -->|read-only role, TLS| N[(Neon PostgreSQL)]
-  J -->|age public key| E[encrypted file]
-  E -->|create only| B[(bucket ppi-ie-2fauth-backups, 30 days)]
+  S[GitHub Actions 03:00, environment 2fauth-backup, main only] --> D[pg_dump 18 as twofauth_backup, read-only, TLS]
+  D -->|pipe, in memory| A[age, public key age1pq1...]
+  A --> E[encrypted file on the runner]
+  E -->|Workload Identity, create only| B[(bucket ppi-ie-2fauth-backups, 30 days)]
 ```
 
 ## Two keys, kept apart
@@ -27,7 +27,7 @@ without a backup:
 
 - **age private key** decrypts the backup file. Kept offline only: printed
   and sealed, or in the password manager of the backup custodian. Not in
-  Google Cloud, not in GitHub.
+  Google Cloud, not in GitHub, never with a bot.
 - **APP_KEY** decrypts the 2FA secrets inside the database (2FAuth encrypts
   them). Kept in Secret Manager (`ppi-ie-2fauth-app-key`) plus an offline
   escrow held by a **different person** from the age key custodian. See
@@ -36,17 +36,48 @@ without a backup:
 So someone who steals the bucket gets nothing readable, and someone who
 gets the decrypted dump still cannot read the 2FA secrets without APP_KEY.
 
+## How the backup runs
+
+- **Read-only role, checked every run.** The job connects as
+  `twofauth_backup` and first checks it: it refuses (the run fails) if the
+  role is a superuser, can create roles or databases, can replicate, can
+  bypass row security, is a member of `neon_superuser` or
+  `pg_write_all_data`. 2FAuth uses no row security, so the role needs no
+  BYPASSRLS.
+- **Never unencrypted on disk.** `pg_dump` is piped straight into `age`
+  inside a container with a read-only file system, no Linux capabilities and
+  a memory-only `/tmp`. Only the encrypted file is written out, and the last
+  step deletes it from the runner, even after a failure.
+- **age >= 1.3, pinned.** The image builds age v1.4.0 from the official
+  source archive (checked by SHA-256) with a current Go, the same way as the
+  SSO backup. The image is built on each run and never pushed to a registry.
+- **Create-only upload.** The service account `ppi-ie-2fauth-backup` has
+  only `roles/storage.objectCreator` on the bucket, and the upload asks
+  Google to refuse if a file of that name exists (`ifGenerationMatch=0`).
+  The token comes from Workload Identity (no key file), lives 10 minutes, is
+  passed to `curl` on standard input, and no credentials file is written.
+- **Only from `main`.** The Workload Identity provider `twofauth-backup`
+  accepts only this repository's `main` branch in the environment
+  `2fauth-backup`, which also holds the database secret.
+- **Logs.** Only the object name and its size (GDPR-07).
+
 ## Setup (admin, once)
 
-The admin creates these. Names are suggestions used in this repo.
+Already done by the admin session: the age key pair (post-quantum, private
+key offline), the bucket (europe-west1, private, 30-day deletion, no soft
+delete), the read-only role `twofauth_backup`, the service account
+`ppi-ie-2fauth-backup` (only `roles/storage.objectCreator` on the bucket)
+and the Workload Identity provider `twofauth-backup`. For a new
+installation, steps 1 to 3 create them; then do steps 4 to 6.
 
-1. **age key pair** on an offline or trusted computer:
+1. **age key pair** on an offline or trusted computer, with age v1.4.0 (the
+   version in the backup image; it makes post-quantum keys by default):
 
    ```sh
-   age-keygen -o 2fauth-backup.agekey   # prints "Public key: age1..."
+   age-keygen -o 2fauth-backup.agekey   # prints "Public key: age1pq1..."
    ```
 
-   The public key (`age1...`) is not secret. Store the `.agekey` file
+   The public key (`age1pq1...`) is not secret. Store the `.agekey` file
    offline (see above) and delete it from the computer.
 
 2. **Bucket** with no public access, deletion after 30 days and no soft
@@ -59,6 +90,10 @@ The admin creates these. Names are suggestions used in this repo.
    ```
 
    Lifecycle rules run about once a day, so a backup can live a day longer.
+   Then the service account `ppi-ie-2fauth-backup` with only
+   `roles/storage.objectCreator` on the bucket, and a Workload Identity
+   provider that accepts only this repository, branch `main`, environment
+   `2fauth-backup`, allowed to impersonate it.
 
 3. **Read-only database role** `twofauth_backup`, **created with SQL only**.
    Do not create it in the Neon console, the Neon API or the Neon CLI: Neon
@@ -85,17 +120,8 @@ The admin creates these. Names are suggestions used in this repo.
    (directly or through another role), has an admin attribute (superuser,
    create role, create database, replication, bypass row security), can
    change any table or sequence, can create objects, or cannot read a table.
-   Do not add `-a` or `-e` to psql: they would print the password.
-
-   Then put its connection string in a new secret `ppi-ie-2fauth-backup-pgurl`
-   (the hex password needs no URL encoding) and clear the variable:
-
-   ```sh
-   printf 'postgresql://twofauth_backup:%s@HOST/twofauth?sslmode=verify-full&sslrootcert=system' \
-     "$TWOFAUTH_BACKUP_PASSWORD" | gcloud secrets create ppi-ie-2fauth-backup-pgurl \
-     --project=PROJECT --replication-policy=user-managed --locations=europe-west1 --data-file=-
-   unset TWOFAUTH_BACKUP_PASSWORD
-   ```
+   Do not add `-a` or `-e` to psql: they would print the password. The
+   password goes into step 4 only; then `unset TWOFAUTH_BACKUP_PASSWORD`.
 
    **Role already exists?** Run the check on its own (it reads only role
    settings, never data), after 2FAuth updates too:
@@ -107,46 +133,73 @@ The admin creates these. Names are suggestions used in this repo.
 
    If it reports `neon_superuser` or `pg_write_all_data`, the role was made
    in the console: delete it in the Neon console, create it again with the
-   steps above, add the new connection string as a new version of
-   `ppi-ie-2fauth-backup-pgurl`, and update the version in the job.
+   steps above, and put the new connection string in the GitHub secret
+   (step 4).
 
-   The backup job runs a short version of this check before every backup
-   and **fails** (so the alert below fires) if its role can change data.
+4. **GitHub environment** `2fauth-backup` (Settings > Environments):
+   deployment branches **`main` only**, no required reviewers, and:
 
-4. **Service account** `ppi-ie-2fauth-backup` with only
-   `roles/storage.objectCreator` on the bucket and
-   `roles/secretmanager.secretAccessor` on `ppi-ie-2fauth-backup-pgurl`.
+   - secret `TWOFAUTH_BACKUP_DB_URL`, the read-only connection string (the
+     hex password needs no URL encoding). For the existing role, it is the
+     same value as in the old Secret Manager secret
+     `ppi-ie-2fauth-backup-pgurl`:
 
-5. **Cloud Run job** (the deploy workflow keeps its image up to date once it
-   exists):
+     ```
+     postgresql://twofauth_backup:PASSWORD@HOST/twofauth?sslmode=verify-full&sslrootcert=system
+     ```
 
-   ```sh
-   gcloud run jobs create ppi-ie-2fauth-backup --project=PROJECT --region=europe-west1 \
-     --image=europe-west1-docker.pkg.dev/PROJECT/ppi-ie-apps/2fauth-backup:FIRST_TAG \
-     --service-account=ppi-ie-2fauth-backup@PROJECT.iam.gserviceaccount.com \
-     --set-secrets=PGURL=ppi-ie-2fauth-backup-pgurl:1 \
-     --set-env-vars=AGE_RECIPIENT=age1...,BACKUP_BUCKET=ppi-ie-2fauth-backups \
-     --max-retries=1 --task-timeout=15m
-   ```
+   - variable `TWOFAUTH_BACKUP_AGE_RECIPIENT`, the age public key
+     (`age1pq1...`), the same key the old job used.
 
-6. **Schedule**, with a service account that may run the job
-   (`roles/run.invoker` on the job):
+   The workflow refuses a connection string for another role or without
+   `sslmode=verify-full`, and a key that is not post-quantum. Until both
+   exist, the daily run only prints a warning.
 
-   ```sh
-   gcloud scheduler jobs create http ppi-ie-2fauth-backup-daily --project=PROJECT \
-     --location=europe-west1 --schedule="0 3 * * *" --time-zone="Europe/Dublin" \
-     --uri="https://run.googleapis.com/v2/projects/PROJECT/locations/europe-west1/jobs/ppi-ie-2fauth-backup:run" \
-     --http-method=POST --oauth-service-account-email=SCHEDULER_SA@PROJECT.iam.gserviceaccount.com
-   ```
-
-7. Run it once by hand and check that an object appears:
+5. **Run it once by hand** (Actions > 2fauth-backup > Run workflow, or
+   `gh workflow run 2fauth-backup.yml --ref main`). The summary shows
+   `gs://ppi-ie-2fauth-backups/2fauth-...dump.age` and its size. The admin
+   checks that the file is there:
 
    ```sh
-   gcloud run jobs execute ppi-ie-2fauth-backup --region=europe-west1 --project=PROJECT --wait
-   gcloud storage ls gs://ppi-ie-2fauth-backups/
+   gcloud storage ls -l gs://ppi-ie-2fauth-backups/
    ```
 
-Set an alert (Cloud Monitoring) on failed executions of the job.
+6. **Remove the old Cloud Run backup** (below), only after step 5 worked.
+
+Keep an eye on failed runs (Actions > 2fauth-backup; GitHub emails the
+people who watch the repository's Actions). In a public repository GitHub
+turns scheduled workflows off after 60 days without any repository
+activity; enable it again in the Actions tab (2fauth-backup > Enable
+workflow).
+
+### To delete by the admin session after the first successful GitHub run
+
+Until 2026-12, the backup ran as a Cloud Run job started by Cloud Scheduler.
+This repository no longer builds or updates it (its last image stays until
+it is deleted). Agents do not delete anything in Google Cloud. After the
+first successful GitHub run (step 5), the admin session deletes:
+
+- **Cloud Run job `ppi-ie-2fauth-backup`** (europe-west1). Otherwise it keeps
+  making a second daily backup with an image that no longer gets updates.
+- **Cloud Scheduler job `ppi-ie-2fauth-backup-daily`**, which starts that
+  job every day at 03:00.
+- **Secret Manager secret `ppi-ie-2fauth-backup-pgurl`**, the old copy of the
+  read-only connection string. This also frees a Secret Manager slot.
+
+While there, also check and remove what only the old job used:
+
+- the `roles/secretmanager.secretAccessor` binding of
+  `ppi-ie-2fauth-backup` on that secret (goes with the secret);
+- the scheduler service account's `roles/run.invoker` on the job, and the
+  scheduler service account itself if nothing else uses it;
+- the deploy service account's rights to update the job, and its right to
+  act as `ppi-ie-2fauth-backup` (`roles/iam.serviceAccountUser`), if only
+  the job needed them;
+- the `2fauth-backup` images in Artifact Registry (`ppi-ie-apps`);
+- the Cloud Monitoring alert on failed executions of the job.
+
+Keep the bucket, the service account `ppi-ie-2fauth-backup` (the GitHub run
+uses it) and the role `twofauth_backup`.
 
 ## Restore
 

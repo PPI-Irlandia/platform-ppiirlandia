@@ -29,11 +29,14 @@ change.
    - changes to the upstream `nginx.conf`, `entrypoint.sh` or php-fpm
      settings, which our copies in `config/` and `start.sh` must follow;
    - new outgoing connections (third parties for [data-map.md](data-map.md)).
-4. **Before merging**, take a fresh backup:
+4. **Before merging**, take a fresh backup: Actions > 2fauth-backup > Run
+   workflow (branch `main`), or
 
    ```sh
-   gcloud run jobs execute ppi-ie-2fauth-backup --region=europe-west1 --project=PROJECT --wait
+   gh workflow run 2fauth-backup.yml --ref main
    ```
+
+   and wait until the run is green; its summary shows the new file name.
 
 5. **A human merges.** The deploy workflow (with the `production`
    environment approval) builds, pushes and deploys a new revision. The

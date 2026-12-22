@@ -1,18 +1,17 @@
 #!/bin/sh
 # Encrypted daily backup of the 2FAuth database.
 #
-# pg_dump (custom format) -> age encryption to a public key -> one new object
-# in a Cloud Storage bucket. The age private key and APP_KEY are never here.
+# pg_dump (custom format) -> age encryption to a public key -> one file in
+# BACKUP_DIR. The 2fauth-backup workflow then uploads it to Cloud Storage
+# (create-only) and deletes it. The age private key and APP_KEY are never here.
 #
 # Settings (environment):
 #   PGURL          read-only connection string (secret), e.g.
 #                  postgresql://USER:PASSWORD@HOST/DB?sslmode=verify-full&sslrootcert=system
 #   AGE_RECIPIENT  age public key (age1...), not a secret
-#   BACKUP_BUCKET  bucket name, e.g. ppi-ie-2fauth-backups
-#   BACKUP_DIR     (tests only) write the file to this folder instead of
-#                  uploading it
+#   BACKUP_DIR     folder for the encrypted file
 #
-# Prints only the object name and size, never the connection string.
+# Prints only the file name and size, never the connection string.
 set -eu
 
 fail() {
@@ -25,9 +24,7 @@ case "${AGE_RECIPIENT:-}" in
   age1*) ;;
   *) fail "AGE_RECIPIENT must be an age public key (age1...)" ;;
 esac
-if [ -z "${BACKUP_DIR:-}" ]; then
-  [ -n "${BACKUP_BUCKET:-}" ] || fail "BACKUP_BUCKET is missing"
-fi
+[ -d "${BACKUP_DIR:-}" ] || fail "BACKUP_DIR is missing or not a folder"
 
 # Refuse to run as a role that can change data. On Neon, roles made in the
 # console, API or CLI are members of neon_superuser (docs/backup-restore.md).
@@ -54,26 +51,5 @@ fi
 size="$(wc -c < "$work/$name" | tr -d ' ')"
 [ "$size" -gt 0 ] || fail "backup file is empty"
 
-if [ -n "${BACKUP_DIR:-}" ]; then
-  cp "$work/$name" "$BACKUP_DIR/$name"
-  echo "ppi-backup: wrote $name ($size bytes)"
-  exit 0
-fi
-
-# Access token of the job's service account from the metadata server. The
-# account can only create objects (roles/storage.objectCreator).
-token="$(curl --silent --show-error --fail \
-  --header 'Metadata-Flavor: Google' \
-  'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token' \
-  | sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p')"
-[ -n "$token" ] || fail "could not get an access token"
-
-# ifGenerationMatch=0: never overwrite an existing object.
-curl --silent --show-error --fail --output /dev/null \
-  --header "Authorization: Bearer $token" \
-  --header 'Content-Type: application/octet-stream' \
-  --data-binary "@$work/$name" \
-  "https://storage.googleapis.com/upload/storage/v1/b/${BACKUP_BUCKET}/o?uploadType=media&ifGenerationMatch=0&name=${name}" \
-  || fail "upload failed"
-
-echo "ppi-backup: uploaded $name ($size bytes)"
+cp "$work/$name" "$BACKUP_DIR/$name"
+echo "ppi-backup: wrote $name ($size bytes)"

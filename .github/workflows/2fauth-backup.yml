@@ -1,0 +1,141 @@
+# Daily encrypted backup of the 2FAuth database (apps/2fauth/docs/backup-restore.md),
+# from Neon, with pg_dump (custom format) piped straight into age, encrypted
+# to the age public key of the key custodian. The file goes to
+# gs://ppi-ie-2fauth-backups create-only (it can never replace an existing
+# file); the bucket deletes files after 30 days. Nobody here can decrypt it,
+# and the 2FA secrets inside stay encrypted with APP_KEY, which is not here.
+# Replaces the Cloud Run job ppi-ie-2fauth-backup and its Cloud Scheduler job.
+#
+# Runs at 03:00 Dublin time and by hand. Logs show the file name and size only.
+#
+# Environment `2fauth-backup` (main only): secret TWOFAUTH_BACKUP_DB_URL (Neon
+# role twofauth_backup, read-only, apps/2fauth/backup/readonly-role.sql) and
+# variable TWOFAUTH_BACKUP_AGE_RECIPIENT (age1pq1..., not a secret). Google
+# access through Workload Identity Federation as ppi-ie-2fauth-backup, which
+# can only create objects in that bucket (no read, no delete, no overwrite).
+# No repository write access.
+name: 2fauth-backup
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+      timezone: "Europe/Dublin"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: 2fauth-backup
+  cancel-in-progress: false
+
+env:
+  BUCKET: ppi-ie-2fauth-backups
+  WIF_PROVIDER: projects/76156856500/locations/global/workloadIdentityPools/ppi-ie-github/providers/twofauth-backup
+  BACKUP_SA: ppi-ie-2fauth-backup@ppi-ie-dev.iam.gserviceaccount.com
+
+jobs:
+  backup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: 2fauth-backup
+    permissions:
+      contents: read
+      id-token: write # Workload Identity Federation only
+    steps:
+      - name: Check the settings
+        id: settings
+        env:
+          PPI_BACKUP_DB_URL: ${{ secrets.TWOFAUTH_BACKUP_DB_URL }}
+          AGE_RECIPIENT: ${{ vars.TWOFAUTH_BACKUP_AGE_RECIPIENT }}
+        run: |
+          set -eu
+          if [ -z "$PPI_BACKUP_DB_URL" ] || [ -z "$AGE_RECIPIENT" ]; then
+            echo "::warning::Secret TWOFAUTH_BACKUP_DB_URL and variable TWOFAUTH_BACKUP_AGE_RECIPIENT are not both set yet (apps/2fauth/docs/backup-restore.md, setup). Nothing done."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          case "$PPI_BACKUP_DB_URL" in
+            postgresql://twofauth_backup:*sslmode=verify-full*) ;;
+            *) echo "::error::TWOFAUTH_BACKUP_DB_URL must be for role twofauth_backup with sslmode=verify-full (apps/2fauth/docs/backup-restore.md)"; exit 1 ;;
+          esac
+          case "$AGE_RECIPIENT" in
+            age1pq1*) ;;
+            *) echo "::error::TWOFAUTH_BACKUP_AGE_RECIPIENT must be a post-quantum age public key (age1pq1...)"; exit 1 ;;
+          esac
+          echo "run=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.settings.outputs.run == 'true'
+        with:
+          persist-credentials: false
+
+      - name: Build the backup image (pg_dump 18, age from source)
+        if: steps.settings.outputs.run == 'true'
+        run: docker build --pull --quiet --tag ppi-2fauth-backup:run apps/2fauth/backup > /dev/null
+
+      - name: Dump and encrypt
+        id: dump
+        if: steps.settings.outputs.run == 'true'
+        env:
+          PGURL: ${{ secrets.TWOFAUTH_BACKUP_DB_URL }}
+          AGE_RECIPIENT: ${{ vars.TWOFAUTH_BACKUP_AGE_RECIPIENT }}
+        run: |
+          set -eu
+          out="$RUNNER_TEMP/backup"
+          rm -rf "$out"
+          mkdir -m 700 "$out"
+          # Values go to the container by name, never on the command line.
+          docker run --rm --network bridge --read-only --tmpfs /tmp:rw,size=2g \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" \
+            --env PGURL --env AGE_RECIPIENT --env BACKUP_DIR=/out \
+            --volume "$out:/out" \
+            ppi-2fauth-backup:run
+          set -- "$out"/2fauth-*.dump.age
+          [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "::error::Expected exactly one backup file"; exit 1; }
+          echo "file=$1" >> "$GITHUB_OUTPUT"
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        id: gcp
+        if: steps.settings.outputs.run == 'true'
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.BACKUP_SA }}
+          token_format: access_token
+          access_token_lifetime: 600s
+          access_token_scopes: https://www.googleapis.com/auth/devstorage.read_write
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Upload (create-only)
+        if: steps.settings.outputs.run == 'true'
+        env:
+          TOKEN: ${{ steps.gcp.outputs.access_token }}
+          FILE: ${{ steps.dump.outputs.file }}
+        run: |
+          set -eu
+          name="$(basename "$FILE")"
+          size="$(wc -c < "$FILE" | tr -d ' ')"
+          # ifGenerationMatch=0: Google refuses if an object of that name
+          # exists, so nothing is ever overwritten. The token goes to curl
+          # through stdin, not the command line.
+          code="$(printf 'Authorization: Bearer %s\n' "$TOKEN" | curl --silent --show-error \
+            --retry 3 --max-time 900 --header @- \
+            --header 'Content-Type: application/octet-stream' \
+            --data-binary "@$FILE" --output "$RUNNER_TEMP/upload.json" --write-out '%{http_code}' \
+            "https://storage.googleapis.com/upload/storage/v1/b/${BUCKET}/o?uploadType=media&ifGenerationMatch=0&name=${name}")" || code=000
+          stored="$(jq -r '.size // empty' "$RUNNER_TEMP/upload.json" 2>/dev/null || true)"
+          rm -f "$RUNNER_TEMP/upload.json" "$FILE"
+          case "$code" in
+            200) ;;
+            412) echo "::error::$name already exists in the bucket; nothing was overwritten."; exit 1 ;;
+            *) echo "::error::Upload of $name failed (HTTP $code)."; exit 1 ;;
+          esac
+          [ "$stored" = "$size" ] || { echo "::error::Upload of $name: stored size ($stored) is not the file size ($size)."; exit 1; }
+          echo "Uploaded $name ($size bytes)"
+          echo "Backup: \`gs://${BUCKET}/${name}\` ($size bytes, encrypted with age)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the local copy
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/backup" "$RUNNER_TEMP/upload.json"
