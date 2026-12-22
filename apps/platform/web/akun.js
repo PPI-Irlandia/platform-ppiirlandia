@@ -1,20 +1,24 @@
-// The account pages at /akun/ (consent screen, privacy notice part B1) and
-// /akun/pengaturan (settings). Built into dist/akun.js by "npm run build".
+// The account pages at /akun/ (pendataan form, privacy notice part B1) and
+// /akun/pengaturan (settings, with the sign-in email switcher, part D).
+// Built into dist/akun.js by "npm run build".
 //
 // This is its own Logto app, "PPI Akun", separate from the dashboard app:
-// only this app asks for the custom_data scope, so the dashboard's tokens
-// carry roles only (guardrail MEM-06, privacy notice section 5). The page
-// reads and saves the member's own customData straight at Logto's Account
-// API with the member's own sign-in. This service never sees it and has no
-// secret (apps/sso/docs/member-data.md).
+// only this app asks for the custom_data and email scopes, so the dashboard's
+// tokens carry roles only (guardrail MEM-06, privacy notice section 5). The
+// page reads and saves the member's own name, customData and sign-in email
+// straight at Logto's Account API with the member's own sign-in. This service
+// never sees them, has no secret and never connects to Neon
+// (apps/sso/docs/member-data.md).
 //
 // Storage in the member's browser:
 //   localStorage   logto:<accountAppId>:*  tokens of this app (sign-in)
 //   sessionStorage logto:<accountAppId>:*  sign-in state during the redirect
 //   sessionStorage ppi-akun:after           page to open after the sign-in
+//   localStorage   ppi-akun:scopes          the scopes asked for at sign-in
 //   localStorage   ppi-akun:notice          "<member ID>:<version>" once read
 //   localStorage   ppi:infobar              "1" after "Mengerti"
-// customData itself is only kept in memory while the page is open.
+// customData, the codes and the verification IDs are only kept in memory
+// while the page is open.
 
 import LogtoClient from '@logto/browser';
 
@@ -22,8 +26,10 @@ import {
   MESSAGES, byId, fetchWhileWaking, loadConfig, setStatus, showInfoBar, wakingUpWhile,
 } from './common.js';
 import {
-  COUNTIES, NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY, applyChanges, forgetApp,
-  isCounty, normalizePhone, readChoices, whatToAsk,
+  ACCOUNT_SCOPES_KEY, COUNTIES, NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY, STUDY_LEVELS,
+  applyChanges, campusEmailOf, canSwitchSignIn, forgetApp, isCounty, isMonth, isStudyLevel,
+  normalizeEmail, normalizeName, normalizePhone, normalizeUniversity, readAlternativeEmail,
+  readChoices, readStudy, showGraduationReminder, whatToAsk,
 } from './notice.js';
 
 const B1_PATH = '/akun/';
@@ -31,76 +37,117 @@ const SETTINGS_PATH = '/akun/pengaturan';
 const CALLBACK_PATH = '/akun/callback';
 const AFTER_KEY = 'ppi-akun:after';
 // Besides the SDK's own (openid, offline_access, profile). Logto's Account
-// API needs profile and custom_data to change customData.
-const ACCOUNT_SCOPES = ['custom_data'];
+// API needs profile to change the name, custom_data to change customData and
+// email to change the sign-in email; roles shows "terverifikasi" or
+// "menunggu verifikasi".
+const ACCOUNT_SCOPES = ['custom_data', 'email', 'roles'];
 
 const ERRORS = {
   acknowledge: 'Centang kotak Pemberitahuan Privasi untuk melanjutkan.',
+  name: 'Tulis nama lengkap Anda.',
+  university: 'Tulis nama universitas Anda.',
+  studyLevel: 'Pilih jenjang studi Anda.',
+  expectedGraduation: 'Pilih bulan dan tahun perkiraan lulus.',
   phone: 'Tulis nomor HP dalam format internasional, misalnya +353 87 000 0000.',
   county: 'Pilih county Anda.',
+  email: 'Tulis alamat email yang benar.',
+  altSame: 'Email alternatif harus berbeda dari email kampus.',
+  altUnconfirmed: 'Periksa email alternatif dengan kode verifikasi dulu, atau kosongkan kolomnya.',
+  altSignIn: 'Email alternatif sedang dipakai untuk masuk. Ganti dulu email untuk masuk ke email kampus.',
+  code: 'Tulis kode dari email tersebut.',
+  wrongCode: 'Kode salah atau sudah kedaluwarsa. Periksa lagi, atau kirim ulang kode.',
+  tooMany: 'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.',
+  emailRefused: 'Alamat email ini tidak dapat dipakai.',
+  emailInUse: 'Email ini sudah dipakai akun lain. Hubungi ppi.irlandia@ppi.id.',
+  send: 'Kode belum terkirim. Coba lagi nanti.',
   save: 'Data belum tersimpan. Coba lagi nanti.',
 };
 
+const MONTH_NAMES = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus',
+  'September', 'Oktober', 'November', 'Desember'];
+
 class SessionEnded extends Error {}
 class Unavailable extends Error {}
+/** A refused Account API call; `status` is the HTTP status. */
+class Refused extends Unavailable {
+  constructor(status) {
+    super(`HTTP ${status}`);
+    this.status = status;
+  }
+}
+/** The member pressed "Batal", or started over. */
+class Cancelled extends Error {}
 
-/** Logto's Account API, with the member's own access token (opaque, no
- * API resource: that is the token the Account API accepts). */
+/** Logto's Account API and verification codes, with the member's own
+ * access token (opaque, no API resource: the token these APIs accept). */
 function accountApi(endpoint, client) {
-  async function call(method, body) {
+  async function call(method, path, body, headers = {}) {
     let token;
     try {
       token = await wakingUpWhile(client.getAccessToken());
     } catch {
       throw new SessionEnded();
     }
-    const response = await wakingUpWhile(fetchWhileWaking(`${endpoint}/api/my-account`, {
+    const response = await wakingUpWhile(fetchWhileWaking(`${endpoint}${path}`, {
       method,
       headers: {
         Authorization: `Bearer ${token}`,
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...headers,
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     }));
-    if (response?.status === 401) throw new SessionEnded();
-    if (!response?.ok) throw new Unavailable();
-    return response.json();
+    if (!response) throw new Unavailable();
+    if (response.status === 401) throw new SessionEnded();
+    if (!response.ok) throw new Refused(response.status);
+    return response.status === 204 ? null : response.json();
   }
+  const email = (value) => ({ type: 'email', value });
   return {
-    read: () => call('GET'),
+    read: () => call('GET', '/api/my-account'),
     // PATCH replaces customData whole: always send the full object.
-    saveCustomData: (customData) => call('PATCH', { customData }),
+    save: (changes) => call('PATCH', '/api/my-account', changes),
+    // A code to the current sign-in email proves it is the member (identity
+    // check); a code to any other address proves that address.
+    sendCode: (address) => call('POST', '/api/verifications/verification-code', { identifier: email(address) }),
+    checkCode: (address, verificationId, code) => call('POST', '/api/verifications/verification-code/verify', {
+      identifier: email(address), verificationId, code,
+    }),
+    setSignInEmail: (address, identityId, newId) => call('POST', '/api/my-account/primary-email', {
+      email: address, newIdentifierVerificationRecordId: newId,
+    }, { 'logto-verification-id': identityId }),
   };
 }
 
-function fillCounties(select) {
-  const empty = document.createElement('option');
-  empty.value = '';
-  empty.textContent = 'Pilih county';
-  const options = COUNTIES.map((county) => {
+function options(select, empty, entries) {
+  const first = document.createElement('option');
+  first.value = '';
+  first.textContent = empty;
+  const rest = entries.map(([value, label]) => {
     const option = document.createElement('option');
-    option.value = county;
-    option.textContent = county;
+    option.value = value;
+    option.textContent = label;
     return option;
   });
-  select.replaceChildren(empty, ...options);
+  select.replaceChildren(first, ...rest);
 }
 
 /** Shows the phone / county field only while its box is ticked. */
 function wireChoices(form) {
   for (const choice of form.querySelectorAll('[data-choice]')) {
     const box = choice.querySelector('input[type="checkbox"]');
-    const extra = choice.querySelector('.extra');
+    const extra = choice.querySelector('.extra.value');
     const select = choice.querySelector('select');
-    if (select) fillCounties(select);
+    if (select) options(select, 'Pilih county', COUNTIES.map((county) => [county, county]));
     box.addEventListener('change', () => { extra.hidden = !box.checked; });
   }
+  options(form.elements.level, 'Pilih jenjang studi', STUDY_LEVELS.map(({ value, label }) => [value, label]));
 }
 
 function setChoice(form, key, { given, value }) {
   form.elements[key].checked = given;
   form.elements[`${key}-value`].value = value ?? '';
-  form.querySelector(`[data-choice="${key}"] .extra`).hidden = !given;
+  form.querySelector(`[data-choice="${key}"] .extra.value`).hidden = !given;
 }
 
 /** One optional item as the member set it: {given, value} or {error}. */
@@ -115,6 +162,222 @@ function showError(element, message, focus) {
   element.textContent = message;
   element.hidden = message === '';
   if (focus) focus.focus();
+}
+
+const levelLabel = (value) => STUDY_LEVELS.find((level) => level.value === value)?.label ?? value;
+
+function monthLabel(month) {
+  const [year, m] = month.split('-').map(Number);
+  return `${MONTH_NAMES[m - 1]} ${year}`;
+}
+
+/** The name, campus email and study details of a form, pre-filled from the
+ * display copy (member-data.md section 1b). An open request shows the
+ * requested value, with what applies now underneath. */
+function fillDetails(form, prefix, { name, signInEmail, customData }) {
+  const { display, requests } = readStudy(customData);
+  form.elements.fullname.value = name ?? '';
+  byId(`${prefix}-campus-email`).textContent = campusEmailOf(customData, signInEmail) ?? '';
+  form.elements.university.value = display.university ?? '';
+  form.elements.level.value = requests.studyLevel ?? display.studyLevel ?? '';
+  form.elements.graduation.value = requests.expectedGraduation ?? display.expectedGraduation ?? '';
+  for (const [field, label] of [['studyLevel', levelLabel], ['expectedGraduation', monthLabel]]) {
+    const note = form.querySelector(`[data-pending="${field}"]`);
+    note.textContent = field in requests
+      ? `Menunggu pemeriksaan tim IT. Yang berlaku saat ini: ${display[field] ? label(display[field]) : '-'}.`
+      : '';
+    note.hidden = !(field in requests);
+  }
+}
+
+/** The name and study details of a form, checked: {name, study} or
+ * {error, field}. */
+function readDetails(form) {
+  const name = normalizeName(form.elements.fullname.value);
+  if (!name) return { error: ERRORS.name, field: form.elements.fullname };
+  const university = normalizeUniversity(form.elements.university.value);
+  if (!university) return { error: ERRORS.university, field: form.elements.university };
+  const studyLevel = form.elements.level.value;
+  if (!isStudyLevel(studyLevel)) return { error: ERRORS.studyLevel, field: form.elements.level };
+  const expectedGraduation = form.elements.graduation.value.trim();
+  if (!isMonth(expectedGraduation)) return { error: ERRORS.expectedGraduation, field: form.elements.graduation };
+  return { name, study: { university, studyLevel, expectedGraduation } };
+}
+
+function showVerification(scope, roles) {
+  for (const line of scope.querySelectorAll('[data-part="status"]')) {
+    const verified = line.dataset.status === 'verified';
+    line.hidden = roles === null || verified !== roles.length > 0;
+  }
+}
+
+function codeError(error) {
+  if (error instanceof Refused) {
+    if (error.status === 429) return ERRORS.tooMany;
+    if (error.status === 400) return ERRORS.wrongCode;
+    if (error.status === 422) return ERRORS.emailInUse;
+  }
+  return ERRORS.send;
+}
+
+/**
+ * One "code sent" box (with the B3 warning). ask(address, message) sends a
+ * code and resolves with the verification ID once the member typed it; it
+ * rejects with Cancelled on "Batal".
+ */
+function codeBox(box, api, onSessionEnded) {
+  const sent = box.querySelector('[data-code-sent]');
+  const input = box.querySelector('input');
+  const error = box.querySelector('[data-code-error]');
+  let current = null;
+
+  const stop = (reason) => {
+    const pending = current;
+    current = null;
+    box.hidden = true;
+    if (pending) pending.reject(reason);
+  };
+  const send = async () => {
+    const { verificationRecordId } = await api.sendCode(current.address);
+    current.id = verificationRecordId;
+  };
+  const busy = async (button, work) => {
+    button.disabled = true;
+    try {
+      await work();
+    } catch (failure) {
+      if (failure instanceof SessionEnded) {
+        stop(failure);
+        await onSessionEnded(failure);
+      } else {
+        showError(error, codeError(failure), input);
+      }
+    } finally {
+      button.disabled = false;
+    }
+  };
+
+  const check = box.querySelector('[data-code-check]');
+  check.addEventListener('click', () => busy(check, async () => {
+    if (!current?.id) return;
+    const code = input.value.replace(/\s/g, '');
+    if (!/^[0-9]{4,10}$/.test(code)) {
+      showError(error, ERRORS.code, input);
+      return;
+    }
+    await api.checkCode(current.address, current.id, code);
+    const done = current;
+    current = null;
+    box.hidden = true;
+    done.resolve(done.id);
+  }));
+  const resend = box.querySelector('[data-code-resend]');
+  resend.addEventListener('click', () => busy(resend, async () => {
+    if (!current) return;
+    await send();
+    showError(error, '');
+    input.value = '';
+    input.focus();
+  }));
+  box.querySelector('[data-code-cancel]').addEventListener('click', () => stop(new Cancelled()));
+
+  return {
+    async ask(address, message) {
+      stop(new Cancelled());
+      input.value = '';
+      showError(error, '');
+      sent.textContent = message;
+      const verified = new Promise((resolve, reject) => { current = { address, id: null, resolve, reject }; });
+      // Only the promise of the latest ask() is awaited.
+      verified.catch(() => {});
+      try {
+        await send();
+      } catch (failure) {
+        current = null;
+        throw failure;
+      }
+      box.hidden = false;
+      input.focus();
+      return verified;
+    },
+    cancel: () => stop(new Cancelled()),
+  };
+}
+
+/**
+ * The alternative email of a form: typed, then confirmed with a code (sent
+ * by Logto). The page keeps the confirmed address only in memory until the
+ * form is saved. value() is the address to save, null to remove it, or
+ * undefined for no change; it throws an Error with the message to show.
+ */
+function alternativeEmail(scope, api, onSessionEnded) {
+  const input = scope.querySelector('input[type="email"]');
+  const badge = scope.querySelector('[data-alt-verified]');
+  const sendButton = scope.querySelector('[data-alt-send]');
+  const inUse = scope.querySelector('[data-alt-signin]');
+  const box = codeBox(scope.querySelector('[data-code]'), api, onSessionEnded);
+  const error = scope.closest('form').querySelector('[role="alert"][id]');
+  let saved = null;
+  let confirmed = null;
+  let others = [];
+  let locked = false;
+
+  const refresh = () => {
+    const typed = normalizeEmail(input.value);
+    badge.hidden = !(typed && typed === confirmed);
+    sendButton.hidden = input.value.trim() === '' || typed === confirmed;
+  };
+  input.addEventListener('input', () => {
+    box.cancel();
+    refresh();
+  });
+  sendButton.addEventListener('click', async () => {
+    const address = normalizeEmail(input.value);
+    if (!address) {
+      showError(error, ERRORS.email, input);
+      return;
+    }
+    if (others.includes(address)) {
+      showError(error, ERRORS.altSame, input);
+      return;
+    }
+    showError(error, '');
+    sendButton.disabled = true;
+    try {
+      await box.ask(address, `Kode verifikasi dikirim ke ${address}.`).then(() => {
+        confirmed = address;
+        input.value = address;
+        refresh();
+      });
+    } catch (failure) {
+      if (failure instanceof SessionEnded) await onSessionEnded(failure);
+      else if (!(failure instanceof Cancelled)) showError(error, codeError(failure));
+    } finally {
+      sendButton.disabled = false;
+    }
+  });
+
+  return {
+    /** `locked`: the alternative email signs in, so it cannot change here. */
+    fill(address, campusEmail, signInEmail) {
+      box.cancel();
+      saved = address;
+      confirmed = address;
+      others = [campusEmail, normalizeEmail(signInEmail)].filter((other) => other && other !== address);
+      input.value = address ?? '';
+      locked = address !== null && address === normalizeEmail(signInEmail);
+      input.readOnly = locked;
+      if (inUse) inUse.hidden = !locked;
+      refresh();
+    },
+    value() {
+      if (locked && normalizeEmail(input.value) !== saved) throw new Error(ERRORS.altSignIn);
+      if (input.value.trim() === '') return saved === null ? undefined : null;
+      const address = normalizeEmail(input.value);
+      if (!address || address !== confirmed) throw new Error(ERRORS.altUnconfirmed);
+      return address === saved ? undefined : address;
+    },
+  };
 }
 
 function rememberNotice(memberId) {
@@ -135,6 +398,7 @@ async function main() {
     scopes: ACCOUNT_SCOPES,
   });
   const { origin, pathname } = window.location;
+  const wanted = ACCOUNT_SCOPES.join(' ');
 
   if (pathname === CALLBACK_PATH) {
     try {
@@ -152,11 +416,21 @@ async function main() {
   }
 
   const page = pathname === SETTINGS_PATH ? SETTINGS_PATH : B1_PATH;
-  if (!(await client.isAuthenticated())) {
-    // Usually no prompt: the member just signed in to the dashboard, and the
-    // SSO session is still active.
+  const signIn = async () => {
     window.sessionStorage.setItem(AFTER_KEY, page);
+    window.localStorage.setItem(ACCOUNT_SCOPES_KEY, wanted);
     await client.signIn(`${origin}${CALLBACK_PATH}`);
+  };
+  // Usually no prompt: the member just signed in to the dashboard, and the
+  // SSO session is still active. Signed in before these scopes were asked
+  // for (Logto only gives the scopes asked for at sign-in): sign in again.
+  if (!(await client.isAuthenticated())) {
+    await signIn();
+    return;
+  }
+  if (window.localStorage.getItem(ACCOUNT_SCOPES_KEY) !== wanted) {
+    await client.clearAllTokens();
+    await signIn();
     return;
   }
 
@@ -176,8 +450,9 @@ async function main() {
     for (const storage of [window.localStorage, window.sessionStorage]) {
       forgetApp(storage, config.appId);
     }
-    window.localStorage.removeItem(NOTICE_KEY);
-    window.localStorage.removeItem(PLATFORM_SCOPES_KEY);
+    for (const key of [NOTICE_KEY, PLATFORM_SCOPES_KEY, ACCOUNT_SCOPES_KEY]) {
+      window.localStorage.removeItem(key);
+    }
     client.signOut(`${origin}/`).catch(() => window.location.assign('/'));
   };
 
@@ -187,6 +462,16 @@ async function main() {
   } catch (error) {
     await fail(error);
     return;
+  }
+  // Role names, fresh from Logto: any role means IT verified the account.
+  // Only used for the status line and the switcher (Logto and every app
+  // check roles themselves).
+  let roles = null;
+  try {
+    const info = await wakingUpWhile(client.fetchUserInfo());
+    roles = Array.isArray(info.roles) ? info.roles : [];
+  } catch {
+    // no status line, and no switch to the alternative email
   }
 
   const ask = whatToAsk(profile.customData);
@@ -198,73 +483,125 @@ async function main() {
   }
 
   setStatus('');
-  wireChoices(byId('b1-form'));
-  wireChoices(byId('settings-form'));
+  const b1 = byId('b1-form');
+  const settings = byId('settings-form');
+  wireChoices(b1);
+  wireChoices(settings);
+  const b1Alt = alternativeEmail(byId('b1-alt'), api, fail);
+  const settingsAlt = alternativeEmail(settings.querySelector('.alt-email'), api, fail);
+  const switcher = byId('d');
+  const switchBox = codeBox(switcher.querySelector('[data-code]'), api, fail);
 
-  const showSettings = (customData) => {
-    const form = byId('settings-form');
+  /** Pengaturan, from what Logto has now. */
+  const showSettings = (current) => {
+    profile = current;
+    const { customData, primaryEmail } = current;
+    const campus = campusEmailOf(customData, primaryEmail);
+    const alternative = readAlternativeEmail(customData);
+    fillDetails(settings, 'set', { name: current.name, signInEmail: primaryEmail, customData });
+    settingsAlt.fill(alternative, campus, primaryEmail);
     const choices = readChoices(customData);
-    for (const key of ['phone', 'county']) setChoice(form, key, choices[key]);
+    for (const key of ['phone', 'county']) setChoice(settings, key, choices[key]);
+    showVerification(byId('pengaturan'), roles);
+
+    // Switcher D: to the alternative email only once the campus email is
+    // verified (MEM-02); back to the campus email always.
+    const signIn = normalizeEmail(primaryEmail);
+    const onAlternative = alternative !== null && signIn === alternative;
+    switchBox.cancel();
+    switcher.hidden = !(canSwitchSignIn(customData, primaryEmail, roles) || (onAlternative && campus !== null));
+    switcher.querySelector('[data-email="campus"]').textContent = campus ?? '';
+    switcher.querySelector('[data-email="alternative"]').textContent = alternative ?? '';
+    switcher.elements.signin.value = onAlternative ? 'alternative' : 'campus';
+    byId('reminder').hidden = !showGraduationReminder(customData, primaryEmail);
     byId('b1').hidden = true;
     byId('pengaturan').hidden = false;
   };
 
   if (!needsScreen) {
-    showSettings(profile.customData);
+    showSettings(profile);
   } else {
-    // Consent screen B1. First sign-in: everything. A later notice version:
-    // only what is new (MEM-01).
-    byId('b1-first').hidden = !ask.firstTime;
-    // From the ID token: the Account API returns only the fields turned on
-    // in Logto's account center, and that is customData alone.
-    let claims = {};
-    try {
-      claims = await client.getIdTokenClaims();
-    } catch {
-      // no name to show: the fallback below
-    }
-    byId('b1-name').textContent = claims.name || claims.username || 'Anggota PPI Irlandia';
-    const form = byId('b1-form');
-    for (const choice of form.querySelectorAll('[data-choice]')) {
-      choice.hidden = !ask.items.includes(choice.dataset.choice);
+    // Pendataan form B1. On a later notice version: only what is new (MEM-01).
+    byId('b1-name').textContent = profile.name || profile.username || 'Anggota PPI Irlandia';
+    fillDetails(b1, 'b1', { name: profile.name, signInEmail: profile.primaryEmail, customData: profile.customData });
+    b1Alt.fill(
+      readAlternativeEmail(profile.customData),
+      campusEmailOf(profile.customData, profile.primaryEmail),
+      profile.primaryEmail,
+    );
+    showVerification(byId('b1'), roles);
+    byId('b1-details').hidden = !ask.details;
+    byId('b1-alt').hidden = !ask.details;
+    // Phone and county are never pre-filled (never imported); a phone
+    // number given for the narrower purpose of an earlier version is asked
+    // again.
+    const before = readChoices(profile.customData);
+    for (const choice of b1.querySelectorAll('[data-choice]')) {
+      const key = choice.dataset.choice;
+      choice.hidden = !ask.items.includes(key);
+      const again = choice.querySelector('[data-again]');
+      if (again) again.hidden = !before[key].given;
     }
     byId('b1-optional').hidden = ask.items.length === 0;
-    form.querySelector('.ack').hidden = !ask.acknowledge;
+    b1.querySelector('.ack').hidden = !ask.acknowledge;
     byId('b1-later').addEventListener('click', signOutEverywhere);
     byId('b1').hidden = false;
 
-    form.addEventListener('submit', async (event) => {
+    b1.addEventListener('submit', async (event) => {
       event.preventDefault();
       const error = byId('b1-error');
-      if (ask.acknowledge && !form.elements.acknowledge.checked) {
-        showError(error, ERRORS.acknowledge, form.elements.acknowledge);
-        return;
+      let details = {};
+      let alternative;
+      if (ask.details) {
+        details = readDetails(b1);
+        if (details.error) {
+          showError(error, details.error, details.field);
+          return;
+        }
+        try {
+          alternative = b1Alt.value();
+        } catch (altError) {
+          showError(error, altError.message, b1.elements['alt-email']);
+          return;
+        }
       }
       const choices = {};
       for (const key of ask.items) {
-        const choice = readChoice(form, key);
+        const choice = readChoice(b1, key);
         if (choice.error) {
           showError(error, choice.error, choice.field);
           return;
         }
         choices[key] = choice;
       }
+      if (ask.acknowledge && !b1.elements.acknowledge.checked) {
+        showError(error, ERRORS.acknowledge, b1.elements.acknowledge);
+        return;
+      }
       showError(error, '');
-      const button = form.querySelector('button[type="submit"]');
+      const button = b1.querySelector('button[type="submit"]');
       button.disabled = true;
       try {
         // Read again just before saving: Logto replaces customData whole.
         const fresh = await api.read();
-        const saved = await api.saveCustomData(applyChanges(
-          fresh.customData,
-          { acknowledge: ask.acknowledge, choices },
-          new Date().toISOString(),
-        ));
+        const customData = applyChanges(fresh.customData, {
+          acknowledge: ask.acknowledge,
+          choices,
+          ...(ask.details ? {
+            study: details.study,
+            campusEmail: campusEmailOf(fresh.customData, fresh.primaryEmail) ?? undefined,
+            alternativeEmail: alternative,
+          } : {}),
+        }, new Date().toISOString());
+        const saved = await api.save({
+          customData,
+          ...(ask.details && details.name !== fresh.name ? { name: details.name } : {}),
+        });
         const left = whatToAsk(saved.customData);
         if (left.acknowledge || left.items.length > 0) throw new Unavailable();
         rememberNotice(saved.id);
         if (page === SETTINGS_PATH) {
-          showSettings(saved.customData);
+          showSettings(saved);
         } else {
           window.location.replace('/');
         }
@@ -281,14 +618,26 @@ async function main() {
     });
   }
 
-  // Settings: giving, changing and withdrawing work the same way (tick or
-  // untick, then Simpan). Withdrawing deletes the value in that save (MEM-10).
-  const settings = byId('settings-form');
+  // Settings: every B1 field. Giving, changing and withdrawing work the same
+  // way (change, then Simpan). Withdrawing deletes the value in that save
+  // (MEM-10).
   settings.addEventListener('submit', async (event) => {
     event.preventDefault();
     const error = byId('settings-error');
     const saved = byId('settings-saved');
     saved.hidden = true;
+    const details = readDetails(settings);
+    if (details.error) {
+      showError(error, details.error, details.field);
+      return;
+    }
+    let alternative;
+    try {
+      alternative = settingsAlt.value();
+    } catch (altError) {
+      showError(error, altError.message, settings.elements['alt-email']);
+      return;
+    }
     const choices = {};
     for (const key of ['phone', 'county']) {
       const choice = readChoice(settings, key);
@@ -303,16 +652,77 @@ async function main() {
     button.disabled = true;
     try {
       const fresh = await api.read();
-      const result = await api.saveCustomData(applyChanges(fresh.customData, { choices }, new Date().toISOString()));
+      const customData = applyChanges(fresh.customData, {
+        choices,
+        study: details.study,
+        campusEmail: campusEmailOf(fresh.customData, fresh.primaryEmail) ?? undefined,
+        alternativeEmail: alternative,
+      }, new Date().toISOString());
+      const result = await api.save({
+        customData,
+        ...(details.name !== fresh.name ? { name: details.name } : {}),
+      });
       setStatus('');
-      showSettings(result.customData);
+      showSettings(result);
       saved.hidden = false;
+      saved.scrollIntoView({ block: 'nearest' });
     } catch (saveError) {
       if (saveError instanceof SessionEnded) {
         await fail(saveError);
       } else {
         setStatus('');
         showError(error, ERRORS.save);
+      }
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  // Switcher D: a code to the current sign-in email (identity check), then
+  // a code to the new one; Logto changes the sign-in email.
+  switcher.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const error = byId('d-error');
+    const done = byId('d-saved');
+    done.hidden = true;
+    showError(error, '');
+    const { customData, primaryEmail } = profile;
+    const campus = campusEmailOf(customData, primaryEmail);
+    const alternative = readAlternativeEmail(customData);
+    const target = switcher.elements.signin.value === 'alternative' ? alternative : campus;
+    if (!target || target === normalizeEmail(primaryEmail)) {
+      done.hidden = false;
+      return;
+    }
+    if (target === alternative && !canSwitchSignIn(customData, primaryEmail, roles)) {
+      showError(error, ERRORS.altSignIn);
+      return;
+    }
+    const button = switcher.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      // Keep the campus email in the display copy before it stops being
+      // the sign-in email (a self sign-up has none recorded yet).
+      const fresh = await api.read();
+      if (readStudy(fresh.customData).display.campusEmail === null && campus) {
+        await api.save({
+          customData: applyChanges(fresh.customData, { campusEmail: campus }, new Date().toISOString()),
+        });
+      }
+      const identityId = await switchBox.ask(
+        fresh.primaryEmail,
+        `Untuk memastikan ini Anda, kode verifikasi dikirim ke ${fresh.primaryEmail}.`,
+      );
+      const newId = await switchBox.ask(target, `Sekarang kode verifikasi dikirim ke ${target}.`);
+      await api.setSignInEmail(target, identityId, newId);
+      showSettings(await api.read());
+      done.hidden = false;
+    } catch (switchError) {
+      if (switchError instanceof SessionEnded) {
+        await fail(switchError);
+      } else if (!(switchError instanceof Cancelled)) {
+        setStatus('');
+        showError(error, switchError instanceof Refused ? codeError(switchError) : ERRORS.save);
       }
     } finally {
       button.disabled = false;

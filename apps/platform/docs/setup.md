@@ -113,7 +113,7 @@ changes who may call the service.
 
 ## 7. Account pages (PPI Akun)
 
-The consent screen and Pengaturan at `/akun/` sign in with their own Logto
+The pendataan form and Pengaturan at `/akun/` sign in with their own Logto
 Single page app, **PPI Akun**, the only app that may ask for the member's
 `customData` ([member-data.md](../../sso/docs/member-data.md)). It is in
 [`apps/sso/config/logto.yaml`](../../sso/config/logto.yaml), together with
@@ -129,6 +129,7 @@ the Account API switch, so `sso-config` creates it. Order after the merge:
 3. Approve the **`platform-deploy`** run. Without the variable it stops with
    "Variable PLATFORM_ACCOUNT_APP_ID is missing" and changes nothing; set
    the variable, then re-run it.
-4. Sign in with an IT test account: the consent screen comes first, both
-   optional boxes unticked; "Aktifkan akun" opens the dashboard; Pengaturan
-   shows the choices. Fake or IT accounts only until real members are let in.
+4. Sign in with an IT test account: the pendataan form comes first, phone
+   and county unticked and empty; "Simpan dan aktifkan akun" opens the
+   dashboard; Pengaturan shows the data, and a code arrives when you add an
+   alternative email. Fake or IT accounts only until real members are let in.

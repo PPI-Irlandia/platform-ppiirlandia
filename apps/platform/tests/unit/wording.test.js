@@ -1,6 +1,7 @@
-// The consent screen (B1), the information bar (C) and the dashboard's "no
-// apps" messages (E1, E2) must use the approved privacy notice wording word
-// for word (guardrail MEM-01). Compares the words of
+// The pendataan form (B1), the code warning (B3), the sign-in email switcher
+// and graduation reminder (D), the information bar (C) and the dashboard's
+// "no apps" messages (E1, E2) must use the approved privacy notice wording
+// word for word (guardrail MEM-01). Compares the words of
 // apps/sso/docs/privacy-notice/v<version>.md with the words of the pages.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -16,23 +17,28 @@ const index = read('../../web/index.html');
 // face to face or by video call). The dashboard shows the newest.
 const noticeE = read('../../../sso/docs/privacy-notice/v1.2.md');
 
-/** Words of a notice part: markdown marks, [links], [ buttons ], ☐ and the
- * [Nama] placeholder removed. */
+/** Words of a notice part: markdown marks, list dashes, [links],
+ * [ buttons ], ☐ ◉ ○, the [Nama] placeholder and the example addresses of
+ * part D (the page shows the member's own) removed. */
 function noticeWords(markdown) {
   return markdown
     .replace(/\*\*\[Nama\]\*\*/g, '')
     .replace(/^#+ /gm, '')
+    .replace(/^- /gm, '')
+    .replace(/[◉○] nama@(tcd\.ie|gmail\.com)/g, '')
     .replace(/[*☐[\]]/g, '')
     .split(/\s+/)
     .filter(Boolean);
 }
 
-/** Words a reader sees in an HTML fragment: comments and the page's own
- * fields and messages (class "extra") removed, tags removed without adding
- * spaces (so "<strong>HP</strong>," stays "HP,"). */
+/** Words a reader sees in an HTML fragment: comments, the page's own
+ * fields and messages (class "extra") and notice text checked on its own
+ * (data-part) removed, tags removed without adding spaces (so
+ * "<strong>HP</strong>," stays "HP,"). */
 function pageWords(html) {
   return html
     .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<p\b[^>]*\bdata-part="[^"]*"[^>]*>[\s\S]*?<\/p>/g, '')
     .replace(/<(div|p)\b[^>]*\bclass="[^"]*\bextra\b[^"]*"[^>]*>[\s\S]*?<\/\1>/g, '')
     .replace(/<[^>]+>/g, '')
     .replace(/&amp;/g, '&')
@@ -53,17 +59,68 @@ function element(html, pattern) {
   return match[0];
 }
 
-const B1 = noticeWords(part(notice, '## B1. Consent screen: first sign-in, and when the notice version changes', '\nRules:'));
+const B1 = noticeWords(part(notice, '## B1. Pendataan form: first sign-in, and when the notice version changes', '\nStatus line shown'));
+const B3 = noticeWords(part(notice, '## B3. Email verification warning (everywhere a sign-in or verification code is sent, including Logto\'s code screen)', '\n## D.'));
+const D = noticeWords(part(notice, '## D. Pengaturan: sign-in email switcher', '\nReminder before'));
 const C = noticeWords(part(notice, '## C. Information bar (once per browser, bottom of the page)'));
+
+/** A **"quoted"** line of the notice, after `label`. */
+function quoted(label) {
+  const match = new RegExp(`${label}\\s*\\*\\*"([^"]+)"\\*\\*`).exec(notice);
+  assert.ok(match, `notice line "${label}" not found`);
+  return noticeWords(match[1]);
+}
+
+/** Every element of `html` with the attribute, as HTML. */
+function all(html, attribute) {
+  return [...html.matchAll(new RegExp(`<p\\b[^>]*\\b${attribute}[^>]*>[\\s\\S]*?<\\/p>`, 'g'))].map((m) => m[0]);
+}
 
 test('the notice file is the version the pages say', () => {
   assert.match(notice, new RegExp(`Versi ${NOTICE_VERSION.replace('.', '\\.')}\\b`));
-  assert.ok(B1.includes('1.0)') && NOTICE_VERSION === '1.0', 'update "(versi ...)" in akun.html with the version');
+  assert.ok(B1.includes(`${NOTICE_VERSION})`), 'update "(versi ...)" in akun.html with the version');
+  assert.match(akun, new RegExp(`\\(versi ${NOTICE_VERSION.replace('.', '\\.')}\\)`));
 });
 
-test('consent screen B1 is word for word', () => {
+test('pendataan form B1 is word for word', () => {
   const html = element(akun, /<section id="b1"[\s\S]*?<\/section>/);
   assert.deepEqual(pageWords(html), B1);
+});
+
+test('B1 status lines are word for word, in B1 and Pengaturan', () => {
+  const lines = {
+    verified: quoted('Imported from verification data:'),
+    waiting: quoted('Self sign-up, not yet checked:'),
+  };
+  const found = all(akun, 'data-part="status"');
+  assert.equal(found.length, 4);
+  for (const html of found) {
+    const kind = /data-status="(\w+)"/.exec(html)[1];
+    assert.deepEqual(pageWords(html.replace(/data-part="status"/, '')), lines[kind], kind);
+  }
+  for (const section of ['b1', 'pengaturan']) {
+    const html = element(akun, new RegExp(`<section id="${section}"[\\s\\S]*?<\\/section>`));
+    assert.equal(all(html, 'data-part="status"').length, 2, section);
+  }
+});
+
+test('B3 is word for word wherever a code is sent', () => {
+  const found = all(akun, 'data-part="b3"');
+  // The alternative email in B1 and in Pengaturan, and the switcher D.
+  assert.equal(found.length, 3);
+  assert.equal([...akun.matchAll(/data-code-sent/g)].length, 3);
+  for (const html of found) assert.deepEqual(pageWords(html.replace(/data-part="b3"/, '')), B3);
+});
+
+test('switcher D and the graduation reminder are word for word', () => {
+  assert.deepEqual(pageWords(element(akun, /<form id="d"[\s\S]*?<\/form>/)), D);
+  assert.deepEqual(pageWords(element(akun, /<p id="reminder"[\s\S]*?<\/p>/)), quoted('shown while the campus email is the sign-in email:'));
+});
+
+test('no upload, photo capture or file field anywhere (MEM-14)', () => {
+  for (const html of [akun, index]) {
+    assert.ok(!/type="file"|capture=|accept=|enctype=/i.test(html));
+  }
 });
 
 test('information bar C is word for word, on both pages', () => {
@@ -104,8 +161,8 @@ test('footer and links say "Pemberitahuan Privasi" and point to the notice', () 
 
 test('"Periksa dan perbaiki data saya" is a fixed mailto with no personal data', () => {
   const links = [...akun.matchAll(/<a class="mailto" href="([^"]+)">Periksa dan perbaiki data saya<\/a>/g)].map((m) => m[1]);
-  assert.equal(links.length, 2);
-  assert.equal(links[0], links[1]);
+  // Pengaturan only: what the pages cannot change (MEM-02).
+  assert.equal(links.length, 1);
   const url = new URL(links[0].replace(/&amp;/g, '&'));
   assert.equal(url.protocol, 'mailto:');
   assert.equal(url.pathname, 'ppi.irlandia@ppi.id');
@@ -113,7 +170,7 @@ test('"Periksa dan perbaiki data saya" is a fixed mailto with no personal data',
   assert.equal(url.searchParams.get('subject'), 'Periksa dan perbaiki data saya');
   const body = url.searchParams.get('body');
   // Empty fields for the member to fill in; nothing filled in by the page.
-  for (const line of ['Nama:', 'Universitas:', 'Jenjang studi:', 'Perkiraan lulus:']) {
+  for (const line of ['Lama program studi:', 'Email kampus:']) {
     assert.ok(body.split(/\r?\n/).includes(line), line);
   }
   assert.ok(!/@|\+\d|\d{4}/.test(body), 'no email, phone or year in the body');

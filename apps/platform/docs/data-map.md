@@ -6,13 +6,15 @@ Controller: PPI Irlandia. Contact for data questions: ppi.irlandia@ppi.id
 **Purposes.**
 
 1. Show a signed-in member the PPI apps their role allows (the dashboard, `/`).
-2. Show the privacy notice consent screen (part B1) after sign-in, and let
-   members give, change or withdraw their optional data in Pengaturan
-   (the account pages, `/akun/`).
+2. Show the pendataan form (privacy notice part B1) after sign-in, and let
+   members check and change their own account data, alternative email,
+   sign-in email and optional data in Pengaturan (the account pages,
+   `/akun/`).
 
-Member data model and lawful basis: [member-data.md](../../sso/docs/member-data.md).
-Wording shown to members: [privacy notice v1.0](../../sso/docs/privacy-notice/v1.0.md),
-word for word (guardrail MEM-01).
+Member data model and lawful basis: [member-data.md](../../sso/docs/member-data.md)
+(this service follows it; it has no data model of its own).
+Wording shown to members: [privacy notice v1.2](../../sso/docs/privacy-notice/v1.2.md),
+parts B1, B3, C, D and E, word for word (guardrail MEM-01).
 
 ## Personal data held by this service: none
 
@@ -24,23 +26,27 @@ sessions, the member's own choices) stays in Logto
 ([SSO data map](../../sso/docs/data-map.md)).
 
 The account pages save straight from the member's browser to Logto's Account
-API (`sso.ppiirlandia.com/api/my-account`) with the member's own sign-in. Their
-data never passes through this server, and the service still has no secret.
+API (`sso.ppiirlandia.com/api/my-account`, and `/api/verifications` for the
+codes) with the member's own sign-in. Their data never passes through this
+server, the service still has no secret, and it never connects to Neon (the
+official member record, kept by IT and the lifecycle job).
 
 ## Two Logto apps, so the dashboard never gets more than roles
 
 | Logto app | Pages | Asks Logto for | Gets |
 | --- | --- | --- | --- |
 | PPI Platform (`LOGTO_APP_ID`) | `/` dashboard | `openid profile offline_access roles` + `app:<id>` permissions of the API resource | ID token, and an access token with the member ID and allowed `app:<id>` permissions (1 hour). Only when the member has no apps: the role names from Logto's userinfo endpoint, held in the page's memory to choose message E1 or E2 |
-| PPI Akun (`ACCOUNT_APP_ID`) | `/akun/` consent screen, `/akun/pengaturan` settings | `openid profile offline_access custom_data` (+ `email` once the sign-in email switcher, notice part D, is built) | ID token, and an access token for Logto's Account API |
+| PPI Akun (`ACCOUNT_APP_ID`) | `/akun/` pendataan form, `/akun/pengaturan` settings | `openid profile offline_access custom_data email roles` | ID token, and an access token for Logto's Account API and verification codes. The role names from Logto's userinfo endpoint, held in the page's memory to show "terverifikasi" or "menunggu verifikasi" and to offer the switcher |
 
-Only PPI Akun asks for `custom_data`, so the dashboard's tokens carry roles
-only (guardrail MEM-06, privacy notice section 5). Logto's Account API lets a
-member change **only their own** `customData` and **their own sign-in email**
-(with a code to the current address and a code to the new one); every other
-field is Off ([logto.yaml](../../sso/config/logto.yaml)).
+Only PPI Akun asks for `custom_data` and `email`, so the dashboard's tokens
+carry roles only (guardrail MEM-06, privacy notice section 5). Logto's Account
+API lets a member change **only their own** `customData`, **name** and
+**sign-in email** (with a code to the current address and a code to the new
+one); every other field is Off ([logto.yaml](../../sso/config/logto.yaml)).
+The page asks for these scopes at sign-in and signs in again (usually without
+a prompt) when the list changes.
 
-## "No apps" messages (privacy notice v1.1, part E)
+## "No apps" messages (privacy notice v1.2, part E)
 
 A member whose roles allow no app sees one of two fixed texts, chosen by role
 names only (MEM-06): **E1** when the account has no role yet (a self sign-up
@@ -50,22 +56,43 @@ moment, keeps them in memory only, and reads nothing else from that answer. If
 Logto gives no role list, the page shows "Layanan masuk sedang tidak
 tersedia" rather than guess.
 
-## What the account pages read and save (Logto `customData`)
+## What the account pages read and save
 
-| Data | Lawful basis | Who changes it | Notes |
-| --- | --- | --- | --- |
-| `noticeRead` (notice version, device time) | Art. 6(1)(f), record that the notice was shown | The member, by ticking "Saya telah membaca…" | An acknowledgement, not consent (MEM-02) |
-| `consents.phone`, `consents.county` (given yes/no, notice version, device time) | Art. 7(1), proof of consent | The member | Kept with the account |
-| `phone` (E.164), `county` (one of the 26 counties) | Art. 6(1)(a), consent | The member | Optional, unticked by default. Untick and save: the value is deleted in that save (MEM-10) |
+All in Logto, for the signed-in member only. Shape and rules:
+[member-data.md](../../sso/docs/member-data.md) sections 1a, 1b and 2.
+
+| Data | Where in Logto | Lawful basis | Who changes it | Notes |
+| --- | --- | --- | --- | --- |
+| Name | `name` | Art. 6(1)(f), membership administration (notice section 2) | The member, straight away (MEM-02) | Required. Pre-filled |
+| Sign-in email | `primaryEmail` | Art. 6(1)(f) | The member, with the switcher (part D): a code to the current address, then a code to the new one | Read to show it and to choose the reminder. Never written to `customData` |
+| Study details for display: campus email, university, study level, expected graduation | `customData.display` | Art. 6(1)(f) | The import tool (from verification data), the member (straight away, see the next row), the lifecycle job | **Not official**: Neon is. Pre-fills B1 and Pengaturan. Programme length and the campus email are not editable here |
+| Changes that wait for IT: a later expected graduation, a different study level | `customData.requests` | Art. 6(1)(f) | The member asks; the lifecycle job queues them, IT decides | MEM-02, notice v1.2 section 4. The page shows "Menunggu pemeriksaan tim IT" and what applies now |
+| Alternative email | `customData.alternativeEmail` | Art. 6(1)(f), optional | The member, after typing the code Logto sent to it | Not proof (anyone can write their own `customData`). It can become the sign-in email only after the campus email is verified (the account has a role) |
+| `noticeRead` (notice version, device time) | `customData` | Art. 6(1)(f), record that the notice was shown | The member, by ticking "Saya telah membaca…" | An acknowledgement, not consent (MEM-02) |
+| `consents.phone`, `consents.county` (given yes/no, notice version, device time) | `customData` | Art. 7(1), proof of consent | The member | Kept with the account. v1.2 widened the phone purpose ("... dan verifikasi akun"), so a phone consent given before v1.2 is asked again; not ticked means withdrawn |
+| `phone` (E.164), `county` (one of the 26 counties) | `customData` | Art. 6(1)(a), consent | The member | Optional, unticked by default, **never pre-filled** (never imported). Untick and save: the value is deleted in that save (MEM-10) |
 
 The device time is what the member's device says. The **official** consent
 time is Logto's own server time of the save; see
 [member-data.md](../../sso/docs/member-data.md) section 2.
 
-Name, email, university, study level, expected graduation and programme length
-are not editable here. "Periksa dan perbaiki data saya" opens an email to
-ppi.irlandia@ppi.id with a fixed subject and an empty form; the page puts no
-personal data in the link.
+**Codes.** Logto sends every code (alternative email, switcher) from the SSO's
+email service; the page only passes the address and the code the member
+typed, and keeps the verification IDs in memory. Each place a code is sent
+shows warning B3. No upload, photo capture or any other way to send proof
+exists on these pages (MEM-14): IT verifies face to face or by video call.
+
+**Status line.** "✓ Data Anda sudah terverifikasi" when the account has any
+role, "⏳ Menunggu verifikasi oleh tim IT" when it has none (role names from
+Logto's userinfo endpoint, in memory only).
+
+**Graduation reminder** (part D): shown in Pengaturan from 6 months before
+the expected graduation in the display copy, while the campus email is the
+sign-in email; without a date, whenever it is.
+
+Programme length and the campus email are corrected by IT: "Periksa dan
+perbaiki data saya" in Pengaturan opens an email to ppi.irlandia@ppi.id with a
+fixed subject and an empty form; the page puts no personal data in the link.
 
 Every app that reads `customData` checks it again (it is what the member says,
 not proof): [GUARDRAIL-EXCEPTIONS.md](../../../GUARDRAIL-EXCEPTIONS.md), SEC-03.
@@ -85,11 +112,13 @@ pages' Content-Security-Policy allows only this site and
 | `sessionStorage` `logto:<appId>:*`, `logto:<accountAppId>:*` | Sign-in state during the redirect to Logto | The tab closes |
 | `sessionStorage` `ppi-akun:after` | Which account page to open after sign-in (no personal data) | Read once after sign-in, or the tab closes |
 | `localStorage` `ppi-platform:scopes` | The permission names asked for at sign-in (no personal data) | Sign-out |
-| `localStorage` `ppi-akun:notice` | `<member ID>:<notice version>` once the member has read this version, so the dashboard skips the consent screen on later visits | Sign-out or "Tidak sekarang" |
+| `localStorage` `ppi-akun:scopes` | The scope names the account pages asked for at sign-in (no personal data) | Sign-out or "Tidak sekarang" |
+| `localStorage` `ppi-akun:notice` | `<member ID>:<notice version>` once the member has read this version, so the dashboard skips the pendataan form on later visits | Sign-out or "Tidak sekarang" |
 | `localStorage` `ppi:infobar` | `1` after "Mengerti" on the information bar (no personal data) | The member clears browser data |
 
-The optional data itself (`customData`) is only held in the page's memory
-while the account page is open; it is never written to browser storage.
+The member's data itself (`customData`, name, sign-in email, role names,
+codes and verification IDs) is only held in the page's memory while the
+account page is open; it is never written to browser storage.
 
 ## Logs
 
@@ -104,7 +133,7 @@ while the account page is open; it is never written to browser storage.
 
 | Who | Can access | How |
 | --- | --- | --- |
-| Each member | Their own app list; their own consents, phone and county | The dashboard and Pengaturan, after sign-in |
+| Each member | Their own app list; their own name, sign-in email, display copy, requests, alternative email, consents, phone and county | The dashboard and Pengaturan, after sign-in |
 | IT team (Logto admin) | Which role sees which app; member roles; `customData` | Logto console ([access-rules.md](access-rules.md)) |
 | Google Cloud project owners | Service, app logs | Google Cloud console, audited |
 | GitHub / CI | Code and **fake** test data only | Public repository |
@@ -121,6 +150,9 @@ while the account page is open; it is never written to browser storage.
 - **Withdraw consent / change phone or county:** Pengaturan
   (`/akun/pengaturan`), as easily as giving it. Withdrawing deletes the value
   in the same save (MEM-10).
+- **Rectification:** name, university, study level, expected graduation,
+  alternative email and sign-in email in Pengaturan; a later graduation or a
+  different study level waits for IT (MEM-02).
 - **Access, correction of IT-held data, erasure:** "Periksa dan perbaiki data
   saya" (email to ppi.irlandia@ppi.id), handled in the SSO process
   ([SSO data map](../../sso/docs/data-map.md)).

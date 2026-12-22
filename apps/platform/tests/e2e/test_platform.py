@@ -388,7 +388,7 @@ class PlatformTests(unittest.TestCase):
 
     def test_15_role_names_for_the_no_apps_messages(self) -> None:
         """web/main.js asks the userinfo endpoint for role names when a member
-        has no apps: none -> message E1, some -> E2 (notice v1.1 part E)."""
+        has no apps: none -> message E1, some -> E2 (notice v1.2 part E)."""
         for user, want in (("fake-norole", []), ("fake-alumni", ["alumni"])):
             token = member_token(user, scopes="openid roles", resource="")
             status, headers, raw = sso("/oidc/me", "GET", {"Authorization": f"Bearer {token}", "Origin": PUBLIC_URL})
@@ -466,7 +466,7 @@ class PlatformTests(unittest.TestCase):
         other, body = token_call("http://evil.test")
         self.assertTrue(other != "http://evil.test" or b"origin" in body.lower(), body[:300])
 
-    # ------------------------- Account API (consent screen and settings) --
+    # ------------------------- Account API (pendataan form and settings) ---
     def test_33_account_api_as_in_logto_yaml(self) -> None:
         """Turned on exactly as apps/sso/config/logto.yaml says (sso-config
         does this in production)."""
@@ -490,18 +490,26 @@ class PlatformTests(unittest.TestCase):
         self.assertIn("name", me, "the member sees and changes their own name (MEM-02)")
 
         device = "2026-12-21T10:00:00.000Z"
+        # The pendataan form (B1, notice v1.2): name, display copy, a later
+        # graduation waiting for IT, the alternative email, phone and county,
+        # all in one save (apps/sso/docs/member-data.md, sections 1b and 2).
         given = {
             "schema": 1,
-            "noticeRead": {"version": "1.0", "at": device},
-            "consents": {"phone": {"given": True, "version": "1.0", "at": device},
-                         "county": {"given": True, "version": "1.0", "at": device}},
+            "noticeRead": {"version": "1.2", "at": device},
+            "consents": {"phone": {"given": True, "version": "1.2", "at": device},
+                         "county": {"given": True, "version": "1.2", "at": device}},
             "phone": "+353870000000",
             "county": "Cork",
+            "alternativeEmail": {"address": "fake.student@example.test", "at": device},
+            "display": {"campusEmail": "fake.student@example.test", "university": "Fake University Dublin",
+                        "studyLevel": "master", "expectedGraduation": "2027-09", "at": device},
+            "requests": {"expectedGraduation": {"value": "2028-06", "at": device}},
         }
         before_ms = time.time() * 1000
-        status, _, saved = my_account(token, "PATCH", {"customData": given}, origin=PUBLIC_URL)
+        status, _, saved = my_account(token, "PATCH", {"customData": given, "name": "Fake Student Renamed"}, origin=PUBLIC_URL)
         self.assertEqual(status, 200, saved)
         self.assertEqual(saved["customData"], given)
+        self.assertEqual(saved["name"], "Fake Student Renamed")
         # Logto's own server time of the save: what the lifecycle job copies
         # as the official consent time (apps/sso/docs/member-data.md).
         user = mgmt("GET", f"/users/{S.users['fake-student']}")
@@ -511,7 +519,7 @@ class PlatformTests(unittest.TestCase):
 
         withdrawn = json.loads(json.dumps(given))
         del withdrawn["phone"]
-        withdrawn["consents"]["phone"] = {"given": False, "version": "1.0", "at": "2026-12-22T10:00:00.000Z"}
+        withdrawn["consents"]["phone"] = {"given": False, "version": "1.2", "at": "2026-12-22T10:00:00.000Z"}
         status, _, saved = my_account(token, "PATCH", {"customData": withdrawn})
         self.assertEqual(status, 200, saved)
         user = mgmt("GET", f"/users/{S.users['fake-student']}")
@@ -578,6 +586,21 @@ class PlatformTests(unittest.TestCase):
         self.assertIn(status, (200, 204))
         self.assertIn(headers.get("access-control-allow-origin"), (PUBLIC_URL, "*"))
         self.assertIn("PATCH", headers.get("access-control-allow-methods", "").upper())
+        # The switcher (notice part D) sends the identity check as a header,
+        # and the codes through the verification API.
+        for path, wanted in (("/api/my-account/primary-email", "authorization,content-type,logto-verification-id"),
+                             ("/api/verifications/verification-code", "authorization,content-type"),
+                             ("/api/verifications/verification-code/verify", "authorization,content-type")):
+            status, headers, _ = sso(path, "OPTIONS", {
+                "Origin": PUBLIC_URL,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": wanted,
+            })
+            self.assertIn(status, (200, 204), path)
+            self.assertIn(headers.get("access-control-allow-origin"), (PUBLIC_URL, "*"), path)
+            allowed = headers.get("access-control-allow-headers", "").lower()
+            for header in wanted.split(","):
+                self.assertIn(header, allowed, (path, header))
 
     def test_38_no_member_data_in_platform_logs(self) -> None:
         text = logs(WEB)
@@ -600,7 +623,7 @@ class PlatformTests(unittest.TestCase):
             status, headers, body = web(path)
             self.assertEqual(status, 200, path)
             self.assertIn(b'<script type="module" src="/akun.js">', body, path)
-            self.assertIn(b"Sebelum melanjutkan", body, path)
+            self.assertIn(b"Pendataan Anggota PPI Irlandia", body, path)
             self.assertIn(f"connect-src 'self' {ENDPOINT}", headers["content-security-policy"])
         status, _, body = web("/akun.js")
         self.assertEqual(status, 200)
