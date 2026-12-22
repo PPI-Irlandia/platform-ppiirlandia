@@ -284,3 +284,20 @@ ignore:
       name: zod
       version: 3.24.3
       type: npm
+  # Added 2026-12-22 (approved by adityaldy): CVE-2026-143945 is mitigated in
+  # runtime/run.js, which refuses JSON nested deeper than 32 or larger than
+  # 512 KB before Logto parses it (GUARDRAIL-EXCEPTIONS.md, SEC-15).
+  # ppi-expires: 2027-01-15
+  - vulnerability: CVE-2026-143945
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release; mitigated by the request guard in runtime/run.js."
+    package:
+      name: node
+      version: 26.14.0
+      type: binary
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-f27v-pv5m-c5g6
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: http-cache-semantics
+      version: 4.1.1
+      type: npm

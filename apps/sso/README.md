@@ -47,6 +47,9 @@ admin ──IAP──────> ppi-ie-sso-admin (super-sso.ppiirlandia.com) 
     else on the admin service.
   - keep only the visitor address Cloud Run adds to `X-Forwarded-For`.
   - serve the privacy notice page.
+  - refuse JSON nested deeper than 32 or larger than 512 KB (and form bodies
+    over 56 KB) before Logto parses it, without parsing it itself (SEC-15
+    exception for the image's Node, see GUARDRAIL-EXCEPTIONS.md).
   - keep request URLs, email addresses and the database base-role password
     out of Cloud Logging.
 - Logto runs on port 3001 with `ADMIN_DISABLE_LOCALHOST=1`, so the admin

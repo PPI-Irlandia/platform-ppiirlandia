@@ -67,6 +67,8 @@ jobs:
             # Every value is a string, the runtime is copied exactly.
             [ "$(jq '[.[] | select(type != "string")] | length' "$RUNNER_TEMP/$role.json")" = 0 ]
             jq -j '.PPI_RUN_JS' "$RUNNER_TEMP/$role.json" | cmp - apps/sso/runtime/run.js
+            # Cloud Run takes at most 32 KB per setting (run.js and each notice page).
+            [ "$(jq '[.[] | utf8bytelength] | max' "$RUNNER_TEMP/$role.json")" -le 32000 ]
             [ "$(jq -r '.PPI_ROLE' "$RUNNER_TEMP/$role.json")" = "$role" ]
             # No setting is both plain and secret.
             for name in $(grep -v -e '^#' -e '^[[:space:]]*$' apps/sso/deploy/secrets.txt | cut -d= -f1); do
