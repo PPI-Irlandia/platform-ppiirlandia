@@ -337,6 +337,39 @@ only, nothing changed.
 
 Until the secrets exist, the daily run only prints a warning.
 
+### 8c. Backup job (after 8a)
+
+The daily encrypted backup, `sso-backup` ([backup-restore.md](backup-restore.md)).
+The bucket, its service account, the Workload Identity provider and the
+variable `SSO_BACKUP_AGE_RECIPIENT` (the IT lead's age public key) are made
+by the admin session.
+
+1. As `logto`, with `psql` (not the Neon SQL editor), after `ppi-members.sql`:
+
+   ```sh
+   psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/backup-role.sql
+   ```
+
+   It must end with `Done: ppi_sso_backup can read every table (both Logto tenants and the ppi schema) and change nothing.`
+   Safe to run again; an existing role keeps its password.
+2. Reset its password in Neon (Roles > `ppi_sso_backup` > Reset password).
+   Copy it straight into step 3, nowhere else.
+3. In GitHub, environment `sso-backup` (deployment branches **`main` only**,
+   no required reviewers), secret `SSO_BACKUP_DB_URL` (direct host, as for
+   Logto):
+
+   ```
+   postgresql://ppi_sso_backup:PASSWORD@HOST/logto?sslmode=verify-full&sslrootcert=system
+   ```
+
+   The job refuses any other role or `sslmode`.
+4. Run the workflow once by hand (Actions > sso-backup > Run workflow),
+   between 12:00 and 22:00 Dublin time. The summary shows the file name and
+   size.
+5. The IT lead does the first restore test ([backup-restore.md](backup-restore.md#restore-test-it-lead)).
+
+Until the secret and the variable exist, the daily run only prints a warning.
+
 ## 9. Email and branding
 
 - [email.md](email.md): connect Brevo and switch sign-in to email codes.
@@ -346,7 +379,7 @@ Until the secrets exist, the daily run only prints a warning.
 
 - The blockers in the [README](../README.md#blockers-before-any-real-member-data) are cleared.
 - [data-map.md](data-map.md) is up to date.
-- A backup exists that follows [backup-plan.md](backup-plan.md).
+- The backup job runs daily and one restore test passed ([backup-restore.md](backup-restore.md)).
 
 ## Rolling back
 

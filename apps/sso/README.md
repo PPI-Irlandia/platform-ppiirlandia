@@ -18,9 +18,10 @@ data may be imported until the blockers below are cleared.
    `/ppi/privacy/v<version>` (see [Privacy notice versions](#privacy-notice-versions)).
    New wording needs IT lead approval and a new version (MEM-01).
 
-Still open before the first real member: the backup job, the logo off
-logto.io, and the consent screen, Neon tables and lifecycle job (built,
-in dry run until IT switches it on) of
+Still open before the first real member: the backup job switched on
+(built: [docs/backup-restore.md](docs/backup-restore.md), setup step 8c,
+and one restore test), the logo off logto.io, and the consent screen, Neon
+tables and lifecycle job (built, in dry run until IT switches it on) of
 [docs/member-data.md](docs/member-data.md). See the
 [data map](docs/data-map.md).
 
@@ -73,6 +74,8 @@ admin ──IAP──────> ppi-ie-sso-admin (super-sso.ppiirlandia.com) 
 | `scripts/check_image.sh` | Checks the tag still points to the pinned digest |
 | `sql/setup.sql` | Turns member self-registration off at setup (`config/logto.yaml` opens it later, MEM-14), links the privacy page |
 | `sql/purge-role.sql` | Limited role and function for the daily clean-up |
+| `sql/backup-role.sql` | Read-only role `ppi_sso_backup` for the daily backup (reads every table, changes nothing) |
+| `backup/` | Backup image (`pg_dump` 17 + age 1.4.0), `backup.sh` (dump and encrypt) and `restore.sh` (restore into a new, empty database) ([backup-restore.md](docs/backup-restore.md)) |
 | `sql/ppi-members.sql` | Member tables in schema `ppi` (IT-held data, consents, statistics) and their one limited role `ppi_member_data` ([member-data.md](docs/member-data.md#3-neon-schema-ppi-it-held-data)) |
 | `tools/import/` | KPU import tool, run only by the IT lead on their own computer (MEM-13, [README](tools/import/README.md)) |
 | `config/logto.yaml` | Logto apps, API resources, roles, sign-in page, sign-in page texts and Account API settings, as code ([settings-as-code.md](docs/settings-as-code.md)) |
@@ -84,7 +87,8 @@ admin ──IAP──────> ppi-ie-sso-admin (super-sso.ppiirlandia.com) 
 Workflows: `.github/workflows/sso-ci.yml` (tests), `sso-deploy.yml` (deploy
 after merge, needs `production` approval), `sso-config.yml` (applies
 `config/logto.yaml` after merge, check then apply, each needs `production`
-approval), `sso-log-purge.yml` (daily).
+approval), `sso-log-purge.yml` (daily), `sso-lifecycle.yml` (daily),
+`sso-backup.yml` (daily encrypted backup).
 
 ## Docs
 
@@ -92,7 +96,7 @@ approval), `sso-log-purge.yml` (daily).
 2. [first-admin.md](docs/first-admin.md): the first admin account and its second factor (IAP + Google 2-Step Verification).
 3. [email.md](docs/email.md): Brevo SMTP and sign-in by email code.
 4. [branding.md](docs/branding.md): logo, colours, texts.
-5. [backup-plan.md](docs/backup-plan.md): what a backup must cover (plan only).
+5. [backup-plan.md](docs/backup-plan.md): what a backup must cover; [backup-restore.md](docs/backup-restore.md): the daily backup job, restore and restore test.
 6. [updates.md](docs/updates.md): updating Logto.
 7. [data-map.md](docs/data-map.md): personal data, where it goes, how long.
 8. [settings-as-code.md](docs/settings-as-code.md): changing Logto apps, roles and settings through `config/logto.yaml`.

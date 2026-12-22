@@ -1,0 +1,154 @@
+# Daily encrypted backup of the SSO database (apps/sso/docs/backup-restore.md):
+# both Logto tenants and the ppi schema, from Neon, with pg_dump (custom
+# format) piped straight into age, encrypted to the IT lead's post-quantum
+# public key. The file goes to gs://ppi-ie-sso-backups create-only (it can
+# never replace an existing file); the bucket deletes files after 30 days.
+# Nobody here can decrypt it: the age private key is held only by the IT lead.
+#
+# Runs at 20:30 Dublin time, inside the SSO keep-warm window (12:00-22:00), so
+# Neon is not woken at night. Logs show the file name and size only.
+#
+# Environment `sso-backup` (main only): secret SSO_BACKUP_DB_URL (Neon role
+# ppi_sso_backup, read-only, apps/sso/sql/backup-role.sql) and variable
+# SSO_BACKUP_AGE_RECIPIENT (age1pq1..., not a secret). Google access through
+# Workload Identity Federation as ppi-ie-sso-backup, which can only create
+# objects in that bucket (no read, no delete, no overwrite). No repository
+# write access.
+name: sso-backup
+
+on:
+  schedule:
+    - cron: "30 20 * * *"
+      timezone: "Europe/Dublin"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: sso-backup
+  cancel-in-progress: false
+
+env:
+  BUCKET: ppi-ie-sso-backups
+  WIF_PROVIDER: projects/76156856500/locations/global/workloadIdentityPools/ppi-ie-github/providers/sso-backup
+  BACKUP_SA: ppi-ie-sso-backup@ppi-ie-dev.iam.gserviceaccount.com
+
+jobs:
+  backup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: sso-backup
+    permissions:
+      contents: read
+      id-token: write # Workload Identity Federation only
+    steps:
+      - name: Only inside the keep-warm window
+        id: window
+        env:
+          EVENT: ${{ github.event_name }}
+          PPI_BACKUP_DB_URL: ${{ secrets.SSO_BACKUP_DB_URL }}
+          AGE_RECIPIENT: ${{ vars.SSO_BACKUP_AGE_RECIPIENT }}
+        run: |
+          set -eu
+          hour="$(TZ=Europe/Dublin date +%H)"
+          if [ "$EVENT" = "schedule" ] && { [ "$hour" -lt 12 ] || [ "$hour" -gt 21 ]; }; then
+            echo "::warning::Scheduled run started at ${hour}h Dublin time, outside 12:00-22:00. Skipped, so Neon is not woken; the next run is tomorrow."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$PPI_BACKUP_DB_URL" ] || [ -z "$AGE_RECIPIENT" ]; then
+            echo "::warning::Secret SSO_BACKUP_DB_URL and variable SSO_BACKUP_AGE_RECIPIENT are not both set yet (apps/sso/docs/setup.md, step 8c). Nothing done."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          case "$PPI_BACKUP_DB_URL" in
+            postgresql://ppi_sso_backup:*sslmode=verify-full*) ;;
+            *) echo "::error::SSO_BACKUP_DB_URL must be for role ppi_sso_backup with sslmode=verify-full (apps/sso/docs/setup.md, step 8c)"; exit 1 ;;
+          esac
+          case "$AGE_RECIPIENT" in
+            age1pq1*) ;;
+            *) echo "::error::SSO_BACKUP_AGE_RECIPIENT must be a post-quantum age public key (age1pq1...)"; exit 1 ;;
+          esac
+          echo "run=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.window.outputs.run == 'true'
+        with:
+          persist-credentials: false
+
+      - name: Build the backup image (pg_dump 17, age from source)
+        if: steps.window.outputs.run == 'true'
+        run: docker build --pull --quiet --tag ppisso-backup:run apps/sso/backup > /dev/null
+
+      - name: Dump and encrypt
+        id: dump
+        if: steps.window.outputs.run == 'true'
+        env:
+          PGURL: ${{ secrets.SSO_BACKUP_DB_URL }}
+          AGE_RECIPIENT: ${{ vars.SSO_BACKUP_AGE_RECIPIENT }}
+        run: |
+          set -eu
+          # The Logto version that made this database goes into the file name:
+          # a backup restores only with that version or a newer one.
+          LOGTO_VERSION="$(grep -v '^#' apps/sso/deploy/image.txt \
+            | sed -n -E 's#^docker\.io/svhd/logto:([0-9]+\.[0-9]+\.[0-9]+)@sha256:[0-9a-f]{64}$#\1#p')"
+          [ -n "$LOGTO_VERSION" ] || { echo "::error::Could not read the Logto version from apps/sso/deploy/image.txt"; exit 1; }
+          export LOGTO_VERSION
+          out="$RUNNER_TEMP/backup"
+          rm -rf "$out"
+          mkdir -m 700 "$out"
+          # Values go to the container by name, never on the command line.
+          docker run --rm --network bridge --read-only --tmpfs /tmp:rw,size=2g \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" \
+            --env PGURL --env AGE_RECIPIENT --env LOGTO_VERSION --env BACKUP_DIR=/out \
+            --volume "$out:/out" \
+            ppisso-backup:run
+          set -- "$out"/sso-*.dump.age
+          [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "::error::Expected exactly one backup file"; exit 1; }
+          echo "file=$1" >> "$GITHUB_OUTPUT"
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        id: gcp
+        if: steps.window.outputs.run == 'true'
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.BACKUP_SA }}
+          token_format: access_token
+          access_token_lifetime: 600s
+          access_token_scopes: https://www.googleapis.com/auth/devstorage.read_write
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Upload (create-only)
+        if: steps.window.outputs.run == 'true'
+        env:
+          TOKEN: ${{ steps.gcp.outputs.access_token }}
+          FILE: ${{ steps.dump.outputs.file }}
+        run: |
+          set -eu
+          name="$(basename "$FILE")"
+          size="$(wc -c < "$FILE" | tr -d ' ')"
+          # ifGenerationMatch=0: Google refuses if an object of that name
+          # exists, so nothing is ever overwritten. The token goes to curl
+          # through stdin, not the command line.
+          code="$(printf 'Authorization: Bearer %s\n' "$TOKEN" | curl --silent --show-error \
+            --retry 3 --max-time 900 --header @- \
+            --header 'Content-Type: application/octet-stream' \
+            --data-binary "@$FILE" --output "$RUNNER_TEMP/upload.json" --write-out '%{http_code}' \
+            "https://storage.googleapis.com/upload/storage/v1/b/${BUCKET}/o?uploadType=media&ifGenerationMatch=0&name=${name}")" || code=000
+          stored="$(jq -r '.size // empty' "$RUNNER_TEMP/upload.json" 2>/dev/null || true)"
+          rm -f "$RUNNER_TEMP/upload.json" "$FILE"
+          case "$code" in
+            200) ;;
+            412) echo "::error::$name already exists in the bucket; nothing was overwritten."; exit 1 ;;
+            *) echo "::error::Upload of $name failed (HTTP $code)."; exit 1 ;;
+          esac
+          [ "$stored" = "$size" ] || { echo "::error::Upload of $name: stored size ($stored) is not the file size ($size)."; exit 1; }
+          echo "Uploaded $name ($size bytes)"
+          echo "Backup: \`gs://${BUCKET}/${name}\` ($size bytes, encrypted with age)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the local copy
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/backup" "$RUNNER_TEMP/upload.json"
