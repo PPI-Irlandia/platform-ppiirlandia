@@ -8,7 +8,7 @@
 // (guardrail MEM-06).
 //
 // A member with no apps sees message E1 (no role yet: the account waits for
-// IT, MEM-14) or E2 (a role, but no apps for it), privacy notice v1.2 part E.
+// IT, MEM-14) or E2 (a role, but no apps for it), privacy notice v1.3 part E.
 // The role names come fresh from the SSO's userinfo endpoint (scope "roles");
 // the page reads nothing else from that answer.
 //

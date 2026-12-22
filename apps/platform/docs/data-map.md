@@ -13,7 +13,7 @@ Controller: PPI Irlandia. Contact for data questions: ppi.irlandia@ppi.id
 
 Member data model and lawful basis: [member-data.md](../../sso/docs/member-data.md)
 (this service follows it; it has no data model of its own).
-Wording shown to members: [privacy notice v1.2](../../sso/docs/privacy-notice/v1.2.md),
+Wording shown to members: [privacy notice v1.3](../../sso/docs/privacy-notice/v1.3.md),
 parts B1, B3, C, D and E, word for word (guardrail MEM-01).
 
 ## Personal data held by this service: none
@@ -46,7 +46,7 @@ one); every other field is Off ([logto.yaml](../../sso/config/logto.yaml)).
 The page asks for these scopes at sign-in and signs in again (usually without
 a prompt) when the list changes.
 
-## "No apps" messages (privacy notice v1.2, part E)
+## "No apps" messages (privacy notice v1.3, part E)
 
 A member whose roles allow no app sees one of two fixed texts, chosen by role
 names only (MEM-06): **E1** when the account has no role yet (a self sign-up

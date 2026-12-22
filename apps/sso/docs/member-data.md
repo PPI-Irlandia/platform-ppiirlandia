@@ -2,7 +2,7 @@
 
 The one shape every PPI app uses for member data. Rules: guardrail
 `03-ppi-membership.md` (MEM-01 to MEM-14). Wording shown to members: the
-approved privacy notice, now [v1.2](privacy-notice/v1.2.md) (all versions:
+approved privacy notice, now [v1.3](privacy-notice/v1.3.md) (all versions:
 [privacy-notice/](privacy-notice/)). Where it is held and
 for how long: [data-map.md](data-map.md).
 
