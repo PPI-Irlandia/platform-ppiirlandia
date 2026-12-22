@@ -1,0 +1,413 @@
+// The lifecycle job's parts. Made-up data only.
+
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+import {
+  LifecycleError, Logto, Neon, addMonths, applySql, fixCustomData, isMonth, jsonLiteral, parseCounts, pgEnv, plan,
+  readMemberData, runPsql, sameStudyParts,
+} from '../lib.mjs';
+import { FAKE_INSTITUTIONS, TODAY, account, daysAgo } from './fakes.mjs';
+
+const OFFICIAL = new Set(FAKE_INSTITUTIONS.institutions.map((i) => i.name));
+const AT = '2026-12-20T10:00:00.000Z';
+
+function member(user_id, fields = {}) {
+  return {
+    user_id, source: 'self_signup', verified: true, eligible: true, membership_type: null, university: null,
+    study_level: null, expected_graduation: null, programme_months: null, status: 'active', status_override: false,
+    ireland_due: false, ...fields,
+  };
+}
+
+function planOf(users, neon = {}) {
+  return plan({
+    users,
+    neon: { members: [], emails: [], corrections: [], consents: [], old_corrections: 0, ...neon },
+    institutions: FAKE_INSTITUTIONS,
+    today: TODAY,
+    now: TODAY,
+  });
+}
+
+test('months: the window of the account pages; addMonths in UTC', () => {
+  assert.ok(isMonth('2027-09', TODAY));
+  for (const v of ['2027-9', '2027-13', '1990-01', '2040-01', 202709, null]) assert.ok(!isMonth(v, TODAY), String(v));
+  assert.equal(new Date(addMonths(Date.UTC(2026, 8, 22), 3)).toISOString(), '2026-12-22T00:00:00.000Z');
+});
+
+test('customData is checked again: bad values are left out and counted', () => {
+  const cd = readMemberData({
+    noticeRead: { version: '1.2', at: AT },
+    consents: { phone: { given: true, version: '1.2', at: AT }, county: { given: 'yes', version: '1.2' }, other: { given: true } },
+    phone: '+3531234', // too short
+    county: 'Dublin',
+    alternativeEmail: { address: 'Fake-Alt@Example.com' }, // not lowercased
+    display: { university: 'Fake University', studyLevel: 'master', expectedGraduation: '2027-09', at: AT },
+    requests: { studyLevel: { value: 'phd', at: AT }, expectedGraduation: { value: 'soon' } },
+    extra: 1,
+  }, { officialNames: OFFICIAL, today: TODAY });
+  assert.deepEqual(Object.keys(cd.consents).sort(), ['notice', 'phone']);
+  assert.equal(cd.phone, null);
+  assert.equal(cd.county, 'Dublin');
+  assert.equal(cd.alternative, null);
+  assert.deepEqual(cd.display, { university: null, studyLevel: 'master', expectedGraduation: '2027-09' });
+  assert.deepEqual(cd.requests, { studyLevel: { value: 'phd', at: Date.parse(AT) } });
+  assert.equal(cd.unknownKeys, 1);
+  // county consent, phone, alternativeEmail, display.university, requests.expectedGraduation
+  assert.equal(cd.invalid, 5);
+});
+
+test('fixCustomData: unknown keys and phone or county without consent go, the rest stays', () => {
+  const before = {
+    noticeRead: { version: '1.2', at: AT },
+    consents: { phone: { given: false, version: '1.2', at: AT }, county: { given: true, version: '1.2', at: AT } },
+    phone: '+353871234567',
+    county: 'Cork',
+    requests: { studyLevel: { value: 'phd', at: AT }, expectedGraduation: { value: '2028-01', at: AT } },
+    extra: 'x',
+  };
+  const r = fixCustomData(before, { dropRequests: ['studyLevel'] });
+  assert.equal(r.changed, true);
+  assert.equal(r.removedOptional, 1);
+  assert.equal(r.removedUnknown, 1);
+  assert.deepEqual(r.data, {
+    noticeRead: before.noticeRead, consents: before.consents, county: 'Cork',
+    requests: { expectedGraduation: { value: '2028-01', at: AT } },
+  });
+  assert.ok('extra' in before, 'the input is not changed');
+
+  const shown = fixCustomData({ noticeRead: before.noticeRead }, { display: { university: 'Trinity College Dublin', at: AT } });
+  assert.deepEqual(shown.data, { noticeRead: before.noticeRead, schema: 1, display: { university: 'Trinity College Dublin', at: AT } });
+  assert.deepEqual(fixCustomData({ display: { at: AT }, schema: 1 }, { display: null }).data, { schema: 1 });
+  assert.equal(fixCustomData({ noticeRead: before.noticeRead }).changed, false);
+});
+
+test('plan: a new member with a role gets a verified row, the campus email, consents and the study details', () => {
+  const p = planOf([account('fakeuser-1', {
+    roleNames: ['student'],
+    primaryEmail: 'fake-ppi-test-10@tcd.ie',
+    customData: {
+      noticeRead: { version: '1.2', at: AT },
+      display: { university: 'Trinity College Dublin', studyLevel: 'master', expectedGraduation: '2027-09', at: AT },
+      extra: true,
+    },
+  })]);
+  assert.deepEqual(p.neon.addMembers, [{ user_id: 'fakeuser-1', verified: true }]);
+  assert.deepEqual(p.neon.addEmails, [{ email: 'fake-ppi-test-10@tcd.ie', user_id: 'fakeuser-1', kind: 'campus', source: 'self_signup', verified: true }]);
+  assert.deepEqual(p.neon.consents, [{
+    user_id: 'fakeuser-1', choice: 'notice', given: true, version: '1.2', device_at: AT, recorded_at: new Date(daysAgo(1)).toISOString(),
+  }]);
+  assert.deepEqual(p.neon.study, [{ user_id: 'fakeuser-1', university: 'Trinity College Dublin', study_level: 'master', expected_graduation: '2027-09-01' }]);
+  assert.deepEqual(p.neon.membershipType, [], 'not eligible yet: IT decides');
+  assert.equal(p.fixes.length, 1);
+  assert.deepEqual(p.fixes[0].display, {
+    campusEmail: 'fake-ppi-test-10@tcd.ie', university: 'Trinity College Dublin', studyLevel: 'master', expectedGraduation: '2027-09', at: TODAY.toISOString(),
+  });
+  assert.deepEqual(p.deletes, []);
+  const c = p.counts;
+  assert.deepEqual([c.membersAdded, c.verified, c.emailsAdded, c.consentsRecorded, c.studyApplied, c.customDataFixed, c.unknownKeysRemoved, c.waiting],
+    [1, 1, 1, 1, 1, 1, 1, 0]);
+});
+
+test('plan: unverified sign-ups are deleted after 3 months, with an anonymous statistics row when the year is known', () => {
+  const p = planOf([
+    account('fakeuser-old', {
+      createdAt: daysAgo(100),
+      customData: {
+        consents: { county: { given: true, version: '1.2', at: AT } },
+        county: 'Galway',
+        display: { studyLevel: 'bachelor', expectedGraduation: '2027-06', at: AT },
+      },
+    }),
+    account('fakeuser-old-2', { createdAt: daysAgo(100), customData: { county: 'Cork' } }),
+    account('fakeuser-young', { createdAt: daysAgo(80), primaryEmail: 'fake-ppi-test-11@example.com' }),
+    account('fakeuser-role', { createdAt: daysAgo(400), roleNames: ['student'] }),
+    account('fakeuser-kept', { createdAt: daysAgo(400) }),
+    account('fakeuser-imp', { createdAt: daysAgo(400) }),
+  ], {
+    members: [
+      member('fakeuser-kept', { verified: false, status_override: true }),
+      member('fakeuser-imp', { source: 'imported', verified: false }),
+    ],
+  });
+  assert.deepEqual(p.deletes.sort(), ['fakeuser-old', 'fakeuser-old-2']);
+  assert.deepEqual(p.neon.markDeleting.sort(), ['fakeuser-old', 'fakeuser-old-2']);
+  assert.deepEqual(p.neon.addMembers.filter((m) => m.user_id.startsWith('fakeuser-old')).map((m) => m.verified), [false, false]);
+  // fakeuser-old-2 gave no graduation year: its row has an empty year, and
+  // no county (no consent).
+  assert.deepEqual(p.neon.stats.sort((a, b) => (b.year ?? 0) - (a.year ?? 0)), [
+    { university: null, study_level: 'bachelor', year: 2027, county: 'Galway' },
+    { university: null, study_level: null, year: null, county: null },
+  ]);
+  const c = p.counts;
+  assert.deepEqual([c.unverifiedDeleted, c.statsRows, c.statsNoYear, c.waiting, c.waitingOutsideList], [2, 2, 1, 3, 1]);
+});
+
+test('plan: a deletion that did not finish is retried, unless IT gave a role since', () => {
+  const p = planOf([account('fakeuser-d1'), account('fakeuser-d2', { roleNames: ['student'] })], {
+    members: [member('fakeuser-d1', { verified: false, status: 'deleting' }), member('fakeuser-d2', { verified: false, status: 'deleting' })],
+  });
+  assert.deepEqual(p.deletes, ['fakeuser-d1']);
+  assert.deepEqual(p.neon.markDeleting, [], 'already marked');
+  assert.deepEqual(p.neon.undelete, ['fakeuser-d2']);
+  assert.deepEqual([p.counts.deleteRetry, p.counts.deletingHasRole], [1, 1]);
+});
+
+test('plan: study changes: direct, queued for IT, and answered requests', () => {
+  const official = { university: 'University College Dublin', study_level: 'master', expected_graduation: '2027-09', programme_months: 24 };
+  const p = planOf([
+    // A later graduation and another level wait for IT; the display copy shows Neon's values again.
+    account('fakeuser-q', { customData: { display: { university: 'University College Dublin', studyLevel: 'phd', expectedGraduation: '2028-01', at: AT } } }),
+    // An earlier graduation is applied at once.
+    account('fakeuser-e', { customData: { requests: { expectedGraduation: { value: '2027-06', at: AT } } } }),
+    // IT refused the request after it was made: it leaves customData.
+    account('fakeuser-a', { customData: { requests: { studyLevel: { value: 'phd', at: AT } } } }),
+    // Already waiting: not queued twice.
+    account('fakeuser-w', { customData: { requests: { expectedGraduation: { value: '2028-01', at: AT } } } }),
+  ], {
+    members: ['fakeuser-q', 'fakeuser-e', 'fakeuser-a', 'fakeuser-w'].map((id) => member(id, official)),
+    corrections: [
+      { user_id: 'fakeuser-a', field: 'study_level', proposed: 'phd', decided_at: '2026-12-21T09:00:00+00:00' },
+      { user_id: 'fakeuser-w', field: 'expected_graduation', proposed: '2028-01', decided_at: null },
+    ],
+  });
+  assert.deepEqual(p.neon.corrections, [
+    { user_id: 'fakeuser-q', field: 'study_level', proposed: 'phd' },
+    { user_id: 'fakeuser-q', field: 'expected_graduation', proposed: '2028-01' },
+  ]);
+  assert.deepEqual(p.neon.study, [{ user_id: 'fakeuser-e', expected_graduation: '2027-06-01' }]);
+  const fix = Object.fromEntries(p.fixes.map((f) => [f.userId, f]));
+  assert.deepEqual(fix['fakeuser-q'].display, {
+    university: 'University College Dublin', studyLevel: 'master', expectedGraduation: '2027-09', at: TODAY.toISOString(),
+  });
+  assert.deepEqual(fix['fakeuser-e'].dropRequests, ['expectedGraduation']);
+  assert.equal(fix['fakeuser-e'].display.expectedGraduation, '2027-06');
+  assert.deepEqual(fix['fakeuser-a'].dropRequests, ['studyLevel']);
+  assert.deepEqual(fix['fakeuser-w'].dropRequests, []);
+  const c = p.counts;
+  assert.deepEqual([c.correctionsQueued, c.correctionsWaiting, c.requestsAnswered, c.studyApplied], [2, 3, 1, 1]);
+});
+
+test('plan: membership type from the programme length and the graduation month (AD Pasal 18)', () => {
+  const p = planOf(['long', 'short', 'passed', 'over5', 'unknown', 'override', 'same'].map((id) => account(`fakeuser-${id}`, { roleNames: ['student'] })), {
+    members: [
+      member('fakeuser-long', { expected_graduation: '2027-09', programme_months: 24 }),
+      member('fakeuser-short', { expected_graduation: '2027-09', programme_months: 9 }),
+      member('fakeuser-passed', { expected_graduation: '2026-06', programme_months: 24, membership_type: 'biasa' }),
+      member('fakeuser-over5', { expected_graduation: '2021-06', programme_months: 24, membership_type: 'luar_biasa' }),
+      member('fakeuser-unknown', { expected_graduation: '2027-09' }),
+      member('fakeuser-override', { expected_graduation: '2026-06', status_override: true, membership_type: 'biasa' }),
+      member('fakeuser-same', { expected_graduation: '2027-09', programme_months: 24, membership_type: 'biasa', ireland_due: true }),
+    ],
+  });
+  assert.deepEqual(p.neon.membershipType, [
+    { user_id: 'fakeuser-long', membership_type: 'biasa' },
+    { user_id: 'fakeuser-short', membership_type: 'luar_biasa' },
+    { user_id: 'fakeuser-passed', membership_type: 'luar_biasa' },
+  ]);
+  assert.deepEqual([p.counts.typeSet, p.counts.endedDue, p.counts.typeUnknown, p.counts.irelandDue], [3, 1, 1, 1]);
+});
+
+test('plan: emails: a taken-back alternative goes, one address never goes to two accounts', () => {
+  const p = planOf([
+    account('fakeuser-1', { roleNames: ['student'], primaryEmail: 'fake-ppi-test-20@tcd.ie', customData: { alternativeEmail: { address: 'fake-ppi-test-21@example.com', at: AT } } }),
+    account('fakeuser-2', { roleNames: ['student'], primaryEmail: 'fake-ppi-test-21@example.com' }),
+    account('fakeuser-3', { roleNames: ['student'], primaryEmail: 'fake-ppi-test-22@tcd.ie' }),
+  ], {
+    members: ['fakeuser-1', 'fakeuser-2', 'fakeuser-3'].map((id) => member(id)),
+    emails: [
+      { email: 'fake-ppi-test-20@tcd.ie', user_id: 'fakeuser-1', kind: 'campus', verified: true },
+      { email: 'fake-ppi-test-29@example.com', user_id: 'fakeuser-1', kind: 'alternative', verified: false },
+      { email: 'fake-ppi-test-22@tcd.ie', user_id: 'fakeuser-3', kind: 'campus', verified: false },
+    ],
+  });
+  assert.deepEqual(p.neon.deleteEmails, [{ email: 'fake-ppi-test-29@example.com', user_id: 'fakeuser-1' }]);
+  assert.deepEqual(p.neon.addEmails, [
+    { email: 'fake-ppi-test-21@example.com', user_id: 'fakeuser-1', kind: 'alternative', source: 'member', verified: false },
+  ]);
+  assert.deepEqual(p.neon.verifyEmails, [{ email: 'fake-ppi-test-22@tcd.ie', user_id: 'fakeuser-3' }]);
+  assert.deepEqual([p.counts.emailsRemoved, p.counts.emailsAdded, p.counts.emailsTaken, p.counts.emailsVerified], [1, 1, 1, 1]);
+});
+
+test('plan: a consent is recorded when new or changed, not again; phone without consent leaves customData', () => {
+  const p = planOf([account('fakeuser-1', {
+    roleNames: ['student'],
+    customData: {
+      noticeRead: { version: '1.2', at: AT },
+      consents: { phone: { given: false, version: '1.2', at: AT }, alumniNetwork: { given: true, version: '1.2', at: AT } },
+      phone: '+353871234567',
+    },
+  })], {
+    members: [member('fakeuser-1')],
+    consents: [
+      { user_id: 'fakeuser-1', choice: 'notice', given: true, version: '1.2', device_at: '2026-12-20T10:00:00+00:00' },
+      { user_id: 'fakeuser-1', choice: 'phone', given: true, version: '1.2', device_at: '2026-12-01T10:00:00+00:00' },
+    ],
+  });
+  assert.deepEqual(p.neon.consents.map((c) => [c.choice, c.given]), [['phone', false], ['alumniNetwork', true]]);
+  assert.equal(p.counts.optionalRemoved, 1);
+});
+
+test('statistics rows come in a random order', () => {
+  const users = Array.from({ length: 12 }, (_, i) => account(`fakeuser-${i}`, {
+    createdAt: daysAgo(100),
+    customData: { display: { expectedGraduation: `${2020 + i}-01`, at: AT } },
+  }));
+  const orders = new Set();
+  for (let i = 0; i < 5; i += 1) orders.add(planOf(users).neon.stats.map((s) => s.year).join());
+  assert.ok(orders.size > 1);
+});
+
+test('sameStudyParts: only display and requests count', () => {
+  assert.ok(sameStudyParts({ display: { at: AT }, phone: '+353871234567' }, { display: { at: AT } }));
+  assert.ok(!sameStudyParts({ display: { at: AT } }, { display: { at: AT }, requests: {} }));
+});
+
+test('applySql: one transaction, rolled back for the dry run, deletions must all be marked', () => {
+  const n = {
+    deleteEmails: [], addMembers: [{ user_id: "fake'id", verified: false }], verify: [], undelete: [], study: [], membershipType: [],
+    addEmails: [], verifyEmails: [], consents: [], corrections: [], stats: [{ university: null, study_level: null, year: 2027, county: null }],
+    markDeleting: ["fake'id"],
+  };
+  const dry = applySql(n, { commit: false });
+  assert.match(dry, /^begin;\n/);
+  assert.match(dry, /\nrollback;\n$/);
+  assert.doesNotMatch(dry, /\ncommit;/);
+  assert.match(applySql(n, { commit: true }), /\ncommit;\n$/);
+  assert.match(dry, /if marked <> 1 then/);
+  assert.match(dry, /select 'stats_added=1';/);
+  assert.doesNotMatch(dry.split('insert into ppi.member_stats')[1].split(';')[0], /returning/);
+  assert.ok(!/'fake'id'/.test(dry), 'values only inside dollar quotes');
+  assert.deepEqual(parseCounts('members_added=1\nnoise\nmarked_deleting=1\n'), { members_added: 1, marked_deleting: 1 });
+  const lit = jsonLiteral(['$x$']);
+  const tag = lit.slice(0, lit.indexOf('$', 1) + 1);
+  assert.equal(lit.split(tag).length, 3);
+});
+
+test('Neon settings: role ppi_lifecycle only, certificate check except on this computer', () => {
+  const env = pgEnv('postgresql://ppi_lifecycle:FAKE_PASS@ep-fake.neon.tech/neondb?sslmode=verify-full&sslrootcert=system');
+  assert.deepEqual(env, {
+    PGHOST: 'ep-fake.neon.tech', PGPORT: '5432', PGUSER: 'ppi_lifecycle', PGPASSWORD: 'FAKE_PASS', PGDATABASE: 'neondb',
+    PGSSLMODE: 'verify-full', PGAPPNAME: 'ppi-lifecycle', PGSSLROOTCERT: 'system',
+  });
+  assert.equal(pgEnv('postgresql://ppi_lifecycle:X@127.0.0.1:5432/logto?sslmode=disable').PGSSLMODE, 'disable');
+  for (const [url, why] of [
+    ['postgresql://ppi_member_data:X@ep-fake.neon.tech/neondb?sslmode=verify-full', /role ppi_lifecycle/],
+    ['postgresql://ppi_lifecycle:X@ep-fake.neon.tech/neondb?sslmode=require', /verify-full/],
+    ['https://ep-fake.neon.tech', /must look like/],
+    ['not a url', /not a connection string/],
+  ]) {
+    assert.throws(() => pgEnv(url), (e) => e instanceof LifecycleError && why.test(e.message) && !e.message.includes('X@'));
+  }
+});
+
+const FAKE_PSQL = fileURLToPath(new URL('../../import/test/fake-psql.mjs', import.meta.url));
+
+test('psql: password only in the environment, SQL on stdin, no extra transaction', async () => {
+  const out = JSON.parse(await runPsql('select 1;', { psql: FAKE_PSQL, env: { PGPASSWORD: 'FAKE-DB-PASS' } }));
+  assert.deepEqual(out.argv, ['-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1', '-f', '-']);
+  assert.equal(out.sql, 'select 1;');
+  assert.equal(out.env.PGPASSWORD, 'FAKE-DB-PASS');
+});
+
+test('psql errors keep the ERROR line only, never DETAIL or the role name', async () => {
+  for (const [mode, want] of [['fail', /^Neon: ERROR: import_verified: row 2/], ['auth', /password authentication failed for user \(the lifecycle role\)$/]]) {
+    await assert.rejects(runPsql('select 1;', { psql: FAKE_PSQL, env: { FAKE_PSQL_MODE: mode } }), (e) => {
+      assert.ok(e instanceof LifecycleError);
+      assert.match(e.message, want);
+      assert.ok(!/fake-ppi|secret-value|ppi_member_data/.test(e.message), e.message);
+      return true;
+    });
+  }
+});
+
+test('Neon class: the snapshot must be the four lists', async () => {
+  const good = new Neon({}, { run: async () => '{"members":[],"emails":[],"corrections":[],"consents":[],"old_corrections":2}\n' });
+  assert.equal((await good.snapshot()).old_corrections, 2);
+  const bad = new Neon({}, { run: async () => 'SET\n' });
+  await assert.rejects(bad.snapshot(), /unexpected answer/);
+  let sql;
+  const n = new Neon({}, { run: async (s) => ((sql = s), 'members_added=0\nmarked_deleting=0\n') });
+  const empty = Object.fromEntries(['deleteEmails', 'addMembers', 'verify', 'undelete', 'study', 'membershipType', 'addEmails', 'verifyEmails', 'consents', 'corrections', 'stats', 'markDeleting'].map((k) => [k, []]));
+  assert.deepEqual(await n.apply(empty, { commit: false }), { members_added: 0, marked_deleting: 0 });
+  assert.match(sql, /rollback;/);
+});
+
+// A made-up Logto for the Logto class.
+function fakeFetch(routes) {
+  const seen = [];
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(url);
+    seen.push(`${init.method ?? 'GET'} ${u.pathname}${u.search}`);
+    const handler = routes[`${init.method ?? 'GET'} ${u.pathname}`];
+    const [status, body] = handler ? handler(u, init) : [404, { code: 'entity.not_found' }];
+    return new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  };
+  return { fetchImpl, seen };
+}
+
+test('Logto: every account in pages of 100, with role names from the roles\' member lists', async () => {
+  const users = Array.from({ length: 101 }, (_, i) => ({ id: `fakeuser-${i}`, primaryEmail: null, customData: {}, createdAt: daysAgo(5), updatedAt: daysAgo(1), lastSignInAt: null }));
+  const { fetchImpl, seen } = fakeFetch({
+    'POST /oidc/token': () => [200, { access_token: 'fake-token' }],
+    'GET /api/users': (u) => [200, u.searchParams.get('page') === '1' ? users.slice(0, 100) : users.slice(100)],
+    'GET /api/roles': () => [200, [{ id: 'r1', name: 'student', type: 'User' }]],
+    'GET /api/roles/r1/users': () => [200, [{ id: 'fakeuser-100' }]],
+  });
+  const logto = new Logto('https://sso.example.test', { fetchImpl });
+  await logto.signIn('fake-app', 'fake-secret');
+  const all = await logto.readAccounts();
+  assert.equal(all.length, 101);
+  assert.deepEqual(all[100].roleNames, ['student']);
+  assert.deepEqual(all[0].roleNames, []);
+  assert.deepEqual(seen.slice(1), [
+    'GET /api/users?page=1&page_size=100',
+    'GET /api/users?page=2&page_size=100',
+    'GET /api/roles?type=User&page=1&page_size=100',
+    'GET /api/roles/r1/users?page=1&page_size=100',
+  ]);
+});
+
+test('Logto: customData is written through PATCH /users/:id (replaces), never /custom-data (merges)', async () => {
+  let sent;
+  const { fetchImpl, seen } = fakeFetch({
+    'POST /oidc/token': () => [200, { access_token: 'fake-token' }],
+    'PATCH /api/users/fakeuser-1': (u, init) => { sent = JSON.parse(init.body); return [200, { id: 'fakeuser-1' }]; },
+  });
+  const logto = new Logto('https://sso.example.test', { fetchImpl });
+  await logto.signIn('fake-app', 'fake-secret');
+  assert.equal(await logto.setCustomData('fakeuser-1', { schema: 1 }), undefined);
+  assert.deepEqual(sent, { customData: { schema: 1 } });
+  assert.ok(!seen.some((s) => s.includes('custom-data')));
+});
+
+test('Logto: errors name the route and code, never the user ID; a gone account is no error', async () => {
+  const { fetchImpl } = fakeFetch({
+    'POST /oidc/token': () => [200, { access_token: 'fake-token' }],
+    'PATCH /api/users/fakeuser-1': () => [400, { code: 'guard.invalid_input', message: 'fake-ppi-test-30@tcd.ie' }],
+    'DELETE /api/users/fakeuser-2': () => [204],
+  });
+  const logto = new Logto('https://sso.example.test', { fetchImpl });
+  await logto.signIn('fake-app', 'fake-secret');
+  await assert.rejects(logto.setCustomData('fakeuser-1', {}), (e) => {
+    assert.equal(e.message, 'PATCH /users/:id: Logto answered 400 guard.invalid_input');
+    return true;
+  });
+  assert.equal(await logto.rolesOf('fakeuser-gone'), null);
+  await logto.deleteUser('fakeuser-2');
+  await logto.deleteUser('fakeuser-gone');
+});
+
+test('Logto: a wrong secret stops with the code only; a cold Logto is waited for', async () => {
+  const { fetchImpl } = fakeFetch({ 'POST /oidc/token': () => [401, { error: 'invalid_client', error_description: 'fake-secret' }] });
+  await assert.rejects(new Logto('https://sso.example.test', { fetchImpl }).signIn('fake-app', 'fake-secret'), (e) => {
+    assert.match(e.message, /401 invalid_client \(check SSO_LIFECYCLE_APP_ID/);
+    assert.ok(!e.message.includes('fake-secret'));
+    return true;
+  });
+  let n = 0;
+  const cold = fakeFetch({ 'POST /oidc/token': () => ((n += 1) < 3 ? [503, {}] : [200, { access_token: 't' }]) });
+  await new Logto('https://sso.example.test', { fetchImpl: cold.fetchImpl, retryMs: 1, wakeMs: 1000 }).signIn('a', 'b');
+  assert.equal(n, 3);
+});

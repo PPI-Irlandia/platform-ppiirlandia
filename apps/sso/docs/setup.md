@@ -294,9 +294,48 @@ section 3) and their one limited role. Holds no member data by itself.
    It must end with `Done: ppi tables ready; ppi_member_data can use them and nothing else.`
    Safe to run again (also after a change to the file); an existing role keeps
    its password.
-2. Nothing else now. The password of `ppi_member_data` is reset only when a
-   tool needs it: the KPU import ([tools/import/README.md](../tools/import/README.md),
-   on the IT lead's computer) or, later, the lifecycle job.
+2. Nothing else now. The password of `ppi_member_data` is reset only when
+   the KPU import needs it ([tools/import/README.md](../tools/import/README.md),
+   on the IT lead's computer). The lifecycle job has its own role (step 8b).
+
+### 8b. Lifecycle job (after 8a)
+
+The daily `sso-lifecycle` workflow ([tools/lifecycle/README.md](../tools/lifecycle/README.md),
+[member-data.md](member-data.md) section 5). It starts in **dry run**: counts
+only, nothing changed.
+
+1. As `logto`, with `psql` (not the Neon SQL editor), after `ppi-members.sql`:
+
+   ```sh
+   psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/lifecycle-role.sql
+   ```
+
+   It must end with `Done: ppi_lifecycle can use the ppi member tables as the lifecycle job needs, and nothing else.`
+   Safe to run again; an existing role keeps its password.
+2. Reset its password in Neon (Roles > `ppi_lifecycle` > Reset password).
+   Copy it straight into step 4, nowhere else.
+3. In the Logto admin console: Applications > Create > **Machine-to-machine**,
+   name `ppi-lifecycle-ci`, and give it the role **Logto Management API
+   access**. Copy its App ID and App secret straight into step 4.
+4. In GitHub, create the environment `sso-lifecycle`: deployment branches
+   **`main` only**, no required reviewers (the job runs unattended). Add:
+   - secret `SSO_LIFECYCLE_APP_ID`: the App ID from step 3;
+   - secret `SSO_LIFECYCLE_APP_SECRET`: the App secret from step 3;
+   - secret `SSO_LIFECYCLE_DB_URL` (direct host, as for Logto):
+
+     ```
+     postgresql://ppi_lifecycle:PASSWORD@HOST/logto?sslmode=verify-full&sslrootcert=system
+     ```
+
+   - variable `SSO_LIFECYCLE_MODE` = `dry-run`.
+5. Run the workflow once by hand (Actions > sso-lifecycle > Run workflow,
+   `confirm_deletions` empty), between 12:00 and 22:00 Dublin time. The
+   summary shows the counts.
+6. After at least 2 weeks of daily dry runs whose counts IT checked, IT sets
+   `SSO_LIFECYCLE_MODE` to `apply`. Back to `dry-run` at any time stops all
+   changes from the next run.
+
+Until the secrets exist, the daily run only prints a warning.
 
 ## 9. Email and branding
 

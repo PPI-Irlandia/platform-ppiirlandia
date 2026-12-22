@@ -1,6 +1,6 @@
 -- PPI Irlandia SSO: the IT-held member tables (schema ppi) and their one
--- limited role, ppi_member_data, for the KPU import tool and the lifecycle
--- job. Data model and rules: docs/member-data.md section 3 (MEM-01 to MEM-14).
+-- limited role, ppi_member_data, for the KPU import tool (the lifecycle job
+-- has its own role: lifecycle-role.sql). Data model and rules: docs/member-data.md section 3 (MEM-01 to MEM-14).
 --
 -- Run as role logto (the owner of Logto's tables), by the admin session, with
 -- psql, NOT in the Neon console: roles made in the Neon console get
@@ -116,13 +116,16 @@ create table if not exists ppi.member_consents (
 
 -- Anonymous records, kept permanently (MEM-11): no ID, name, email, phone or
 -- exact date. Only counts leave the database, small groups merged (MEM-12).
+-- year is the graduation year; empty when the member never gave one.
 create table if not exists ppi.member_stats (
   id bigint generated always as identity primary key,
   university text check (char_length(university) between 1 and 200),
   study_level text check (study_level in ('foundation', 'bachelor', 'master', 'phd', 'other')),
-  year smallint not null check (year between 2000 and 2200),
+  year smallint check (year between 2000 and 2200),
   county text check (char_length(county) between 1 and 40)
 );
+-- Databases made before year could be empty.
+alter table ppi.member_stats alter column year drop not null;
 
 create index if not exists member_corrections__user_id on ppi.member_corrections (user_id);
 create index if not exists member_consents__user_id on ppi.member_consents (user_id);

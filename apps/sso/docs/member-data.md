@@ -14,8 +14,11 @@ the consent screen B1, Pengaturan, the information bar C and the dashboard
 messages E1/E2 at `platform.ppiirlandia.com` ([apps/platform](../../platform));
 the Neon tables and their limited role ([`sql/ppi-members.sql`](../sql/ppi-members.sql),
 not yet applied) and the KPU import tool ([`tools/import/`](../tools/import/README.md)),
-which also writes the member's display copy (section 1b). Next: the pendataan
-form (v1.2 B1, D) on the platform. Later: B2 and the lifecycle jobs below.
+which also writes the member's display copy (section 1b); the daily lifecycle
+job, phase 1 ([`tools/lifecycle/`](../tools/lifecycle/README.md), workflow
+`sso-lifecycle`, its own role in [`sql/lifecycle-role.sql`](../sql/lifecycle-role.sql)),
+in dry run until IT switches it on (section 5). Next: the pendataan form
+(v1.2 B1, D) on the platform. Later: B2 and the rest of the lifecycle jobs.
 
 ## Three places, three owners
 
@@ -221,7 +224,8 @@ acknowledgement is Logto's own server time**, taken like this:
 - Logto sets the user's `updatedAt` (`users.updated_at`, server clock) on
   every save, also an Account API save. It has no history: a later change,
   also a sign-in, moves it again.
-- The lifecycle job (later PR) reads each user through the Management API.
+- The lifecycle job ([`tools/lifecycle/`](../tools/lifecycle/README.md))
+  reads each user through the Management API.
   When a `noticeRead` or `consents.<choice>` record is **new or changed**
   since its last run, it copies that user's `updatedAt` from the same answer
   into `ppi.member_consents.recorded_at` (section 3), once, and never changes
@@ -232,8 +236,8 @@ acknowledgement is Logto's own server time**, taken like this:
 - `recorded_at` counts; `device_at` (the `at` above) is kept next to it for
   reference only.
 
-Until the job exists, Logto's `updatedAt` is the best server time available,
-and only fake or IT test accounts exist.
+Until the job runs in apply mode, Logto's `updatedAt` is the best server time
+available, and only fake or IT test accounts exist.
 
 ### The Account API switch
 
@@ -317,7 +321,8 @@ asked for by email. Other study changes do not wait: the job applies them to
 and with the account.
 
 **`ppi.member_stats`**: anonymous records (MEM-11): `university`,
-`study_level`, `year`, `county` (only if the member had consented). No ID,
+`study_level`, `year` (the graduation year; empty when the member never
+gave one), `county` (only if the member had consented). No ID,
 name, email, phone or exact date. Kept permanently. Only counts leave the
 database, with groups under 5 merged into "Lainnya" (MEM-12).
 
@@ -328,14 +333,22 @@ and notice acknowledgement (see "Official consent time"). Columns:
 `updatedAt`, official), `seen_at` (when the job saw it). Only added to, never
 changed. Kept with the account (Art. 7(1)); deleted with it.
 
-**One limited role, `ppi_member_data`**, for the lifecycle job and the import
-tool: read and add to these five tables; change `members`, `member_emails`
-and `member_corrections`; delete only emails and corrections (members go with
-the account; consents and statistics are never changed). No right on Logto's
-own tables, no `truncate`, cannot run `ppi.purge_expired()`, no other role.
-The file checks all of this at the end and stops if anything is wider.
-At most 3 connections, 60-second statements. The platform never connects to
-Neon and has no role here.
+**Two limited roles**, each with its own password and secret:
+
+- **`ppi_member_data`** ([`sql/ppi-members.sql`](../sql/ppi-members.sql)), for
+  the import tool: read and add to these five tables; change `members`,
+  `member_emails` and `member_corrections`; delete only emails and
+  corrections; run the two import functions. At most 3 connections.
+- **`ppi_lifecycle`** ([`sql/lifecycle-role.sql`](../sql/lifecycle-role.sql)),
+  for the lifecycle job only: read, add and change `members` (never delete:
+  a row goes with its account); read, add, change and delete `member_emails`
+  and `member_corrections`; read and add `member_consents` (never change);
+  **add only** to `member_stats` (it cannot read the statistics). Cannot run
+  any `ppi` function (clean-up or import). At most 2 connections.
+
+Both: no right on Logto's own tables, no `truncate`, no other role,
+60-second statements. Each file checks this at the end and stops if anything
+is wider. The platform never connects to Neon and has no role here.
 
 Phone and county stay member-editable in `customData`; they are not copied to
 `ppi.members`.
@@ -346,14 +359,14 @@ Phone and county stay member-editable in `customData`; they are not copied to
 | --- | --- | --- |
 | Platform dashboard, Logto app "PPI Platform" (`platform.ppiirlandia.com/`) | Roles (`app:<id>` permissions; role names for messages E1/E2) | `customData`, emails, phone, county, Neon data |
 | Account pages, Logto app "PPI Akun" (`platform.ppiirlandia.com/akun/`) | The member's own `customData` (with the display copy), name, sign-in email and role names (to show "terverifikasi" or "menunggu verifikasi"), through the Account API and the ID token, with the member's own sign-in, in the browser only | Other members' data; Neon (never connects to it); the platform server never sees `customData` |
-| Lifecycle job (to build) | Users, roles and `customData` (Management API), the `ppi` tables | Anything outside its tasks |
+| Lifecycle job ([`tools/lifecycle/`](../tools/lifecycle/README.md), GitHub Actions) | Users, roles and `customData` (Management API), the `ppi` tables through `ppi_lifecycle` | Anything outside its tasks; it never reads `ppi.member_stats` |
 | KPU import tool (IT lead's computer, MEM-13) | Creates or updates accounts (name, campus email, role), `ppi.members` / `ppi.member_emails` rows, and `customData.display` | Phone, county, any other `customData` key; the file never leaves that computer |
 | Any later app | Only what its own row in [data-map.md](data-map.md) lists | The rest |
 
 Phone and county go to an app only when its data-map row needs them, and only
 for members who consented.
 
-## 5. Lifecycle jobs (plan, later PR)
+## 5. Lifecycle jobs (phase 1 built, in dry run)
 
 ```mermaid
 flowchart LR
@@ -379,12 +392,27 @@ flowchart LR
 | Verification | A waiting self sign-up that IT gave a role: sets `verified_at` |
 | Unverified self sign-ups | Still no role 3 months after sign-up: deleted (notice section 6; counts towards the brake) |
 | Emails | Records the alternative email and every new sign-in email in `ppi.member_emails`, marks Logto-checked addresses verified, and lists addresses already used by another account for IT |
-| Statistics | One anonymous `ppi.member_stats` row per deleted account, before deleting (MEM-11) |
+| Statistics | One anonymous `ppi.member_stats` row per deleted account, before deleting (MEM-11); `year` is the graduation year (open point 3) |
+
+**Phase 1, built** ([`tools/lifecycle/`](../tools/lifecycle/README.md)):
+new accounts, verification, emails, consents (official time), study details
+and corrections, membership type, optional data, unverified self sign-ups
+(with their statistics row), and clean-up of decided corrections after 30
+days. A deleted sign-up that never gave a graduation year still gets a
+statistics row, with an empty year (decided by IT), and the run counts it.
+
+**Counted only, not acted on yet** (they need emails through Brevo or the B2
+screen): end of membership 5 years after graduation, inactivity warnings,
+the yearly "still in Ireland?", and self sign-ups waiting for verification
+(with those outside the university list).
 
 How it runs (same idea as `sso-log-purge`):
 
-- **Scheduled GitHub Action**, daily, also startable by hand. Runs **only from
-  `main`** (workflow check plus the environment's branch rule).
+- **Scheduled GitHub Action** `sso-lifecycle`, daily at 13:00 Dublin time
+  (inside the SSO keep-warm window 12:00-22:00, so Neon is not woken at
+  night; a delayed run outside the window is skipped), also startable by
+  hand. Runs **only from `main`** (workflow check plus the environment's
+  branch rule).
 - **Own environment `sso-lifecycle`**, not `production` or the one of
   `ppi-config-ci`. Holds only its own secrets: the `ppi-lifecycle-ci`
   machine-to-machine app and the limited Neon role's connection string.
@@ -393,8 +421,9 @@ How it runs (same idea as `sso-log-purge`):
   code limits what it does, and only reviewed code on `main` runs.
 - **Brake:** if one run would delete **more than 5 accounts**, it deletes
   none, stops, and waits for a person to start it by hand with that number.
-- **Dry run first:** a `dry-run` mode that only counts, used until IT trusts
-  it.
+- **Dry run first:** the default. It only counts, and checks the Neon changes
+  inside a transaction that it rolls back. Daily for at least 2 weeks; IT
+  switches to apply with the environment variable `SSO_LIFECYCLE_MODE`.
 - **Logs show counts only**: never names, emails, IDs or user data, also not
   in errors (like `sync.mjs`).
 - **Emails** (warnings, B2 notices) through Brevo with **their own Brevo key**,
@@ -407,12 +436,13 @@ How it runs (same idea as `sso-log-purge`):
    pages at `platform.ppiirlandia.com/akun/` with their own Logto app "PPI
    Akun". The member sees their study details from the display copy
    (section 1b); the platform never connects to Neon.
-2. How IT reviews `ppi.member_corrections` (console page or SQL in the admin
-   session).
-3. `year` in `ppi.member_stats`: the year the account was deleted, or the
-   graduation year. IT to choose.
+2. ~~How IT reviews `ppi.member_corrections`~~: decided, SQL in the admin
+   session for now ([corrections.md](corrections.md)); no console page yet.
+3. ~~`year` in `ppi.member_stats`~~: decided, the graduation year; empty
+   when the member never gave one (the row is still added).
 4. ~~The import of initial data (MEM-13)~~: built,
    [`tools/import/`](../tools/import/README.md); run by the IT lead only, never
    by a bot. Still open: when, after the blockers in the README are cleared.
-5. How IT sees self sign-ups waiting for verification, with the emails
-   outside the university list marked (Logto console "no role" today).
+5. ~~How IT sees self sign-ups waiting for verification~~: decided, the
+   Logto console ("no role") for now. The lifecycle job's summary counts them,
+   and those with an email outside the university list.

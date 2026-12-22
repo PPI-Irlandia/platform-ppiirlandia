@@ -71,6 +71,9 @@ class S:
     # The limited role for the ppi tables and the KPU import tool (tests 42+, 80+).
     member_db_password = secrets.token_hex(16)
     import_output = ""
+    # The lifecycle job's role (tests 44, 85+).
+    lifecycle_db_password = secrets.token_hex(16)
+    lifecycle_output = ""
 
 
 # ---------------------------------------------------------------- helpers --
@@ -535,6 +538,55 @@ class SsoTests(unittest.TestCase):
             psql("revoke select on public.logs from public;", user="logto")
         psql(sql_file("ppi-members.sql"), user="logto")
 
+    def test_44_lifecycle_role(self) -> None:
+        for _ in range(2):  # safe to run again
+            res = psql(sql_file("lifecycle-role.sql"), user="logto")
+            self.assertIn("Done: ppi_lifecycle can use the ppi member tables", res.stdout)
+        self.assertEqual(
+            query(
+                "select rolcanlogin::text || rolsuper::text || rolinherit::text || rolcreaterole::text"
+                " || rolbypassrls::text || rolconnlimit from pg_roles where rolname = 'ppi_lifecycle'"
+            ),
+            "truefalsefalsefalsefalse2",
+        )
+        # Rerunning ppi-members.sql keeps the lifecycle role's rights.
+        psql(sql_file("ppi-members.sql"), user="logto")
+        self.assertEqual(query("select count(*) from ppi.members", user="ppi_lifecycle"), "0")
+        psql(f"alter role ppi_lifecycle password '{S.lifecycle_db_password}';")
+        hba = query("show hba_file")
+        assert re.fullmatch(r"/[\w/.-]+", hba), hba
+        docker(
+            "exec", "-u", "postgres", DB, "sh", "-c",
+            'f="$1"; { echo "host all ppi_lifecycle 127.0.0.1/32 scram-sha-256"; cat "$f"; } > "$f.new" && cat "$f.new" > "$f" && rm "$f.new"',
+            "sh", hba,
+        )
+        self.assertEqual(query("select pg_reload_conf()"), "t")
+        for sql in (
+            "select count(*) from public.users",
+            "delete from public.logs",
+            "delete from ppi.members",
+            "update ppi.member_consents set given = false",
+            "delete from ppi.member_consents",
+            "select count(*) from ppi.member_stats",
+            "truncate ppi.member_emails",
+            "create table ppi.x (id int)",
+            "select * from ppi.purge_expired()",
+            "select ppi.import_lookup('{}')",
+            "set role logto",
+        ):
+            res = psql(sql, user="ppi_lifecycle", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn("permission denied", res.stderr, sql)
+        # The file's own checks stop it when the role could reach a Logto table.
+        psql("grant select on public.logs to public;", user="logto")
+        try:
+            res = psql(sql_file("lifecycle-role.sql"), user="logto", check=False)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("can reach Logto tables directly", res.stderr)
+        finally:
+            psql("revoke select on public.logs from public;", user="logto")
+        psql(sql_file("lifecycle-role.sql"), user="logto")
+
     # ------------------------------------------------------------ logging --
     def test_50_no_email_or_request_lines_in_logs(self) -> None:
         request(CORE_PORT, f"/sign-in?login_hint={FAKE_EMAIL}", CORE_HOST)
@@ -835,6 +887,104 @@ class SsoTests(unittest.TestCase):
             self.assertNotIn(value, S.import_output)
         self.assertNotRegex(S.import_output, r"eyJ[A-Za-z0-9_-]{10,}\.", "no access token")
 
+    # -------------------------------------- lifecycle job (tools/lifecycle) --
+    def test_85_lifecycle_dry_run_changes_nothing(self) -> None:
+        # Made-up accounts: one sign-up older than 3 months that IT never
+        # verified, and one new member IT gave a role.
+        old = {
+            "consents": {"county": {"given": True, "version": "1.2", "at": "2026-08-01T10:00:00.000Z"}},
+            "county": "Galway",
+            "display": {"studyLevel": "bachelor", "expectedGraduation": "2027-06", "at": "2026-08-01T10:00:00.000Z"},
+        }
+        new = {
+            "noticeRead": {"version": "1.2", "at": "2026-12-20T10:00:00.000Z"},
+            "consents": {"phone": {"given": False, "version": "1.2", "at": "2026-12-20T10:00:00.000Z"}},
+            "phone": "+353871234567",
+            "display": {"university": "Trinity College Dublin", "studyLevel": "master", "expectedGraduation": "2027-09", "at": "2026-12-20T10:00:00.000Z"},
+        }
+        psql(
+            "insert into users (tenant_id, id, primary_email, custom_data, created_at) values"
+            " ('default', 'fake-life-old', 'fake-ppi-test-50@example.com', :'old'::jsonb, now() - interval '4 months'),"
+            " ('default', 'fake-life-new', 'fake-ppi-test-51@tcd.ie', :'new'::jsonb, now() - interval '2 days');"
+            "insert into users_roles (tenant_id, id, user_id, role_id) values ('default', 'e2elifeur1', 'fake-life-new', 'e2erolestudent');",
+            variables={"old": json.dumps(old), "new": json.dumps(new)},
+        )
+        before = lifecycle_snapshot()
+        res = lifecycle_cli()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("PPI lifecycle job (dry run)", res.stdout)
+        self.assertRegex(res.stdout, r"Unverified sign-ups older than 3 months: +1\n")
+        self.assertRegex(res.stdout, r"Anonymous statistics rows: +1\n")
+        self.assertIn("Neon: the changes were checked inside a transaction and rolled back.", res.stdout)
+        self.assertIn("Dry run: nothing was changed.", res.stdout)
+        self.assertEqual(lifecycle_snapshot(), before)
+
+    def test_86_lifecycle_apply(self) -> None:
+        res = lifecycle_cli(mode="apply")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("Accounts deleted: 1.", res.stdout)
+        self.assertEqual(query("select count(*) from users where id = 'fake-life-old'"), "0")
+        self.assertEqual(query("select count(*) from ppi.members where user_id = 'fake-life-old'"), "0", "rows go with the account")
+        self.assertEqual(query("select string_agg(coalesce(university, '-') || ' ' || study_level || ' ' || year || ' ' || county, '|') from ppi.member_stats"), "- bachelor 2027 Galway")
+        self.assertEqual(
+            query(
+                "select source || ' ' || (verified_at is not null) || ' ' || university || ' ' || study_level || ' ' || expected_graduation"
+                " from ppi.members where user_id = 'fake-life-new'"
+            ),
+            "self_signup true Trinity College Dublin master 2027-09-01",
+        )
+        self.assertEqual(query("select kind || ' ' || (verified_at is not null) from ppi.member_emails where user_id = 'fake-life-new'"), "campus true")
+        self.assertEqual(
+            query("select string_agg(choice || ' ' || given, ',' order by choice) from ppi.member_consents where user_id = 'fake-life-new'"),
+            "notice true,phone false",
+        )
+        cd = json.loads(query("select custom_data from users where id = 'fake-life-new'"))
+        self.assertNotIn("phone", cd, "no phone without consent")
+        self.assertEqual(cd["schema"], 1)
+        self.assertEqual(cd["display"]["campusEmail"], "fake-ppi-test-51@tcd.ie")
+        # The imported member whose graduation month is over (test 81) is now luar biasa.
+        self.assertEqual(
+            query("select m.membership_type from ppi.members m join users u on u.id = m.user_id where u.primary_email = 'fake-ppi-test-03@example.com'"),
+            "luar_biasa",
+        )
+
+    def test_87_lifecycle_again_changes_nothing(self) -> None:
+        before = lifecycle_snapshot()
+        res = lifecycle_cli(mode="apply")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("customData written: 0 account(s).", res.stdout)
+        self.assertIn("Accounts deleted: 0.", res.stdout)
+        self.assertEqual(lifecycle_snapshot(), before)
+
+    def test_88_lifecycle_brake(self) -> None:
+        query(
+            "insert into users (tenant_id, id, created_at) select 'default', 'fake-life-b' || n, now() - interval '4 months'"
+            " from generate_series(1, 6) n"
+        )
+        before = lifecycle_snapshot()
+        for confirm in ("", "5"):
+            res = lifecycle_cli(mode="apply", confirm=confirm)
+            self.assertEqual(res.returncode, 3, res.stdout + res.stderr)
+            self.assertIn("Stopped by the brake: 6 account(s) would be deleted, more than 5", res.stdout)
+            self.assertIn("confirm_deletions = 6", res.stdout)
+            self.assertEqual(lifecycle_snapshot(), before)
+        res = lifecycle_cli(mode="apply", confirm="6")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("Accounts deleted: 6.", res.stdout)
+        self.assertRegex(res.stdout, r"Anonymous statistics rows: +6\n")
+        self.assertRegex(res.stdout, r"of which without a graduation year: +6\n")
+        self.assertEqual(query("select count(*) from ppi.member_stats where year is null"), "6")
+        self.assertEqual(query("select count(*) from users where id like 'fake-life-b%'"), "0")
+
+    def test_89_lifecycle_prints_no_member_data_or_secrets(self) -> None:
+        wrong = secrets.token_hex(16)
+        res = lifecycle_cli(db_password=wrong)
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("password authentication failed for user (the lifecycle role)", res.stdout)
+        self.assertTrue(S.lifecycle_output, "the lifecycle tests ran")
+        for value in (wrong, S.config_secret, S.lifecycle_db_password, "fake-ppi-test", "fake-life", "fake-member", "example.com", "tcd.ie", "Trinity", "Galway", "+353"):
+            self.assertNotIn(value, S.lifecycle_output)
+        self.assertNotRegex(S.lifecycle_output, r"eyJ[A-Za-z0-9_-]{10,}\.", "no access token")
 
     # ------------------------------------------------- a member signs in --
     def test_90_member_signs_in_end_to_end(self) -> None:
@@ -1000,6 +1150,51 @@ def import_snapshot() -> str:
         " union all select 'ur ' || user_id || ' ' || role_id from users_roles where tenant_id = 'default'"
         " union all select 'm ' || user_id || ' ' || coalesce(verified_at::text, '') from ppi.members"
         " union all select 'e ' || email || ' ' || coalesce(verified_at::text, '') from ppi.member_emails"
+        ") t"
+    )
+
+
+LIFECYCLE_TOOL = APP_DIR / "tools" / "lifecycle" / "lifecycle.mjs"
+
+
+def lifecycle_cli(mode: str = "", confirm: str = "", db_password: str | None = None) -> subprocess.CompletedProcess:
+    """Runs tools/lifecycle/lifecycle.mjs as the workflow does, with the Node
+    on this computer. Logto and psql as in import_cli (the config app stands in
+    for ppi-lifecycle-ci)."""
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="ppisso-psql-") as tmp:
+        wrapper = Path(tmp) / "psql"
+        wrapper.write_text(
+            "#!/bin/sh\nexec docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE"
+            f" -e PGSSLMODE -e PGAPPNAME {DB} psql \"$@\"\n"
+        )
+        wrapper.chmod(0o700)
+        env = {
+            **{k: v for k, v in os.environ.items() if not k.startswith("PG")},
+            "LOGTO_ENDPOINT": f"http://127.0.0.1:{CORE_PORT}",
+            "PPI_LIFECYCLE_APP_ID": S.config_app_id,
+            "PPI_LIFECYCLE_APP_SECRET": S.config_secret,
+            "PPI_LIFECYCLE_DB_URL": f"postgresql://ppi_lifecycle:{db_password or S.lifecycle_db_password}@127.0.0.1:5432/logto?sslmode=disable",
+            "PPI_LIFECYCLE_MODE": mode,
+            "PPI_LIFECYCLE_CONFIRM_DELETIONS": confirm,
+            "PPI_PSQL": str(wrapper),
+        }
+        res = run("node", str(LIFECYCLE_TOOL), check=False, timeout=180, env=env)
+    S.lifecycle_output += res.stdout + res.stderr
+    return res
+
+
+def lifecycle_snapshot() -> str:
+    """What the lifecycle job may change, to show that a run changed nothing."""
+    return query(
+        "select md5(string_agg(x, '|' order by x)) from ("
+        " select 'u ' || id || ' ' || custom_data::text as x from users where tenant_id = 'default'"
+        " union all select 'm ' || row_to_json(m)::text from ppi.members m"
+        " union all select 'e ' || row_to_json(e)::text from ppi.member_emails e"
+        " union all select 'c ' || row_to_json(c)::text from ppi.member_corrections c"
+        " union all select 'k ' || row_to_json(k)::text from ppi.member_consents k"
+        " union all select 's ' || count(*) from ppi.member_stats"
         ") t"
     )
 
