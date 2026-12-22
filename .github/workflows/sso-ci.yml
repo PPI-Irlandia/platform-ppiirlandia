@@ -37,7 +37,7 @@ jobs:
         with:
           node-version: "26" # the Node of the Logto image (node:26-alpine)
       - name: Shell scripts (shellcheck)
-        run: shellcheck apps/sso/scripts/*.sh apps/sso/tests/run.sh apps/sso/config/run-sync.sh
+        run: shellcheck apps/sso/scripts/*.sh apps/sso/tests/run.sh apps/sso/config/run-sync.sh apps/sso/backup/*.sh
       - name: No secrets or build output committed
         run: |
           bad="$(git ls-files | grep -E '(^|/)\.env(\..*)?$|(^|/)__pycache__/|\.pyc$|\.pem$|\.key$|(^|/)node_modules/' | grep -v '\.env\.example$' || true)"
@@ -140,6 +140,8 @@ jobs:
       - name: Settings as code - install (the e2e tests run sync.mjs)
         working-directory: apps/sso/config
         run: npm ci --ignore-scripts --no-fund
+      - name: Build the backup image (pg_dump 17, age from source)
+        run: docker build --pull --quiet --tag ppisso-backup:ci apps/sso/backup
       - name: End-to-end tests (fake data only)
         run: sh apps/sso/tests/run.sh
       - name: Scan the Logto image (fixable high and critical)
@@ -152,3 +154,11 @@ jobs:
           output-format: table
           # Ignore rules with recorded exceptions only (checked in the lint job).
           config: apps/sso/.grype.yaml
+      - name: Scan the backup image (fixable high and critical)
+        if: ${{ !cancelled() }}
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ppisso-backup:ci
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table

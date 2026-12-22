@@ -55,14 +55,30 @@ to the pinned digest and scans the image for known vulnerabilities.
      `GUARDRAIL-EXCEPTIONS.md` (SEC-15).
 4. **Before merging**: make a restore point. Today that is a Neon branch of
    the production branch (Neon console > Branches > Create branch, name
-   `before-logto-NEW_VERSION`). When the backup job exists
-   ([backup-plan.md](backup-plan.md)), take a fresh backup too.
+   `before-logto-NEW_VERSION`). Also take a fresh backup: Actions >
+   sso-backup > Run workflow, between 12:00 and 22:00 Dublin time
+   ([backup-restore.md](backup-restore.md)). Its file name carries the old
+   Logto version, the one that can restore it.
 5. **A human merges** and approves the `sso-deploy` run. The core service
    upgrades the database first, then the admin service follows.
 6. Check: sign in to the console through IAP, open the sign-in page of a test
    app, send a test code to an IT team address.
 7. Delete the Neon restore branch after a week (it holds a full copy of the
    data).
+
+## Backup image
+
+The backup job's image ([`backup/Dockerfile`](../backup/Dockerfile)) has
+its own versions; how to update them is in
+[backup-restore.md](backup-restore.md#the-backup-image):
+
+- PostgreSQL client 17: `pg_dump` must not be older than Neon's server.
+  Before Neon moves to a newer major version, update the image and
+  `PG_IMAGE` in the tests together (the job refuses an older `pg_dump`).
+- age, built from its official source release, pinned by version and
+  SHA-256.
+- The CI scan of the backup image fails on fixable high and critical
+  findings (SEC-15).
 
 ## Rolling back
 

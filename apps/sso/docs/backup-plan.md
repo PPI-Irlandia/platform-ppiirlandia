@@ -1,14 +1,13 @@
-# Backup plan (phase 1: plan only)
+# Backup plan
 
-Phase 1 creates no cloud resources, so there is **no automatic backup job
-yet**. This page says what a backup must cover and how it must be protected.
-A backup job (like 2FAuth's, [apps/2fauth/docs/backup-restore.md](../../2fauth/docs/backup-restore.md))
-is a later change, and it must exist **before the first real member** is
-added.
+This page says what a backup must cover and how it must be protected. The
+daily job that follows it is `sso-backup`: how it works, its setup, restore
+and restore test are in [backup-restore.md](backup-restore.md). It must run,
+and one restore test must pass, **before the first real member** is added.
 
-Until then, Neon's own history (point-in-time restore) is the only safety
-net. Its window depends on the Neon plan: check it in the Neon console
-(project `ppi-ie-sso` > Settings).
+Neon's own history (point-in-time restore) is a second safety net. Its
+window depends on the Neon plan: check it in the Neon console (project
+`ppi-ie-sso` > Settings).
 
 ## What is in the database
 
@@ -36,7 +35,9 @@ with a readable dump can impersonate every member in every connected app.
 2. **Read-only database role, created with SQL** (not in the Neon console,
    which would make it a `neon_superuser` member), like 2FAuth's
    `twofauth_backup`. It needs read access to all Logto tables, including
-   `logto_configs` and `connectors`.
+   `logto_configs` and `connectors`, and BYPASSRLS, because Logto's
+   row-level security hides both tenants from every role but the owner
+   (`ppi_sso_backup`, [backup-restore.md](backup-restore.md#what-protects-it)).
 3. **EU storage** (europe-west1), private bucket, uniform access, no public
    access, the job can create objects but not read or delete them.
 4. **Kept 30 days**, then deleted by a lifecycle rule (GDPR-10), soft delete
@@ -60,4 +61,5 @@ with a readable dump can impersonate every member in every connected app.
 
 Logto upgrades the database when a new version starts ([updates.md](updates.md)).
 A backup can only be restored with the Logto version that made it, or
-a newer one. Write the Logto version next to each backup.
+a newer one. The job writes the Logto version into each file name
+(`sso-...-logto-X.Y.Z.dump.age`).

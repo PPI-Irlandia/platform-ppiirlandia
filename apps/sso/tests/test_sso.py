@@ -42,6 +42,8 @@ def _image() -> str:
 
 
 LOGTO_IMAGE = _image()
+# Built from backup/Dockerfile by the CI workflow (or by test 91).
+BACKUP_IMAGE = "ppisso-backup:ci"
 
 NET = "ppisso-net"
 DB = "ppisso-db"
@@ -74,6 +76,8 @@ class S:
     # The lifecycle job's role (tests 44, 85+).
     lifecycle_db_password = secrets.token_hex(16)
     lifecycle_output = ""
+    # The backup job's read-only role (tests 45, 91).
+    backup_db_password = secrets.token_hex(16)
 
 
 # ---------------------------------------------------------------- helpers --
@@ -89,17 +93,17 @@ def docker(*args: str, **kw) -> subprocess.CompletedProcess:
     return run("docker", *args, **kw)
 
 
-def psql(sql: str, user: str = "postgres", check: bool = True, variables: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+def psql(sql: str, user: str = "postgres", check: bool = True, variables: dict[str, str] | None = None, db: str = "logto") -> subprocess.CompletedProcess:
     """Run SQL (or a whole .sql file's text) in the test database with psql."""
-    args = ["exec", "-i", DB, "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", user, "-d", "logto", "-tA"]
+    args = ["exec", "-i", DB, "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", user, "-d", db, "-tA"]
     for name, value in (variables or {}).items():
         args += ["-v", f"{name}={value}"]
     args += ["-f", "-"]
     return docker(*args, input_text=sql, check=check)
 
 
-def query(sql: str, user: str = "postgres") -> str:
-    return psql(sql, user=user).stdout.strip()
+def query(sql: str, user: str = "postgres", db: str = "logto") -> str:
+    return psql(sql, user=user, db=db).stdout.strip()
 
 
 def sql_file(name: str) -> str:
@@ -253,11 +257,13 @@ class SsoTests(unittest.TestCase):
             if docker("exec", DB, "pg_isready", "-U", "postgres", check=False).returncode == 0:
                 break
             time.sleep(1)
-        # Like the Neon role: owns its database, may create roles, not a superuser.
+        # Like the Neon role: owns its database, may create roles, not a
+        # superuser, has BYPASSRLS (checked on Neon 2026-12-22; needed to give
+        # it to the backup role, sql/backup-role.sql).
         docker(
             "exec", "-i", DB, "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-f", "-",
             input_text=(
-                f"create role logto login createrole password '{S.db_password}';\n"
+                f"create role logto login createrole bypassrls password '{S.db_password}';\n"
                 "create database logto owner logto;\n"
             ),
         )
@@ -586,6 +592,75 @@ class SsoTests(unittest.TestCase):
         finally:
             psql("revoke select on public.logs from public;", user="logto")
         psql(sql_file("lifecycle-role.sql"), user="logto")
+
+    def test_45_backup_role(self) -> None:
+        for _ in range(2):  # safe to run again
+            res = psql(sql_file("backup-role.sql"), user="logto")
+            self.assertIn("Done: ppi_sso_backup can read every table", res.stdout)
+        self.assertEqual(
+            query(
+                "select rolcanlogin::text || rolsuper::text || rolinherit::text || rolcreaterole::text"
+                " || rolcreatedb::text || rolreplication::text || rolbypassrls::text || rolconnlimit"
+                " from pg_roles where rolname = 'ppi_sso_backup'"
+            ),
+            "truefalsefalsefalsefalsefalsetrue2",
+        )
+        psql(f"alter role ppi_sso_backup password '{S.backup_db_password}';")
+        # Sees every row of both tenants, as the owner does: Logto's row-level
+        # security would show a plain read-only role nothing.
+        self.assertEqual(query("select count(*) from public.tenants", user="ppi_sso_backup"), "2")
+        for table in ("public.users", "public.applications", "public.logs", "ppi.members"):
+            self.assertEqual(
+                query(f"select count(*) from {table}", user="ppi_sso_backup"),
+                query(f"select count(*) from {table}", user="logto"),
+                table,
+            )
+        # Reruns of the other role files keep its rights.
+        psql(sql_file("ppi-members.sql"), user="logto")
+        psql(sql_file("lifecycle-role.sql"), user="logto")
+        self.assertEqual(query("select count(*) from public.tenants", user="ppi_sso_backup"), "2")
+        # Every transaction starts read-only, and even when it asks for read
+        # write, the role has no right to change anything.
+        writes = (
+            "delete from public.logs",
+            "update public.users set name = 'x'",
+            "insert into ppi.member_stats default values",
+            "delete from ppi.members",
+            "truncate ppi.member_emails",
+            "create table ppi.x (id int)",
+            "create table public.x (id int)",
+        )
+        for sql in writes:
+            res = psql(sql, user="ppi_sso_backup", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn("read-only transaction", res.stderr, sql)
+        for sql in (
+            *writes,
+            "select * from ppi.purge_expired()",
+            "select ppi.import_lookup('{}')",
+            "set role logto",
+        ):
+            res = psql(f"begin read write; {sql}; rollback;", user="ppi_sso_backup", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn("permission denied", res.stderr, sql)
+        self.assertEqual(query("select count(*) from public.tenants"), "2")
+        # The file's own checks stop it when the role could write or is a
+        # member of a role.
+        psql("grant delete on public.logs to public;", user="logto")
+        try:
+            res = psql(sql_file("backup-role.sql"), user="logto", check=False)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("ppi_sso_backup can change these tables: public.logs", res.stderr)
+        finally:
+            psql("revoke delete on public.logs from public;", user="logto")
+        psql("grant pg_read_all_settings to ppi_sso_backup;")
+        try:
+            res = psql(sql_file("backup-role.sql"), user="logto", check=False)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("must not be a member of any role", res.stderr)
+        finally:
+            psql("revoke pg_read_all_settings from ppi_sso_backup;")
+        psql(sql_file("backup-role.sql"), user="logto")
 
     # ------------------------------------------------------------ logging --
     def test_50_no_email_or_request_lines_in_logs(self) -> None:
@@ -1063,6 +1138,135 @@ class SsoTests(unittest.TestCase):
         self.assertEqual(claims["sub"], user_id)
         self.assertEqual(claims["iss"], f"{ENDPOINT}/oidc")
         self.assertNotIn(password, logs(CORE))
+
+    # ------------------------------------------------------------ backup --
+    def test_91_backup_and_restore(self) -> None:
+        """backup/backup.sh and restore.sh in the backup image, as the
+        sso-backup workflow and docs/backup-restore.md run them."""
+        import tempfile
+
+        if docker("image", "inspect", BACKUP_IMAGE, check=False).returncode != 0:
+            docker("build", "--quiet", "--tag", BACKUP_IMAGE, str(APP_DIR / "backup"), timeout=1200)
+        # Nothing changes the data while the copies are compared.
+        for name in (CORE, ADMIN):
+            docker("stop", "-t", "15", name, check=False)
+
+        keygen = docker("run", "--rm", "--entrypoint", "age-keygen", BACKUP_IMAGE)
+        identity = keygen.stdout
+        recipient = keygen.stderr.strip().removeprefix("Public key: ")
+        self.assertTrue(recipient.startswith("age1pq1"), "age-keygen makes a post-quantum key")
+        self.assertIn("AGE-SECRET-KEY-PQ-", identity)
+        logto_version = re.fullmatch(r"docker\.io/svhd/logto:(\d+\.\d+\.\d+)@sha256:[0-9a-f]{64}", LOGTO_IMAGE)
+        assert logto_version, LOGTO_IMAGE
+
+        def db_url(user: str, password: str, database: str = "logto") -> str:
+            return f"postgresql://{user}:{password}@{DB}:5432/{database}?sslmode=disable"
+
+        backup_url = db_url("ppi_sso_backup", S.backup_db_password)
+        with tempfile.TemporaryDirectory(prefix="ppisso-backup-") as tmp:
+            out = Path(tmp) / "out"
+            out.mkdir(mode=0o700)
+            (Path(tmp) / "key.txt").write_text(identity)
+            (Path(tmp) / "key.txt").chmod(0o600)
+
+            def backup(url: str, key: str = recipient) -> subprocess.CompletedProcess:
+                return docker(
+                    "run", "--rm", "--network", NET, "--read-only", "--tmpfs", "/tmp:rw,size=512m",
+                    "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+                    "--user", f"{os.getuid()}:{os.getgid()}",
+                    "--env", "PGURL", "--env", "AGE_RECIPIENT", "--env", "LOGTO_VERSION",
+                    "--env", "BACKUP_DIR=/out", "--volume", f"{out}:/out", BACKUP_IMAGE,
+                    check=False, timeout=600,
+                    env={**os.environ, "PGURL": url, "AGE_RECIPIENT": key, "LOGTO_VERSION": logto_version.group(1)},
+                )
+
+            # Refusals, before anything is written.
+            refusals = (
+                (db_url("logto", S.db_password), recipient, "can change data"),
+                (backup_url, "age1" + "q" * 58, "post-quantum"),
+            )
+            for url, key, message in refusals:
+                res = backup(url, key)
+                self.assertNotEqual(res.returncode, 0, message)
+                self.assertIn(message, res.stderr)
+            psql("alter role ppi_sso_backup nobypassrls;")
+            try:
+                res = backup(backup_url)
+                self.assertNotEqual(res.returncode, 0)
+                self.assertIn("no BYPASSRLS", res.stderr)
+            finally:
+                psql("alter role ppi_sso_backup bypassrls;")
+            self.assertEqual(list(out.iterdir()), [])
+
+            res = backup(backup_url)
+            self.assertEqual(res.returncode, 0, res.stderr[-2000:])
+            done = re.fullmatch(
+                r"ppi-sso-backup: wrote (sso-\d{8}T\d{6}Z-logto-" + re.escape(logto_version.group(1))
+                + r"\.dump\.age) \((\d+) bytes\)\n",
+                res.stdout,
+            )
+            self.assertIsNotNone(done, res.stdout)
+            assert done
+            secret_key = next(line for line in identity.splitlines() if line.startswith("AGE-SECRET-KEY-"))
+            for secret in (S.backup_db_password, S.db_password, secret_key):
+                self.assertNotIn(secret, res.stdout + res.stderr)
+            files = list(out.iterdir())
+            self.assertEqual([f.name for f in files], [done.group(1)])
+            data = files[0].read_bytes()
+            self.assertEqual(len(data), int(done.group(2)))
+            self.assertTrue(data.startswith(b"age-encryption.org/v1\n-> mlkem768x25519 "), data[:80])
+            for plain in (b"PGDMP", b"example.com", b"sign_in_experiences", FAKE_EMAIL.encode()):
+                self.assertNotIn(plain, data)
+
+            # Restore into a new, empty database, as logto (as on a Neon branch).
+            psql("create database ppi_restore owner logto;")
+            restore_args = (
+                "run", "--rm", "--network", NET, "--read-only", "--tmpfs", "/tmp:rw,size=512m",
+                "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+                "--user", f"{os.getuid()}:{os.getgid()}", "--env", "TARGET_PGURL",
+                "--volume", f"{tmp}:/work:ro", "--entrypoint", "ppi-sso-restore.sh", BACKUP_IMAGE,
+                f"/work/out/{done.group(1)}", "/work/key.txt",
+            )
+            restore_env = {**os.environ, "TARGET_PGURL": db_url("logto", S.db_password, "ppi_restore")}
+            res = docker(*restore_args, check=False, timeout=600, env=restore_env)
+            self.assertEqual(res.returncode, 0, res.stderr[-2000:])
+            tables = query(
+                "select format('%I.%I', schemaname, tablename) from pg_tables"
+                " where schemaname in ('public', 'ppi') order by 1"
+            ).splitlines()
+            self.assertGreater(len(tables), 40)
+            self.assertIn("ppi.members", tables)
+            self.assertEqual(res.stdout, f"ppi-sso-restore: restore finished ({len(tables)} tables)\n")
+
+            # Every row of every table, the row-level security rules and the
+            # grants come back the same (compared as the superuser).
+            rows = " union all ".join(
+                f"select '{t} ' || count(*) || ' ' || coalesce(md5(string_agg(x::text, '|' order by x::text)), '') from {t} x"
+                for t in tables
+            ) + " order by 1"
+            rules = (
+                "select string_agg(x, '|' order by x) from ("
+                " select format('%s.%s %s %s', n.nspname, c.relname, c.relrowsecurity, c.relacl) as x"
+                " from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public', 'ppi')"
+                " union all select format('%s.%s %s %s %s %s', schemaname, tablename, policyname, permissive, cmd, qual)"
+                " from pg_policies where schemaname in ('public', 'ppi')) t"
+            )
+            for sql in (rows, rules):
+                self.assertEqual(query(sql, db="ppi_restore"), query(sql))
+            self.assertEqual(query("select count(*) from public.tenants", db="ppi_restore"), "2")
+
+            # It never restores over data.
+            res = docker(*restore_args, check=False, timeout=600, env=restore_env)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("the target database is not empty", res.stderr)
+            # A wrong key does not decrypt.
+            other = docker("run", "--rm", "--entrypoint", "age-keygen", BACKUP_IMAGE).stdout
+            (Path(tmp) / "key.txt").write_text(other)
+            psql("drop database ppi_restore; create database ppi_restore owner logto;")
+            res = docker(*restore_args, check=False, timeout=600, env=restore_env)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("decryption failed", res.stderr)
+            self.assertEqual(query("select count(*) from pg_tables where schemaname in ('public', 'ppi')", db="ppi_restore"), "0")
 
 
 # ------------------------------------------------- settings-as-code helpers --

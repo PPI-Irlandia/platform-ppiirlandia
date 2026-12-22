@@ -19,7 +19,8 @@ alumni-network, board) may use. The member data model shared by all apps:
 >
 > Still open before the first real member:
 >
-> - a backup job that follows [backup-plan.md](backup-plan.md);
+> - the backup job switched on and one restore test passed
+>   ([backup-restore.md](backup-restore.md), [setup.md](setup.md) step 8c);
 > - the logo moved off logto.io ([branding.md](branding.md)): notice §5 does
 >   not list Logto Inc. as a recipient;
 > - the consent screen (notice B1), the Neon tables applied
@@ -82,7 +83,7 @@ that sign sign-in tokens and the Brevo SMTP key ([backup-plan.md](backup-plan.md
 | --- | --- | --- |
 | Cloud Run request logs (IP, full URL, browser) | Every request | **Not kept**: excluded before the service is public ([setup.md](setup.md) step 5) |
 | Cloud Logging, app output | Start-up and error messages. `run.js` removes Logto's request lines, email addresses and the base-role password before they are written | Bucket default (30 days). Treat as personal data: an unexpected error could still contain some |
-| GitHub Actions | `sso-log-purge`: only the number of deleted rows. `sso-config`: names of apps, roles, permissions and sign-in settings, never users, secrets or Logto's error messages | GitHub's default (90 days) |
+| GitHub Actions | `sso-log-purge`: only the number of deleted rows. `sso-config`: names of apps, roles, permissions and sign-in settings, never users, secrets or Logto's error messages. `sso-backup`: the backup file name and size | GitHub's default (90 days) |
 
 ## Access
 
@@ -100,17 +101,19 @@ that sign sign-in tokens and the Brevo SMTP key ([backup-plan.md](backup-plan.md
 | `ppi_member_data` role (Neon) | The five `ppi` tables only (no delete of members, consents only added), never Logto's tables. Password reset by the admin session only when a tool needs it ([`sql/ppi-members.sql`](../sql/ppi-members.sql)) | Connection string, held only where it is used |
 | KPU import tool, run by the IT lead on their own computer (MEM-13) | With a temporary Logto app (deleted the same day): finds, creates and names accounts, adds `student` / `alumni`; with `ppi_member_data`: the `ppi` rows. Takes only name, campus email, university, study level, expected graduation; prints counts only ([tools/import/README.md](../tools/import/README.md)) | The KPU file stays on that computer and is deleted after the import |
 | Lifecycle job (GitHub Actions `sso-lifecycle`, daily 13:00 Dublin time): `ppi-lifecycle-ci` app and the `ppi_lifecycle` role (Neon) | Logto Management API, all of it (Logto OSS has no narrower key); the script reads users, roles and `custom_data`, writes `custom_data` and deletes unverified sign-ups after 3 months, never anything else. `ppi_lifecycle`: the five `ppi` tables only, statistics add-only, never Logto's tables ([`sql/lifecycle-role.sql`](../sql/lifecycle-role.sql)). Dry run until IT switches it on; more than 5 deletions wait for a person; logs counts only ([tools/lifecycle/README.md](../tools/lifecycle/README.md)) | `SSO_LIFECYCLE_APP_ID`, `SSO_LIFECYCLE_APP_SECRET`, `SSO_LIFECYCLE_DB_URL`, only in the `sso-lifecycle` environment, runs only from `main` |
+| Backup job (GitHub Actions `sso-backup`, daily 20:30 Dublin time): `ppi_sso_backup` role (Neon) and the `ppi-ie-sso-backup` service account | `ppi_sso_backup`: reads every table (both tenants and `ppi`, with BYPASSRLS because of Logto's row-level security), changes nothing ([`sql/backup-role.sql`](../sql/backup-role.sql)). The dump is encrypted in memory to the IT lead's age key before it is written. The service account can only add files to the backup bucket (no list, read, delete or overwrite) ([backup-restore.md](backup-restore.md)) | `SSO_BACKUP_DB_URL`, only in the `sso-backup` environment, runs only from `main`; Google access through Workload Identity, only from that environment |
+| IT lead (age key holder) | Decrypts a backup, for a restore or a restore test on a temporary Neon branch | age private key, offline |
 | GitHub / CI | Code and **fake** test data only | Public repository |
 
 ## Third parties (processors and recipients)
 
 | Who | What for | Location | Personal data |
 | --- | --- | --- | --- |
-| Google Cloud (Cloud Run, Secret Manager, Cloud Logging, IAP) | Hosting, database URL, logs, admin access control | europe-west1 (Belgium) | Everything passes through; app logs (see above); IAP sees the admin's Google account |
+| Google Cloud (Cloud Run, Secret Manager, Cloud Logging, IAP, Cloud Storage) | Hosting, database URL, logs, admin access control, encrypted backups (30 days) | europe-west1 (Belgium) | Everything passes through; app logs (see above); IAP sees the admin's Google account |
 | Neon | PostgreSQL database | Frankfurt (EU) | All data above |
 | Brevo | Sending sign-in codes (SMTP relay) | EU (France) | Recipient email, the code, sending logs **1 month** |
 | Docker Hub | Logto image download by Cloud Run | US/global | None |
-| GitHub | Code, CI, daily clean-up job | US/global | None (fake test data, row counts) |
+| GitHub | Code, CI, daily jobs (clean-up, lifecycle, backup) | US/global | Logs: row counts, backup file names and sizes. The lifecycle and backup jobs read member data on GitHub-hosted runners, in memory only; the backup leaves the runner only encrypted |
 | Logto Inc. (`logto.io`) | Default logo on the member sign-in page (until replaced, [branding.md](branding.md)) and on the **admin** sign-in page (always) | Global CDN | Visitor's IP address and browser, through the image request. Not in the privacy notice: the member page's logo must move before real members |
 | jsDelivr (`cdn.jsdelivr.net`) | Code editor in the admin console | Global CDN | Admin's IP address and browser |
 | Have I Been Pwned (`api.pwnedpasswords.com`) | Checking the **admin** password against leaks when it is set | Global | First 5 characters of the password's SHA-1 hash, from the server. No email, no IP of the admin |
@@ -152,4 +155,6 @@ Complaints: Data Protection Commission (www.dataprotection.ie).
   ends with the account's deletion.
 - **Deletion:** the admin deletes the account. Logto deletes the member's
   sessions, consents and roles with it. Activity log entries stay until the
-  30-day purge. Encrypted backups (when they exist) keep it up to 30 days.
+  30-day purge. Encrypted backups (`gs://ppi-ie-sso-backups`, europe-west1,
+  the job can only add files) keep it up to 30 days, then the bucket deletes
+  them.
