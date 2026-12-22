@@ -94,6 +94,15 @@ Programme length and the campus email are corrected by IT: "Periksa dan
 perbaiki data saya" in Pengaturan opens an email to ppi.irlandia@ppi.id with a
 fixed subject and an empty form; the page puts no personal data in the link.
 
+**University.** Chosen from the list of higher-education institutions in
+Ireland, [institutions.json](../../sso/docs/institutions.json) (official
+names, from HEA and QQI sources), with a searchable list in B1 and
+Pengaturan. The page stores the official name only; there is no free text and
+no "Lainnya". A campus that is not on the list stays empty: "Kampus saya tidak
+ada di daftar" asks the member to email ppi.irlandia@ppi.id, and IT adds the
+campus to the list by pull request. The list is part of the page's code
+(bundled at build time), so choosing a campus sends nothing anywhere.
+
 Every app that reads `customData` checks it again (it is what the member says,
 not proof): [GUARDRAIL-EXCEPTIONS.md](../../../GUARDRAIL-EXCEPTIONS.md), SEC-03.
 

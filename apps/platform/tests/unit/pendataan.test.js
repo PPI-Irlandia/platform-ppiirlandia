@@ -97,6 +97,9 @@ test('MEM-02: which changes wait for IT', () => {
     requests: { expectedGraduation: '2028-06', studyLevel: 'phd' },
   });
   assert.deepEqual(splitStudyChange(shown, study({ studyLevel: 'bachelor' })).requests, { studyLevel: 'bachelor' });
+  // University null: not chosen (the campus is not on the list yet), the
+  // shown one stays.
+  assert.deepEqual(splitStudyChange(shown, study({ university: null })), { direct: {}, requests: {} });
   // A first value is not a change (self sign-up's first B1).
   const none = readStudy({}, TODAY).display;
   assert.deepEqual(splitStudyChange(none, study()), {
@@ -147,6 +150,15 @@ test('a self sign-up\'s first save records everything, the campus email once', (
   const later = applyChanges(first, { campusEmail: 'fake.other@gmail.example' }, T2);
   assert.equal(later.display.campusEmail, 'fake.new@ucd.ie');
   assert.equal(later.display.at, T1);
+});
+
+test('a campus not on the list yet: the university is left as it was', () => {
+  const kept = applyChanges(imported, { study: study({ university: null, expectedGraduation: '2027-06' }) }, T2);
+  assert.equal(kept.display.university, 'Fake University Dublin');
+  assert.equal(kept.display.expectedGraduation, '2027-06');
+  const none = applyChanges({}, { study: study({ university: null }) }, T1);
+  assert.ok(!('university' in none.display));
+  assert.deepEqual(Object.keys(none.display).sort(), ['at', 'expectedGraduation', 'studyLevel']);
 });
 
 test('invalid study details or emails are never saved', () => {

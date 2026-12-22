@@ -28,9 +28,10 @@ import {
 import {
   ACCOUNT_SCOPES_KEY, COUNTIES, NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY, STUDY_LEVELS,
   applyChanges, campusEmailOf, canSwitchSignIn, forgetApp, isCounty, isMonth, isStudyLevel,
-  normalizeEmail, normalizeName, normalizePhone, normalizeUniversity, readAlternativeEmail,
+  normalizeEmail, normalizeName, normalizePhone, readAlternativeEmail,
   readChoices, readStudy, showGraduationReminder, whatToAsk,
 } from './notice.js';
+import { CAMPUS_TEXTS, campusField } from './campus.js';
 
 const B1_PATH = '/akun/';
 const SETTINGS_PATH = '/akun/pengaturan';
@@ -45,7 +46,7 @@ const ACCOUNT_SCOPES = ['custom_data', 'email', 'roles'];
 const ERRORS = {
   acknowledge: 'Centang kotak Pemberitahuan Privasi untuk melanjutkan.',
   name: 'Tulis nama lengkap Anda.',
-  university: 'Tulis nama universitas Anda.',
+  university: CAMPUS_TEXTS.error,
   studyLevel: 'Pilih jenjang studi Anda.',
   expectedGraduation: 'Pilih bulan dan tahun perkiraan lulus.',
   phone: 'Tulis nomor HP dalam format internasional, misalnya +353 87 000 0000.',
@@ -180,7 +181,7 @@ function fillDetails(form, prefix, { name, signInEmail, customData }) {
   const { display, requests } = readStudy(customData);
   form.elements.fullname.value = name ?? '';
   byId(`${prefix}-campus-email`).textContent = campusEmailOf(customData, signInEmail) ?? '';
-  form.elements.university.value = display.university ?? '';
+  campusOf(form).set(display.university);
   form.elements.level.value = requests.studyLevel ?? display.studyLevel ?? '';
   form.elements.graduation.value = requests.expectedGraduation ?? display.expectedGraduation ?? '';
   for (const [field, label] of [['studyLevel', levelLabel], ['expectedGraduation', monthLabel]]) {
@@ -192,13 +193,26 @@ function fillDetails(form, prefix, { name, signInEmail, customData }) {
   }
 }
 
+const campuses = new Map();
+/** The university combobox of a form (web/campus.js). */
+function campusOf(form) {
+  if (!campuses.has(form)) campuses.set(form, campusField(form.querySelector('[data-campus]')));
+  return campuses.get(form);
+}
+
 /** The name and study details of a form, checked: {name, study} or
  * {error, field}. */
 function readDetails(form) {
   const name = normalizeName(form.elements.fullname.value);
   if (!name) return { error: ERRORS.name, field: form.elements.fullname };
-  const university = normalizeUniversity(form.elements.university.value);
-  if (!university) return { error: ERRORS.university, field: form.elements.university };
+  // Only a name chosen from the list is saved. Left empty after "Kampus saya
+  // tidak ada di daftar": null, the shown university stays (IT adds the
+  // campus to the list).
+  const campus = campusOf(form);
+  const university = campus.value();
+  if (university === null && !(campus.empty() && campus.missingOpen())) {
+    return { error: ERRORS.university, field: campus.input };
+  }
   const studyLevel = form.elements.level.value;
   if (!isStudyLevel(studyLevel)) return { error: ERRORS.studyLevel, field: form.elements.level };
   const expectedGraduation = form.elements.graduation.value.trim();

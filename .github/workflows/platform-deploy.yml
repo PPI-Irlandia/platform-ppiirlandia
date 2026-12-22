@@ -11,6 +11,7 @@ on:
     branches: [main]
     paths:
       - "apps/platform/**"
+      - "apps/sso/docs/institutions.json" # bundled into the account pages
       - ".github/workflows/platform-deploy.yml"
   workflow_dispatch:
 
@@ -90,13 +91,16 @@ jobs:
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
           mirror="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-dockerhub"
           f=apps/platform/Dockerfile
-          # Every FROM line must be pinned by digest, move to the mirror, and
-          # keep the same digest.
-          before="$(grep '^FROM ' "$f" | sed 's/.*@//')"
-          if grep '^FROM ' "$f" | grep -qv '@sha256:'; then echo "$f: base image is not pinned by digest"; exit 1; fi
+          # Every FROM line that pulls an image must be pinned by digest, move
+          # to the mirror, and keep the same digest. "FROM scratch AS lists"
+          # pulls nothing: the build step fills it with the institution list.
+          images() { grep '^FROM ' "$f" | grep -v -x 'FROM scratch AS lists' || true; }
+          [ -n "$(images)" ] || { echo "$f: no base image"; exit 1; }
+          before="$(images | sed 's/.*@//')"
+          if images | grep -qv '@sha256:'; then echo "$f: base image is not pinned by digest"; exit 1; fi
           sed -i "s#^FROM docker.io/#FROM ${mirror}/#" "$f"
-          after="$(grep '^FROM ' "$f" | sed 's/.*@//')"
-          if grep '^FROM ' "$f" | grep -qv "^FROM ${mirror}/"; then echo "$f: FROM is not on the mirror"; exit 1; fi
+          after="$(images | sed 's/.*@//')"
+          if images | grep -qv "^FROM ${mirror}/"; then echo "$f: FROM is not on the mirror"; exit 1; fi
           [ "$before" = "$after" ] || { echo "$f: digest changed"; exit 1; }
 
       - name: Build and push the image
@@ -104,7 +108,8 @@ jobs:
         run: |
           set -eu
           ref="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-apps/platform:${GITHUB_SHA}"
-          docker build -t "$ref" apps/platform
+          # The university field's list comes from apps/sso/docs (Dockerfile).
+          docker build --build-context lists=apps/sso/docs -t "$ref" apps/platform
           docker push "$ref"
           echo "digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$ref")" >> "$GITHUB_OUTPUT"
 
