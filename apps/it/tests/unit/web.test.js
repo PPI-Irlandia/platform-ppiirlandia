@@ -76,3 +76,9 @@ test('no inline script or style in the page (the CSP allows neither)', () => {
   assert.doesNotMatch(html, /\sstyle=|<style|\son[a-z]+=/i);
   assert.ok(!html.includes('/pasang'), 'no setup page: Logto sets up the authenticator at sign-in');
 });
+
+test('favicon from this site and a link back to the platform', () => {
+  const html = web('index.html');
+  assert.ok(html.includes('<link rel="icon" type="image/svg+xml" href="/brand/ppi-8bit-sky-blue.svg">'));
+  assert.ok(html.includes('<a href="https://platform.ppiirlandia.com">Kembali ke platform</a>'));
+});

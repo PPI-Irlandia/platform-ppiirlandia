@@ -71,11 +71,14 @@ a:focus-visible {
   gap: 1rem;
 }
 
-#apps a {
+#apps a,
+#apps .placeholder {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 0.5rem;
+  height: 100%;
+  box-sizing: border-box;
   padding: 1.25rem 0.75rem;
   background: #fff;
   border: 1px solid var(--line);
@@ -87,6 +90,17 @@ a:focus-visible {
 
 #apps a:hover {
   border-color: var(--red);
+}
+
+/* Placeholder tiles (web/tiles.js): faded like an inactive button. */
+#apps .placeholder {
+  opacity: 0.45;
+  cursor: not-allowed;
+  user-select: none;
+}
+
+#apps .placeholder .name {
+  font-style: italic;
 }
 
 #apps img {
@@ -106,6 +120,7 @@ a:focus-visible {
 /* "No apps" messages E1 and E2 (privacy notice v1.1, part E). */
 .empty {
   max-width: 40rem;
+  margin-bottom: 1.5rem;
   padding: 1.25rem 1.5rem;
   background: #fff;
   border: 1px solid var(--line);

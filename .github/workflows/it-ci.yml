@@ -9,6 +9,7 @@ on:
     paths:
       - "apps/it/**"
       - "apps/sso/docs/institutions.json"
+      - "assets/brand/ppi-8bit-sky-blue.svg"
       - "apps/sso/sql/ppi-members.sql"
       - "apps/sso/sql/it-panel.sql"
       - "apps/sso/deploy/**"

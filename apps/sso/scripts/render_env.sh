@@ -35,6 +35,10 @@ block() {
     exit 1
   fi
   sed 's/^/  /' "$file"
+  # A file without a final line break would run into the next setting.
+  if [[ -n "$(tail -c 1 "$file")" ]]; then
+    echo
+  fi
 }
 
 cat "$app_dir/deploy/env.yaml"
@@ -62,4 +66,8 @@ if [[ "$role" == core ]]; then
     echo "runtime/privacy/ has no privacy notice" >&2
     exit 1
   fi
+  # The sign-in page's logo and favicon (one folder for the whole repo:
+  # assets/brand). run.js serves it at /ppi/brand/ppi-8bit-sky-blue.svg.
+  echo "PPI_BRAND_LOGO: |"
+  block "$app_dir/../../assets/brand/ppi-8bit-sky-blue.svg"
 fi

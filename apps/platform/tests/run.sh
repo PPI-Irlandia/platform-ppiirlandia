@@ -14,9 +14,10 @@ docker pull --quiet "${image}"
 PLATFORM_IMAGE=${PLATFORM_IMAGE:-ppi-platform:ci}
 export PLATFORM_IMAGE
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
-  # The university field's list (apps/sso/docs/institutions.json), as the
-  # named build context the Dockerfile expects.
-  docker build --quiet --build-context "lists=${sso_dir}/docs" --tag "${PLATFORM_IMAGE}" "${app_dir}"
+  # The university field's list (apps/sso/docs/institutions.json) and the
+  # PPI logo files (assets/brand), as the named build contexts the
+  # Dockerfile expects.
+  docker build --quiet --build-context "lists=${sso_dir}/docs" --build-context "brand=${app_dir}/../../assets/brand" --tag "${PLATFORM_IMAGE}" "${app_dir}"
 fi
 
 exec python3 "${app_dir}/tests/e2e/test_platform.py"

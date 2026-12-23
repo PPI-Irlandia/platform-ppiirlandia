@@ -16,6 +16,7 @@ Object.assign(process.env, {
   PPI_PRIVACY_V1_0: '<html><body>\n<p>old one</p></body></html>',
   PPI_PRIVACY_V1_1: '<html><body>\n<p>new one</p></body></html>',
   PPI_PRIVACY_X: 'not a version',
+  PPI_BRAND_LOGO: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1" fill="#19c3f0"/></svg>\n',
 });
 const run = require(path.join(__dirname, '..', 'runtime', 'run.js'));
 
@@ -124,6 +125,34 @@ const tests = {
     const head = call('/ppi/privacy/v1.0', 'HEAD');
     assert.strictEqual(head.status, 200);
     assert.strictEqual(head.body, '');
+  },
+  '/ppi/brand/ppi-8bit-sky-blue.svg serves the logo for the sign-in page'() {
+    const out = call('/ppi/brand/ppi-8bit-sky-blue.svg');
+    assert.strictEqual(out.status, 200);
+    assert.strictEqual(out.body, process.env.PPI_BRAND_LOGO);
+    assert.strictEqual(out.headers['content-type'], 'image/svg+xml');
+    assert.strictEqual(out.headers['x-content-type-options'], 'nosniff');
+    assert.match(out.headers['content-security-policy'], /^default-src 'none';/);
+    assert.strictEqual(call('/ppi/brand/ppi-8bit-sky-blue.svg?v=1').status, 200);
+    assert.strictEqual(call('/ppi/brand/ppi-8bit-sky-blue.svg', 'HEAD').body, '');
+    assert.strictEqual(call('/ppi/brand/ppi-8bit-sky-blue.svg', 'POST').status, 405);
+    assert.strictEqual(call('/ppi/brand/ppi-8bit-sky-blue.svg', 'GET', 'super-sso.example.test').status, 421);
+    assert.strictEqual(run.BRAND_PATH, '/ppi/brand/ppi-8bit-sky-blue.svg');
+  },
+  'only a plain SVG logo is served'() {
+    assert.strictEqual(run.brandLogo({}), '');
+    for (const svg of [
+      '<html><body>x</body></html>',
+      '<svg><script>alert(1)</script></svg>',
+      '<svg onload="alert(1)"></svg>',
+      '<svg><image href="https://logto.io/logo.svg"/></svg>',
+      '<svg><style>@import url(https://example.test/x.css);</style></svg>',
+      '<svg><rect fill="url(https://example.test/#x)"/></svg>',
+    ]) {
+      assert.strictEqual(run.brandLogo({ PPI_BRAND_LOGO: svg }), '', svg);
+    }
+    const real = require('node:fs').readFileSync(path.join(__dirname, '..', '..', '..', 'assets', 'brand', 'ppi-8bit-sky-blue.svg'), 'utf8');
+    assert.strictEqual(run.brandLogo({ PPI_BRAND_LOGO: real }), real);
   },
   'the newest version is chosen by number, not text'() {
     assert.strictEqual(run.newestVersion(['1.0', '1.9', '1.10', '1.2']), '1.10');

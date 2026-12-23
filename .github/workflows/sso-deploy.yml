@@ -14,6 +14,7 @@ on:
     paths:
       - "apps/sso/**"
       - "!apps/sso/config/**" # Logto settings: sso-config.yml applies them, no redeploy
+      - "assets/brand/ppi-8bit-sky-blue.svg" # the sign-in page logo (render_env.sh)
       - ".github/workflows/sso-deploy.yml"
   workflow_dispatch:
 

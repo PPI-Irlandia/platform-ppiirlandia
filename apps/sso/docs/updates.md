@@ -47,6 +47,9 @@ to the pinned digest and scans the image for known vulnerabilities.
      drops or rebuilds `users` would stop at that key or lose the link; the
      e2e tests 42 and 80+ show it still works;
    - features that moved behind the paid licence;
+   - changes to the "Powered by Logto" mark (`LogtoSignature`) or the
+     `logto_signature` class: the custom CSS of
+     [branding.md](branding.md#powered-by) depends on them;
    - the size limits of Logto's body parsers (koa-body 1 MB JSON, 56 KB form
      and `/oidc` bodies). `run.js` refuses bodies over its own lower limits,
      so a new Logto request that needs more would fail there first;
@@ -62,7 +65,8 @@ to the pinned digest and scans the image for known vulnerabilities.
 5. **A human merges** and approves the `sso-deploy` run. The core service
    upgrades the database first, then the admin service follows.
 6. Check: sign in to the console through IAP, open the sign-in page of a test
-   app, send a test code to an IT team address.
+   app (PPI logo, "Powered by IT PPI Irlandia" at the bottom and no Logto
+   link), send a test code to an IT team address.
 7. Delete the Neon restore branch after a week (it holds a full copy of the
    data).
 

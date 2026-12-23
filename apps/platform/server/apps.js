@@ -14,7 +14,7 @@ const MAX_APPS = 50;
 const MAX_ICON_BYTES = 20_000;
 // Icons are our own files, reviewed in pull requests. This is a second line
 // of defence: no scripts, event handlers, external references or embedded HTML.
-const UNSAFE_SVG = /<script|<foreignobject|\son[a-z]+\s*=|javascript:|(?:href|src)\s*=\s*["']?\s*(?:https?:|\/\/|data:)|@import|url\s*\(\s*["']?\s*(?:https?:|\/\/)/i;
+export const UNSAFE_SVG = /<script|<foreignobject|\son[a-z]+\s*=|javascript:|(?:href|src)\s*=\s*["']?\s*(?:https?:|\/\/|data:)|@import|url\s*\(\s*["']?\s*(?:https?:|\/\/)/i;
 
 export const permissionFor = (id) => `app:${id}`;
 

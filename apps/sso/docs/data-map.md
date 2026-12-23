@@ -21,8 +21,6 @@ alumni-network, board) may use. The member data model shared by all apps:
 >
 > - the backup job switched on and one restore test passed
 >   ([backup-restore.md](backup-restore.md), [setup.md](setup.md) step 8c);
-> - the logo moved off logto.io ([branding.md](branding.md)): notice §5 does
->   not list Logto Inc. as a recipient;
 > - the consent screen (notice B1), the Neon tables applied
 >   ([setup.md](setup.md) step 8a) and the lifecycle job of
 >   [member-data.md](member-data.md) section 5 switched on (built, in dry
@@ -117,7 +115,7 @@ that sign sign-in tokens and the Brevo SMTP key ([backup-plan.md](backup-plan.md
 | Brevo | Sending sign-in codes (SMTP relay) | EU (France) | Recipient email, the code, sending logs **1 month** |
 | Docker Hub | Logto image download by Cloud Run | US/global | None |
 | GitHub | Code, CI, daily jobs (clean-up, lifecycle, backup) | US/global | Logs: row counts, backup file names and sizes. The lifecycle and backup jobs read member data on GitHub-hosted runners, in memory only; the backup leaves the runner only encrypted. In the privacy notice since v1.3 (§5) |
-| Logto Inc. (`logto.io`) | Default logo on the member sign-in page (until replaced, [branding.md](branding.md)) and on the **admin** sign-in page (always) | Global CDN | Visitor's IP address and browser, through the image request. Not in the privacy notice: the member page's logo must move before real members |
+| Logto Inc. (`logto.io`) | Logo on the **admin** sign-in page only. The member sign-in page shows the PPI logo from `sso.ppiirlandia.com` itself and hides the "Powered by Logto" link ([branding.md](branding.md)) | Global CDN | Admin's IP address and browser, through the image request. No member data |
 | jsDelivr (`cdn.jsdelivr.net`) | Code editor in the admin console | Global CDN | Admin's IP address and browser |
 | Have I Been Pwned (`api.pwnedpasswords.com`) | Checking the **admin** password against leaks when it is set | Global | First 5 characters of the password's SHA-1 hash, from the server. No email, no IP of the admin |
 

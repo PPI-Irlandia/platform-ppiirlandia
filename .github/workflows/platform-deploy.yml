@@ -12,6 +12,7 @@ on:
     paths:
       - "apps/platform/**"
       - "apps/sso/docs/institutions.json" # bundled into the account pages
+      - "assets/brand/**" # favicon and placeholder tiles, copied into the image
       - ".github/workflows/platform-deploy.yml"
   workflow_dispatch:
 
@@ -109,7 +110,7 @@ jobs:
           set -eu
           ref="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-apps/platform:${GITHUB_SHA}"
           # The university field's list comes from apps/sso/docs (Dockerfile).
-          docker build --build-context lists=apps/sso/docs -t "$ref" apps/platform
+          docker build --build-context lists=apps/sso/docs --build-context brand=assets/brand -t "$ref" apps/platform
           docker push "$ref"
           echo "digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$ref")" >> "$GITHUB_OUTPUT"
 

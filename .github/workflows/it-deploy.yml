@@ -13,6 +13,7 @@ on:
     paths:
       - "apps/it/**"
       - "apps/sso/docs/institutions.json" # copied into the image
+      - "assets/brand/ppi-8bit-sky-blue.svg" # favicon, copied into the image
       - ".github/workflows/it-deploy.yml"
   workflow_dispatch:
 
@@ -102,7 +103,7 @@ jobs:
           set -eu
           ref="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-apps/it:${GITHUB_SHA}"
           # The institution list comes from apps/sso/docs (Dockerfile).
-          docker build --build-context lists=apps/sso/docs -t "$ref" apps/it
+          docker build --build-context lists=apps/sso/docs --build-context brand=assets/brand -t "$ref" apps/it
           docker push "$ref"
           echo "digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$ref")" >> "$GITHUB_OUTPUT"
 

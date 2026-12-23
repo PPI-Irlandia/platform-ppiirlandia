@@ -26,8 +26,26 @@ signInExperience:
     password: false
     verify: true
   privacyPolicyUrl: https://sso.ppiirlandia.com/ppi/privacy
-  # Still in the console: signIn (email code), the email connector
-  # (docs/email.md) and branding (docs/branding.md).
+  # The PPI logo (assets/brand/ppi-8bit-sky-blue.svg), served by our own
+  # Logto service (runtime/run.js), so the sign-in page loads nothing from
+  # logto.io or any other host. sso-deploy must have shipped the logo before
+  # this is applied (docs/branding.md).
+  branding:
+    logoUrl: https://sso.ppiirlandia.com/ppi/brand/ppi-8bit-sky-blue.svg
+    darkLogoUrl: https://sso.ppiirlandia.com/ppi/brand/ppi-8bit-sky-blue.svg
+    favicon: https://sso.ppiirlandia.com/ppi/brand/ppi-8bit-sky-blue.svg
+    darkFavicon: https://sso.ppiirlandia.com/ppi/brand/ppi-8bit-sky-blue.svg
+  # Hides Logto's "Powered by Logto" link and shows our plain text instead
+  # (no link). Logto 1.47 keeps its mark visible with its own !important
+  # rules (two attribute selectors); the first rule here is more specific, so
+  # it wins. A Logto update can change that: re-check the sign-in page after
+  # every update (docs/updates.md). logto_signature is Logto's stable class
+  # for the box at the bottom of the page.
+  customCss: |-
+    .logto_signature[data-logto-signature-container] a[data-logto-signature][data-logto-signature] { display: none !important; }
+    .logto_signature[data-logto-signature-container]::after { content: "Powered by IT PPI Irlandia"; display: block; padding: 4px 8px; font: var(--font-label-2); color: var(--color-neutral-variant-60); }
+  # Still in the console: signIn (email code) and the email connector
+  # (docs/email.md).
 
 customPhrases:
   # Texts of Logto's own sign-in pages that replace Logto's wording. Each

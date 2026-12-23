@@ -633,8 +633,14 @@ class ItPanelTests(unittest.TestCase):
         start_container(WEB, IT_IMAGE, S.env, WEB_PORT, "it.test")
         S.notes.append(f"panel start: {wait_for(WEB, READY):.1f}s")
         self.assertNotEqual(docker("exec", WEB, "id", "-u").stdout.strip(), "0")
-        for path in ("/app/server/index.js", "/app/config/institutions.json", "/app/dist/app.js"):
+        for path in ("/app/server/index.js", "/app/config/institutions.json", "/app/dist/app.js", "/assets/brand/ppi-8bit-sky-blue.svg"):
             self.assertNotEqual(docker("exec", WEB, "test", "-w", path, check=False).returncode, 0, path)
+        # The favicon reaches the image through the "brand" build context.
+        status, headers, body = request(WEB_PORT, WEB_HOST, "/brand/ppi-8bit-sky-blue.svg")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["content-type"], "image/svg+xml")
+        self.assertTrue(body.startswith(b"<svg"))
+        self.assertIn("img-src 'self'", headers["content-security-policy"])
         status, _, body = request(WEB_PORT, WEB_HOST, "/config.json")
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), {"endpoint": ENDPOINT, "appId": S.spa_id, "resource": S.resource, "platformUrl": PLATFORM_URL})
