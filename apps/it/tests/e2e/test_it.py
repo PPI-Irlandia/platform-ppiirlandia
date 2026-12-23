@@ -854,7 +854,7 @@ class ItPanelTests(unittest.TestCase):
         self.assertEqual(status, 415)
         status, _, _ = api(token, "/api/type")
         self.assertEqual(status, 405)
-        self.assertEqual(rows("select count(*)::int as n from ppi.it_changes where user_id = :'student'", ids()), [{"n": 3}])
+        self.assertEqual(rows("select count(*)::int as n from ppi.it_changes where user_id = :'student'", ids()), [{"n": 5}])  # 3 + the programme length refused and accepted (test_33)
 
     # --------------------------------------------------- deletion, logs --
     def test_40_deleting_an_account_strips_its_log_rows(self) -> None:
