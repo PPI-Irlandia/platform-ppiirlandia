@@ -472,7 +472,7 @@ class PlatformTests(unittest.TestCase):
         does this in production)."""
         want = yaml_load((SSO_DIR / "config" / "logto.yaml").read_text())["accountCenter"]
         self.assertTrue(want["enabled"])
-        self.assertEqual(want["fields"], {"customData": "Edit", "email": "Edit", "name": "Edit"})
+        self.assertEqual(want["fields"], {"customData": "Edit", "email": "Edit", "name": "Edit", "mfa": "Edit"})
         current = mgmt("GET", "/account-center")
         fields = {k: "Off" for k in current.get("fields", {})}  # type: ignore[union-attr]
         fields.update(want["fields"])
