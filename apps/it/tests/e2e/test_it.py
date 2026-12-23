@@ -424,10 +424,12 @@ def sign_in(user: str, acr: bool = True, allow_enrol: bool = False) -> dict:
         target = urllib.parse.urlsplit(location)
         if target.netloc not in ("", SSO_HOST):
             raise AssertionError(f"left the sign-in service before the app: {location[:200]}")
-        if target.path.startswith("/consent"):
-            raise AssertionError("Logto shows a consent page to the first-party app PPI IT")
         status, headers, raw = b.call(target.path + (f"?{target.query}" if target.query else ""))
         if status not in (302, 303):
+            if target.path.startswith("/consent"):
+                # Logto passes /consent straight on for first-party apps
+                # (its auto-consent); a page here means it asks the person.
+                raise AssertionError("Logto shows a consent page to the first-party app PPI IT")
             raise AssertionError(f"{target.path}: {status} {raw[:300]!r}")
         location = headers["location"]
     back = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(location).query))
