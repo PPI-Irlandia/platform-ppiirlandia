@@ -86,6 +86,14 @@ Each `sso-ci` run keeps the screenshots for 14 days: the run's page >
 Artifacts > `sso-sign-in-screenshots` (`logto-default/` is Logto's own look,
 for comparison). The pages hold no member data.
 
+Screenshots from the first run (PR #32), kept in [`branding/`](branding/):
+sign-in [desktop](branding/sign-in-desktop-en.png) and
+[mobile](branding/sign-in-mobile-en.png), register
+[desktop, Indonesian](branding/register-desktop-id-ID.png) and
+[mobile, English](branding/register-mobile-en.png), and Logto's own look
+[before](branding/logto-default-sign-in-desktop-en.png). They are not
+updated automatically; the CI artifact is the current look.
+
 ## "Powered by"
 
 Logto shows "Powered by Logto" (a link to logto.io) at the bottom of the
