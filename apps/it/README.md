@@ -69,7 +69,11 @@ Four tabs, all text from `web/labels.js`:
 - **Catatan perubahan:** the change log, filtered by member or by IT member.
 
 Every server value is put into the page as text, never as HTML; the
-Content-Security-Policy allows no inline script or style.
+Content-Security-Policy allows no inline script or style. The header links
+"Kembali ke platform" to the dashboard. The favicon is the PPI logo
+(`assets/brand/ppi-8bit-sky-blue.svg`, copied into the image, served at
+`/brand/ppi-8bit-sky-blue.svg`; the server refuses to start if it is not a
+plain SVG).
 
 The institution list (`apps/sso/docs/institutions.json`) is copied into the
 image at build time to flag sign-up emails outside the universities; it
@@ -89,7 +93,7 @@ sh tests/run.sh        # end-to-end, needs Docker
 - `.github/workflows/it-ci.yml`: lint, the one-secret check, unit tests,
   build, end-to-end tests and an image scan, on every pull request.
 - `.github/workflows/it-deploy.yml`: after a merge to `main` that changes
-  `apps/it`, waits for `production` approval, then deploys to `ppi-ie-it`.
+  `apps/it` (or the favicon `assets/brand/ppi-8bit-sky-blue.svg`), waits for `production` approval, then deploys to `ppi-ie-it`.
   It never creates the service or the secret and never makes it public.
 
 Related: [member-data.md](../sso/docs/member-data.md),

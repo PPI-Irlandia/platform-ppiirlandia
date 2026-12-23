@@ -13,6 +13,16 @@ import { createStore } from './store.js';
 
 const root = new URL('../', import.meta.url);
 
+// The favicon is our own file, reviewed in pull requests. Second line of
+// defence: an SVG without scripts, event handlers or outside references.
+function plainSvg(body) {
+  const svg = body.toString('utf8');
+  if (body.length > 40_000 || !/^\s*<svg[\s>]/.test(svg) || /<script|<foreignobject|\son[a-z]+\s*=|href\s*=|url\s*\(|@import/i.test(svg)) {
+    throw new Error('assets/brand/ppi-8bit-sky-blue.svg must be a plain SVG under 40000 bytes');
+  }
+  return body;
+}
+
 let settings;
 let files;
 let domains;
@@ -25,6 +35,8 @@ try {
     css: readFileSync(new URL('web/style.css', root)),
     // Built by "npm run build" (the Dockerfile does it).
     js: readFileSync(new URL('dist/app.js', root)),
+    // assets/brand/ at the repo root; /assets/brand/ in the image (Dockerfile).
+    favicon: plainSvg(readFileSync(new URL('../../assets/brand/ppi-8bit-sky-blue.svg', root))),
   };
 } catch (error) {
   // Setting and file names only: the messages never contain secret values.

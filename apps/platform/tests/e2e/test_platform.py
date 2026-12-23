@@ -633,10 +633,19 @@ class PlatformTests(unittest.TestCase):
         self.assertGreater(len(body), 10_000)
         status, _, _ = web("/icons/2fauth.svg")
         self.assertEqual(status, 200)
+        # The PPI logo files reach the image through the "brand" build context.
+        for name in ("sky-blue", "coral", "tangerine", "sunshine", "lime", "mint", "teal", "indigo", "violet", "magenta", "pink"):
+            status, headers, body = web(f"/brand/ppi-8bit-{name}.svg")
+            self.assertEqual(status, 200, name)
+            self.assertEqual(headers["content-type"], "image/svg+xml", name)
+            self.assertTrue(body.startswith(b"<svg"), name)
+        status, _, body = web("/")
+        self.assertIn(b'<link rel="icon" type="image/svg+xml" href="/brand/ppi-8bit-sky-blue.svg">', body)
 
     def test_41_runs_as_non_root_with_read_only_code(self) -> None:
         self.assertNotEqual(docker("exec", WEB, "id", "-u").stdout.strip(), "0")
-        for path in ("/app/server/index.js", "/app/config/apps.json", "/app/dist/app.js", "/app/dist/akun.js", "/app/web/akun.html"):
+        for path in ("/app/server/index.js", "/app/config/apps.json", "/app/dist/app.js", "/app/dist/akun.js", "/app/web/akun.html",
+                     "/app/web/tiles.js", "/assets/brand/ppi-8bit-sky-blue.svg"):
             self.assertNotEqual(docker("exec", WEB, "test", "-w", path, check=False).returncode, 0, path)
         self.assertNotEqual(docker("exec", WEB, "sh", "-c", "command -v npm", check=False).returncode, 0, "npm is in the image")
 

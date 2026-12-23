@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - "apps/sso/**"
+      - "assets/brand/ppi-8bit-sky-blue.svg" # the sign-in page logo (render_env.sh)
       - ".github/workflows/sso-*.yml"
       - "GUARDRAIL-EXCEPTIONS.md"
       - "apps/2fauth/scripts/check_scan_ignores.sh"

@@ -9,6 +9,8 @@
 //
 // A member with no apps sees message E1 (no role yet: the account waits for
 // IT, MEM-14) or E2 (a role, but no apps for it), privacy notice v1.5 part E.
+// After the apps (or the message) come 10 placeholder tiles (web/tiles.js).
+// App tiles open in a new tab.
 // The role names come fresh from the SSO's userinfo endpoint (scope "roles");
 // the page reads nothing else from that answer.
 //
@@ -33,6 +35,7 @@ import { emptyMessage } from './empty.js';
 import {
   ACCOUNT_SCOPES_KEY, NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY, forgetApp,
 } from './notice.js';
+import { placeholderKind, placeholderTiles } from './tiles.js';
 
 function showSignedOut(message) {
   setStatus(message);
@@ -44,31 +47,64 @@ function showSignedOut(message) {
   byId('sign-in').hidden = false;
 }
 
-/** `empty`: "e1" or "e2" when `apps` is empty (web/empty.js). */
+/** A real app: opens in a new tab, without telling it where the member came from. */
+function appTile(app) {
+  const link = document.createElement('a');
+  link.href = app.url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  const icon = document.createElement('img');
+  icon.src = app.icon;
+  icon.alt = '';
+  const name = document.createElement('span');
+  name.className = 'name';
+  name.textContent = app.name;
+  link.append(icon, name);
+  if (app.description) {
+    const description = document.createElement('span');
+    description.className = 'description';
+    description.textContent = app.description;
+    link.append(description);
+  }
+  return link;
+}
+
+/** A placeholder (web/tiles.js): no link, cannot be focused or opened. */
+function placeholderTile(tile) {
+  const box = document.createElement('div');
+  box.className = 'placeholder';
+  box.setAttribute('aria-disabled', 'true');
+  const icon = document.createElement('img');
+  icon.src = tile.icon;
+  icon.alt = '';
+  const name = document.createElement('span');
+  name.className = 'name';
+  name.textContent = tile.name;
+  const description = document.createElement('span');
+  description.className = 'description';
+  description.textContent = tile.description;
+  box.append(icon, name, description);
+  return box;
+}
+
+/**
+ * `empty`: "e1" or "e2" when `apps` is empty (web/empty.js). Verified
+ * members see their apps, then the "Coming soon" placeholders. A member
+ * waiting for verification (E1) sees only the "Hidden" placeholders.
+ */
 function renderApps(apps, empty) {
   const list = byId('apps');
-  list.replaceChildren();
-  for (const app of apps) {
-    const link = document.createElement('a');
-    link.href = app.url;
-    const icon = document.createElement('img');
-    icon.src = app.icon;
-    icon.alt = '';
-    const name = document.createElement('span');
-    name.className = 'name';
-    name.textContent = app.name;
-    link.append(icon, name);
-    if (app.description) {
-      const description = document.createElement('span');
-      description.className = 'description';
-      description.textContent = app.description;
-      link.append(description);
-    }
+  const kind = placeholderKind(empty);
+  const tiles = [
+    ...(kind === 'hidden' ? [] : apps.map(appTile)),
+    ...placeholderTiles(kind).map(placeholderTile),
+  ];
+  list.replaceChildren(...tiles.map((tile) => {
     const item = document.createElement('li');
-    item.append(link);
-    list.append(item);
-  }
-  list.hidden = apps.length === 0;
+    item.append(tile);
+    return item;
+  }));
+  list.hidden = false;
   byId('e1').hidden = !(apps.length === 0 && empty === 'e1');
   byId('e2').hidden = !(apps.length === 0 && empty === 'e2');
   setStatus('');

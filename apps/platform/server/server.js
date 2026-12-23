@@ -9,6 +9,8 @@
 //   GET /akun.js         their script (built from web/akun.js)
 //   GET /style.css       styles
 //   GET /icons/<id>.svg  icon of an app in config/apps.json
+//   GET /brand/<name>.svg  PPI logo files: favicon and placeholder tiles
+//                        (BRAND_FILES in web/tiles.js, server/brand.js)
 //   GET /config.json     Logto settings for the page (no secrets)
 //   GET /api/apps        the apps the member's access token allows
 //
@@ -25,6 +27,7 @@ import { AuthError, allowedApps, bearerToken } from './auth.js';
 const PAGE_ROUTES = new Set(['/', '/callback']);
 const ACCOUNT_ROUTES = new Set(['/akun/', '/akun/pengaturan', '/akun/callback']);
 const ICON_ROUTE = /^\/icons\/([a-z0-9][a-z0-9-]{1,30})\.svg$/;
+const BRAND_ROUTE = /^\/brand\/([a-z0-9][a-z0-9-]{1,40})\.svg$/;
 const MAX_URL_LENGTH = 2048;
 
 export function securityHeaders(settings) {
@@ -64,9 +67,10 @@ export function logEvent(event, fields = {}) {
  * @param {readonly object[]} options.apps from loadApps()
  * @param {(token: string) => Promise<object>} options.verify from createVerifier()
  * @param {{ html: Buffer, css: Buffer, js: Buffer, accountHtml: Buffer, accountJs: Buffer }} options.files
+ * @param {Map<string, Buffer>} options.brand from loadBrand()
  * @param {(event: string, fields?: object) => void} [options.log]
  */
-export function createApp({ settings, apps, verify, files, log = logEvent }) {
+export function createApp({ settings, apps, verify, files, brand = new Map(), log = logEvent }) {
   const headers = securityHeaders(settings);
   const icons = new Map(apps.map((app) => [app.id, app.icon]));
   const pageConfig = Buffer.from(JSON.stringify({
@@ -157,6 +161,10 @@ export function createApp({ settings, apps, verify, files, log = logEvent }) {
     const icon = ICON_ROUTE.exec(path);
     if (icon && icons.has(icon[1])) {
       return send(req, res, 200, 'image/svg+xml', icons.get(icon[1]), 'public, max-age=3600');
+    }
+    const logo = BRAND_ROUTE.exec(path);
+    if (logo && brand.has(logo[1])) {
+      return send(req, res, 200, 'image/svg+xml', brand.get(logo[1]), 'public, max-age=3600');
     }
     return text(req, res, 404, 'Not found');
   }

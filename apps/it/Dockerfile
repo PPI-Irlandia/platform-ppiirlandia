@@ -10,10 +10,15 @@
 # apps/sso/docs/institutions.json): the panel flags sign-up emails outside its
 # domains. The build gets that folder as the named build context "lists",
 # which replaces this empty stage:
-#   docker build --build-context lists=apps/sso/docs apps/it
+#   docker build --build-context lists=apps/sso/docs --build-context brand=assets/brand apps/it
 # Without the flag the COPY below finds nothing and the build stops; nothing
 # is ever pulled for it.
 FROM scratch AS lists
+
+# The PPI logo files (one folder for the whole repo: assets/brand), as the
+# named build context "brand", the same way:
+#   docker build --build-context lists=apps/sso/docs --build-context brand=assets/brand apps/it
+FROM scratch AS brand
 
 # Build stage: bundle the page script (Logto browser SDK) with esbuild, then
 # drop the build tools so only the server's runtime packages (jose, pg) are
@@ -49,6 +54,8 @@ COPY --from=build --chmod=0555 /build/dist ./dist
 COPY --chmod=0555 server ./server
 COPY --from=lists --chmod=0444 institutions.json ./config/institutions.json
 COPY --chmod=0555 web/index.html web/style.css ./web/
+# The favicon. server/index.js reads ../../assets/brand/ from /app/, which is /assets/brand/.
+COPY --from=brand --chmod=0444 ppi-8bit-sky-blue.svg /assets/brand/
 
 USER node
 EXPOSE 8080

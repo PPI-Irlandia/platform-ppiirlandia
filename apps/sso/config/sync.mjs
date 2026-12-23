@@ -173,8 +173,31 @@ function isLogtoApi(indicator) {
   }
 }
 
+/**
+ * Things in custom CSS that could load a file from another host, run code or
+ * break out of Logto's <style> tag. The sign-in page loads nothing from
+ * other hosts, so none of these is needed; a backslash is refused because
+ * CSS escapes could spell any of them (u\72l).
+ */
+const UNSAFE_CSS = [
+  [/url\s*\(|(?:image|image-set|cross-fade|element|src)\s*\(/i, 'must not load files (url(), image-set() and similar)'],
+  [/@(?:import|font-face|namespace)/i, 'must not use @import, @font-face or @namespace'],
+  [/\/\/|:\/\//, 'must not contain a web address'],
+  [/expression\s*\(|javascript:|behavior\s*:|-moz-binding/i, 'must not run code'],
+  [/[\\<]/, 'must not contain \\ or <'],
+];
+const MAX_CSS = 4000;
+
+function checkCss(c, v, path) {
+  if (typeof v !== 'string') return c.fail(path, 'must be text');
+  if (v.length > MAX_CSS) return c.fail(path, `must be at most ${MAX_CSS} characters`);
+  if (/[\u0000-\u0008\u000b-\u001f\u007f]/.test(v)) return c.fail(path, 'must not contain control characters');
+  for (const [re, message] of UNSAFE_CSS) if (re.test(v)) return c.fail(path, message);
+  return v;
+}
+
 function checkSignInExperience(c, v, path) {
-  c.keys(v, path, ['signInMode', 'privacyPolicyUrl', 'termsOfUseUrl', 'branding', 'color', 'languageInfo', 'signIn', 'signUp']);
+  c.keys(v, path, ['signInMode', 'privacyPolicyUrl', 'termsOfUseUrl', 'branding', 'color', 'languageInfo', 'customCss', 'signIn', 'signUp']);
   if (!isObject(v)) return undefined;
   const out = {};
   if (v.signInMode !== undefined) {
@@ -207,6 +230,7 @@ function checkSignInExperience(c, v, path) {
       }
     }
   }
+  if (v.customCss !== undefined) out.customCss = checkCss(c, v.customCss, `${path}.customCss`);
   // Logto checks the inside of these two itself (and refuses what it does not support).
   for (const k of ['signIn', 'signUp']) {
     if (v[k] === undefined) continue;

@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import { SignJWT, createLocalJWKSet, errors, exportJWK, generateKeyPair } from 'jose';
 
 import { checkApps } from '../../server/apps.js';
+import { loadBrand } from '../../server/brand.js';
 import { KEY_WAIT_MS, createVerifier, remoteKeySet, waitForKeys } from '../../server/auth.js';
 import { startServer } from '../../server/server.js';
 import { loadSettings } from '../../server/settings.js';
@@ -31,6 +32,9 @@ const files = {
   accountHtml: Buffer.from('<!doctype html><title>fake account page</title>'),
   accountJs: Buffer.from('console.log(2)'),
 };
+
+// The real logo files from assets/brand/ (no member data in them).
+const brand = loadBrand(new URL('../../../../assets/brand/', import.meta.url));
 
 const keys = {};
 const logged = [];
@@ -84,6 +88,7 @@ before(async () => {
     apps,
     verify: createVerifier(settings, keySet),
     files,
+    brand,
     log: (event, fields) => logged.push(JSON.stringify({ event, ...fields })),
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -281,6 +286,12 @@ test('page, callback, script, styles, config and icons', async () => {
   const icon = await get('/icons/fake-a.svg');
   assert.equal(icon.status, 200);
   assert.equal(icon.headers.get('content-type'), 'image/svg+xml');
+  for (const name of ['ppi-8bit-sky-blue', 'ppi-8bit-coral', 'ppi-8bit-pink']) {
+    const logo = await get(`/brand/${name}.svg`);
+    assert.equal(logo.status, 200, name);
+    assert.equal(logo.headers.get('content-type'), 'image/svg+xml', name);
+    assert.equal(logo.body, brand.get(name).toString(), name);
+  }
   const config = JSON.parse((await get('/config.json')).body);
   assert.deepEqual(config, {
     endpoint: 'https://sso.example.com',
@@ -292,13 +303,14 @@ test('page, callback, script, styles, config and icons', async () => {
 });
 
 test('security headers on every response', async () => {
-  for (const path of ['/', '/akun/', '/akun.js', '/api/apps', '/nope', '/icons/fake-a.svg', '/config.json']) {
+  for (const path of ['/', '/akun/', '/akun.js', '/api/apps', '/nope', '/icons/fake-a.svg', '/brand/ppi-8bit-sky-blue.svg', '/config.json']) {
     const { headers } = await get(path);
     const csp = headers.get('content-security-policy');
     assert.match(csp, /default-src 'none'/, path);
     assert.match(csp, /script-src 'self'(;|$)/, path);
     assert.match(csp, /connect-src 'self' https:\/\/sso\.example\.com(;|$)/, path);
     assert.match(csp, /frame-ancestors 'none'/, path);
+    assert.match(csp, /img-src 'self'(;|$)/, path);
     assert.ok(!csp.includes('unsafe'), path);
     assert.equal(headers.get('strict-transport-security'), 'max-age=31536000', path);
     assert.equal(headers.get('x-content-type-options'), 'nosniff', path);
@@ -315,6 +327,8 @@ test('anything else is 404; no path reaches a file', async () => {
     '/icons/nope.svg', '/icons/../server/index.js', '/icons/%2e%2e/server/index.js', '/icons/fake-a.svg/',
     '/icons/FAKE-A.svg', '/%2e%2e/%2e%2e/etc/passwd', '/config.json/', '/api/apps/', '/api', '/dist/app.js',
     '/akun.html', '/web/akun.html', '/dist/akun.js', '/akun/pengaturan/', '/akun/index.html', '/akun//', '/akun/akun.js',
+    '/brand/ppi-8bit-transparent.svg', '/brand/nope.svg', '/brand/../server/index.js', '/brand/%2e%2e/web/tiles.js',
+    '/brand/ppi-8bit-sky-blue.svg/', '/brand/PPI-8BIT-SKY-BLUE.svg', '/assets/brand/ppi-8bit-sky-blue.svg', '/web/tiles.js',
   ]) {
     assert.equal((await get(path)).status, 404, path);
   }

@@ -14,7 +14,9 @@ their roles has its permission.
 | `board` | PPI Irlandia board | as ticked |
 | `it` | PPI IT team | IT panel (`app:it`), set in `logto.yaml` |
 
-A member with no role, or a role without permissions, sees no apps.
+A member with no role, or a role without permissions, sees no apps. The
+dashboard then shows only 10 faded placeholder tiles (no names, no links);
+members with apps see the same tiles after their apps, as "Coming soon".
 
 ## Give a role an app (or take it away)
 

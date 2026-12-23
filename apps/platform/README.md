@@ -1,7 +1,8 @@
 # Platform: PPI Irlandia member dashboard (`platform.ppiirlandia.com`)
 
 Members sign in with the PPI account ([apps/sso](../sso), Logto) and see the
-icons of the apps their role allows. Clicking an icon opens the app. Each
+icons of the apps their role allows. Clicking an icon opens the app in a new
+tab. Each
 app keeps its own login (2FAuth too); the dashboard only shows the way.
 
 ```
@@ -33,6 +34,16 @@ browser ──sign in (PKCE, scopes custom_data email roles)──> sso.ppiirlan
 - **Deny by default.** No token, a wrong token or no permission: no apps.
 - App list: [`config/apps.json`](config/apps.json), one icon per app in
   [`web/icons/`](web/icons). The server refuses to start if either is wrong.
+- **Placeholder tiles.** After the real apps, 10 faded tiles in the PPI logo
+  colours (`web/tiles.js`): "Coming soon" for verified members. Accounts
+  waiting for verification keep the "sedang diverifikasi" text and see only
+  these 10 tiles, named "Hidden", never a real app. They are not links
+  (`aria-disabled`) and open nothing.
+- **Logo files.** The favicon and the placeholder icons come from
+  [`assets/brand/`](../../assets/brand) at the repo root (shared with the SSO
+  and the IT panel), served at `/brand/<name>.svg`. The server refuses to
+  start if one is missing or is not a plain SVG. The account pages link back
+  to the dashboard ("Kembali ke platform").
 - **Cold starts.** The SSO scales to zero and takes about 30 s to wake up.
   The server waits up to 45 s for Logto's signing keys (`KEY_WAIT_MS` in
   `server/auth.js`; Cloud Run's request timeout is 60 s), and the pages show
@@ -67,8 +78,8 @@ tests set them up in Docker.
 
 ## Deploy
 
-`platform-deploy` runs after a human merges a change in `apps/platform` to
-`main`, and waits for approval in the `production` environment. It builds the
+`platform-deploy` runs after a human merges a change in `apps/platform` or
+`assets/brand` to `main`, and waits for approval in the `production` environment. It builds the
 image (base image through the Docker Hub mirror, same digest), pushes it to
 `ppi-ie-apps` and deploys the existing service `ppi-ie-platform` as the
 runtime account `ppi-ie-platform`. It never creates the service, never makes

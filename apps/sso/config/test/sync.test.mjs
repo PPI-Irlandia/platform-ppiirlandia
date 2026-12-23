@@ -124,6 +124,17 @@ describe('the repo file', () => {
     assert.deepEqual(sie.signUp, { identifiers: ['email'], password: false, verify: true });
   });
 
+  test('the sign-in page shows the PPI logo from our own host and our own "Powered by" text', async () => {
+    const { signInExperience: sie } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    const logo = 'https://sso.ppiirlandia.com/ppi/brand/ppi-8bit-sky-blue.svg';
+    assert.deepEqual(sie.branding, { logoUrl: logo, darkLogoUrl: logo, favicon: logo, darkFavicon: logo });
+    // The same file run.js serves (render_env.sh puts it in PPI_BRAND_LOGO).
+    await readFile(new URL('../../../../assets/brand/ppi-8bit-sky-blue.svg', import.meta.url));
+    assert.match(sie.customCss, /a\[data-logto-signature\]\[data-logto-signature\] \{ display: none !important; \}/);
+    assert.match(sie.customCss, /::after \{ content: "Powered by IT PPI Irlandia";/);
+    assert.doesNotMatch(sie.customCss, /logto\.io|https?:/);
+  });
+
   test("the code screen shows B3 word for word (privacy notice v1.1), in Indonesian and English", async () => {
     const { customPhrases } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
     const notice = await readFile(new URL('../../docs/privacy-notice/v1.1.md', import.meta.url), 'utf8');
@@ -183,7 +194,19 @@ describe('loadConfig refuses bad files', () => {
     'leading space': ['roles:\n  - {name: " r", description: d}\n', /must not start or end with a space/],
     'control character': ['roles:\n  - {name: "a\\tb", description: d}\n', /control characters/],
     'bad colour': ['signInExperience:\n  color: {primaryColor: red}\n', /colour like/],
-    'unknown sign-in key': ['signInExperience:\n  customCss: "body{}"\n', /customCss: unknown setting/],
+    'unknown sign-in key': ['signInExperience:\n  hideLogtoBranding: true\n', /hideLogtoBranding: unknown setting/],
+    'branding over http': ['signInExperience:\n  branding: {logoUrl: "http://sso.example.test/logo.svg"}\n', /logoUrl: must start with https/],
+    'css not text': ['signInExperience:\n  customCss: 5\n', /customCss: must be text/],
+    'css too long': [`signInExperience:\n  customCss: "${'a{}'.repeat(1400)}"\n`, /customCss: must be at most 4000 characters/],
+    'css url()': ['signInExperience:\n  customCss: "body { background: url(x.png) }"\n', /customCss: must not load files/],
+    'css URL() with spaces': ['signInExperience:\n  customCss: "body { background: URL  (x.png) }"\n', /customCss: must not load files/],
+    'css image-set()': ['signInExperience:\n  customCss: "body { background: image-set(\'x.png\' 1x) }"\n', /customCss: must not load files/],
+    'css @import': ['signInExperience:\n  customCss: "@import \'x.css\';"\n', /customCss: must not use @import/],
+    'css @font-face': ['signInExperience:\n  customCss: "@font-face { font-family: x }"\n', /customCss: must not use @import, @font-face/],
+    'css web address': ['signInExperience:\n  customCss: "a::after { content: \'https:x.example.test\' } b { c: d } //"\n', /customCss: must not contain a web address/],
+    'css expression': ['signInExperience:\n  customCss: "a { width: expression(1) }"\n', /customCss: must not run code/],
+    'css escape': ['signInExperience:\n  customCss: "a { background: u\\\\72l(x) }"\n', /customCss: must not contain \\ or </],
+    'css closing tag': ['signInExperience:\n  customCss: "</style><script>"\n', /customCss: must not contain \\ or </],
     'YAML alias': ['roles:\n  - &r {name: r, description: d}\n  - *r\n', /not readable YAML/],
     'duplicate YAML key': ['roles:\n  - name: r\n    name: s\n', /not readable YAML/],
     'not a mapping': ['- a\n- b\n', /must be a mapping/],
@@ -465,6 +488,19 @@ remove:
     assert.match(result.lines.join('\n'), /~ account API: turn on; fields customData Edit, email Edit/);
     assert.equal(fake.accountCenter.fields.email, 'Edit');
     assert.equal(fake.accountCenter.fields.password, 'Off');
+  });
+
+  test('the logo and custom CSS of the repo file are applied, then nothing changes', async () => {
+    const fake = new FakeLogto();
+    fake.sie.customCss = null;
+    const { signInExperience } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    const config = loadConfig(`signInExperience:\n${['branding', 'customCss'].map((k) => `  ${k}: ${JSON.stringify(signInExperience[k])}\n`).join('')}`);
+    const result = await run(fake, config, { apply: true });
+    assert.match(result.lines.join('\n'), /~ sign-in experience: branding, customCss/);
+    assert.equal(fake.sie.branding.logoUrl, 'https://sso.ppiirlandia.com/ppi/brand/ppi-8bit-sky-blue.svg');
+    assert.equal(fake.sie.branding.darkFavicon, 'https://sso.ppiirlandia.com/ppi/brand/ppi-8bit-sky-blue.svg');
+    assert.equal(fake.sie.customCss, signInExperience.customCss);
+    assert.equal((await run(fake, config)).changes, 0);
   });
 
   test('a sign-in URL left empty in Logto matches an empty value', async () => {

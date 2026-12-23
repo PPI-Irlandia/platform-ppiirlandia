@@ -371,6 +371,26 @@ class SsoTests(unittest.TestCase):
             status, _, _ = request(CORE_PORT, path, CORE_HOST)
             self.assertEqual(status, 404, path)
 
+    def test_22_brand_logo(self) -> None:
+        # The sign-in page logo and favicon (config/logto.yaml branding), from
+        # our own host: assets/brand via render_env.sh and PPI_BRAND_LOGO.
+        svg = (APP_DIR.parent.parent / "assets" / "brand" / "ppi-8bit-sky-blue.svg").read_bytes()
+        status, headers, body = request(CORE_PORT, "/ppi/brand/ppi-8bit-sky-blue.svg", CORE_HOST)
+        self.assertEqual(status, 200)
+        self.assertEqual(body.rstrip(b"\n"), svg.rstrip(b"\n"))
+        self.assertEqual(headers["content-type"], "image/svg+xml")
+        self.assertEqual(headers["x-content-type-options"], "nosniff")
+        self.assertIn("default-src 'none'", headers["content-security-policy"])
+        status, _, body = request(CORE_PORT, "/ppi/brand/ppi-8bit-sky-blue.svg", CORE_HOST, method="HEAD")
+        self.assertEqual((status, body), (200, b""))
+        status, _, _ = request(CORE_PORT, "/ppi/brand/ppi-8bit-sky-blue.svg", CORE_HOST, method="POST", body=b"x")
+        self.assertEqual(status, 405)
+        # Logto's own sign-in page allows images from its own host.
+        _, headers, _ = request(CORE_PORT, "/sign-in", CORE_HOST)
+        img_src = re.search(r"(?:^|;)\s*img-src ([^;]*)", headers.get("content-security-policy", ""))
+        self.assertIsNotNone(img_src, headers.get("content-security-policy"))
+        self.assertIn("'self'", img_src.group(1).split())
+
     # -------------------------------------------------------------- setup --
     def test_30_setup_sql_needs_a_valid_address(self) -> None:
         self.assertNotEqual(psql(sql_file("setup.sql"), user="logto", check=False).returncode, 0)
@@ -1071,6 +1091,10 @@ class SsoTests(unittest.TestCase):
         sie = get_json(CORE_PORT, "/api/.well-known/sign-in-exp", CORE_HOST)
         self.assertEqual(sie["signInMode"], "SignIn", "sign-in stays locked")
         self.assertEqual(sie["privacyPolicyUrl"], PRIVACY_URL, "settings not in the file stay")
+        self.assertIn("customCss", out)
+        self.assertEqual(sie["branding"]["logoUrl"], "https://sso.test/ppi/brand/ppi-8bit-sky-blue.svg")
+        self.assertEqual(sie["branding"]["favicon"], "https://sso.test/ppi/brand/ppi-8bit-sky-blue.svg")
+        self.assertEqual(sie["customCss"], ".logto_signature::after { content: \"E2E\"; }")
         self.assertIn("~ account API: turn on; fields customData Edit, email Edit, name Edit", out)
         fields = json.loads(query("select fields::text from account_centers where tenant_id = 'default' and id = 'default'"))
         self.assertEqual(fields.pop("customData"), "Edit")

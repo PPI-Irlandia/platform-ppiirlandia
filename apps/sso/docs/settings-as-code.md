@@ -19,7 +19,7 @@ pull request ─> CI (tests, file check) ─> human merges
 | Apps of type SPA, Traditional, Native: name, description, redirect and sign-out URIs, CORS origins, token exchange | Users, their roles, their data, activity logs |
 | API resources, their permissions and token lifetime | Secrets of apps, the Brevo SMTP key, connectors ([email.md](email.md)) |
 | User roles, their descriptions, and (if listed) their permissions | Machine-to-machine apps and roles, Logto's own Management API |
-| Sign-in page: sign-in mode, privacy and terms links, logo, colours, languages, sign-in and sign-up methods | Admin console accounts, MFA, IAP |
+| Sign-in page: sign-in mode, privacy and terms links, logo and favicon, colours, custom CSS (no external files), languages, sign-in and sign-up methods | Admin console accounts, MFA, IAP |
 | Sign-in page texts (`customPhrases`): only the texts the file names, per language; every other text stays Logto's own (English) | Languages the file does not name (listed, kept) |
 | Account API (`accountCenter`): on or off, and which fields members may use about themselves | Other Account API settings (delete-account link, passkey origins, custom CSS) |
 

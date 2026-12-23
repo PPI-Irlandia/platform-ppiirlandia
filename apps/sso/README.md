@@ -20,7 +20,7 @@ data may be imported until the blockers below are cleared.
 
 Still open before the first real member: the backup job switched on
 (built: [docs/backup-restore.md](docs/backup-restore.md), setup step 8c,
-and one restore test), the logo off logto.io, and the consent screen, Neon
+and one restore test), and the consent screen, Neon
 tables and lifecycle job (built, in dry run until IT switches it on) of
 [docs/member-data.md](docs/member-data.md). See the
 [data map](docs/data-map.md).
@@ -48,7 +48,9 @@ admin ──IAP──────> ppi-ie-sso-admin (super-sso.ppiirlandia.com) 
   - refuse requests for the admin host on the public service, and anything
     else on the admin service.
   - keep only the visitor address Cloud Run adds to `X-Forwarded-For`.
-  - serve the privacy notice page.
+  - serve the privacy notice page, and the sign-in page logo at
+    `/ppi/brand/ppi-8bit-sky-blue.svg` (from `assets/brand/`, setting
+    `PPI_BRAND_LOGO`; [docs/branding.md](docs/branding.md)).
   - refuse JSON nested deeper than 32 or larger than 512 KB (and form bodies
     over 56 KB) before Logto parses it, without parsing it itself (SEC-15
     exception for the image's Node, see GUARDRAIL-EXCEPTIONS.md).

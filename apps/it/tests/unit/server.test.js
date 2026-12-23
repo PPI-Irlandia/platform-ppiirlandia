@@ -10,6 +10,7 @@ const files = {
   html: Buffer.from('<!doctype html><title>fake panel</title>'),
   css: Buffer.from('body{}'),
   js: Buffer.from('console.log(1)'),
+  favicon: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>'),
 };
 
 let server;
@@ -39,13 +40,14 @@ async function post(path, body, headers = {}) {
 }
 
 test('pages and files carry the strict headers, no cookies', async () => {
-  for (const path of ['/', '/callback', '/app.js', '/style.css', '/config.json']) {
+  for (const path of ['/', '/callback', '/app.js', '/style.css', '/config.json', '/brand/ppi-8bit-sky-blue.svg']) {
     const res = await fetch(base + path);
     assert.equal(res.status, 200, path);
     const csp = res.headers.get('content-security-policy');
     assert.match(csp, /default-src 'none'/);
     assert.match(csp, /script-src 'self'(;|$)/);
     assert.match(csp, /frame-ancestors 'none'/);
+    assert.match(csp, /img-src 'self'(;|$)/);
     assert.ok(csp.includes(`connect-src 'self' ${SETTINGS.logtoEndpoint}`));
     assert.equal(res.headers.get('x-frame-options'), 'DENY');
     assert.equal(res.headers.get('set-cookie'), null);
@@ -60,6 +62,12 @@ test('config.json has only public Logto settings', async () => {
 test('unknown paths 404, wrong methods 405, plain http redirects', async () => {
   assert.equal((await fetch(`${base}/admin`)).status, 404);
   assert.equal((await fetch(`${base}/pasang`)).status, 404, 'no setup page: Logto sets up the authenticator at sign-in');
+  for (const path of ['/brand/ppi-8bit-coral.svg', '/brand/../server/index.js', '/assets/brand/ppi-8bit-sky-blue.svg', '/brand/ppi-8bit-sky-blue.svg/']) {
+    assert.equal((await fetch(`${base}${path}`)).status, 404, path);
+  }
+  const favicon = await fetch(`${base}/brand/ppi-8bit-sky-blue.svg`);
+  assert.equal(favicon.headers.get('content-type'), 'image/svg+xml');
+  assert.equal(await favicon.text(), files.favicon.toString());
   assert.equal((await fetch(`${base}/api/approve`)).status, 405);
   assert.equal((await fetch(`${base}/`, { method: 'POST' })).status, 405);
   const res = await fetch(`${base}/`, { headers: { 'x-forwarded-proto': 'http' }, redirect: 'manual' });

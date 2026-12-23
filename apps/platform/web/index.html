@@ -6,6 +6,7 @@
   <meta name="robots" content="noindex">
   <title>Platform PPI Irlandia</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="icon" type="image/svg+xml" href="/brand/ppi-8bit-sky-blue.svg">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -21,7 +22,6 @@
   <main>
     <p id="status" role="status">Memuat…</p>
     <button id="sign-in" type="button" hidden>Masuk dengan akun PPI</button>
-    <ul id="apps" hidden></ul>
     <section id="e1" class="empty" hidden>
       <h2>⏳ Akun Anda sedang diverifikasi</h2>
       <p>Terima kasih telah mendaftar. Tim IT PPI Irlandia sedang memverifikasi status pelajar Anda. Aplikasi akan muncul di halaman ini setelah verifikasi selesai.</p>
@@ -32,6 +32,8 @@
       <h2>Belum ada aplikasi untuk akun Anda</h2>
       <p>Akun Anda sudah aktif, tetapi saat ini belum ada aplikasi yang tersedia untuk jenis akun Anda. Aplikasi baru akan muncul di halaman ini.</p>
     </section>
+    <!-- Apps, then placeholder tiles (web/tiles.js), after E1 or E2. -->
+    <ul id="apps" hidden></ul>
   </main>
   <footer>
     <a href="https://sso.ppiirlandia.com/ppi/privacy">Pemberitahuan Privasi</a>

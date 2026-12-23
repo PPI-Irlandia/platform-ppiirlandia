@@ -15,7 +15,8 @@
 //    `X-Forwarded-Host: <admin host>` to the public sign-in service and reach
 //    the admin console there, around IAP. It also keeps only the last
 //    X-Forwarded-For entry (the one Cloud Run adds). The core service also refuses
-//    requests addressed to the admin host, and serves the privacy notice page.
+//    requests addressed to the admin host, and serves the privacy notice page
+//    and the PPI logo of the sign-in page.
 //    The admin service answers only requests addressed to the admin host.
 // 4. Filters Logto's output before it reaches Cloud Logging: drops the
 //    per-request lines (URLs can hold email addresses), masks email addresses
@@ -188,6 +189,19 @@ const privacyPages = (env) => {
 };
 
 const privacy = privacyPages(process.env);
+
+// The PPI logo (assets/brand/ppi-8bit-sky-blue.svg at the repo root), which
+// render_env.sh puts in PPI_BRAND_LOGO. The sign-in page's logo and favicon
+// point here (config/logto.yaml), so members' browsers fetch them from this
+// site and never from logto.io. Served only if it is a plain SVG: no script,
+// event handler or outside reference.
+const BRAND_PATH = '/ppi/brand/ppi-8bit-sky-blue.svg';
+const UNSAFE_SVG = /<script|<foreignobject|\son[a-z]+\s*=|href\s*=|url\s*\(|@import/i;
+const brandLogo = (env) => {
+  const svg = env.PPI_BRAND_LOGO || '';
+  return /^\s*<svg[\s>]/.test(svg) && !UNSAFE_SVG.test(svg) ? svg : '';
+};
+const logo = brandLogo(process.env);
 
 // Hop-by-hop headers belong to one connection, not the request.
 const HOP_BY_HOP = ['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'te', 'trailer', 'upgrade', 'proxy-authorization', 'proxy-authenticate'];
@@ -463,6 +477,18 @@ const sendPrivacy = (req, res, html) => {
   res.end(req.method === 'HEAD' ? undefined : html);
 };
 
+const sendLogo = (req, res) => {
+  res.writeHead(200, {
+    'content-type': 'image/svg+xml',
+    'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    'strict-transport-security': 'max-age=31536000; includeSubDomains',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    'cache-control': 'public, max-age=3600',
+  });
+  res.end(req.method === 'HEAD' ? undefined : logo);
+};
+
 const agent = new http.Agent({ keepAlive: true });
 
 const handle = (req, res) => {
@@ -475,6 +501,10 @@ const handle = (req, res) => {
       const html = privacy.get(path);
       if (!html) return sendPlain(res, 404, 'Not found');
       if (req.method === 'GET' || req.method === 'HEAD') return sendPrivacy(req, res, html);
+      return sendPlain(res, 405, 'Method not allowed');
+    }
+    if (logo && path === BRAND_PATH) {
+      if (req.method === 'GET' || req.method === 'HEAD') return sendLogo(req, res);
       return sendPlain(res, 405, 'Method not allowed');
     }
   }
@@ -558,7 +588,7 @@ const main = async () => {
 if (process.env.PPI_RUN_TEST === '1') {
   // Unit tests (tests/test_runjs.js) load the helpers without starting anything.
   module.exports = {
-    cleanLine, requestHeaders, responseHeaders, hostName, handle, newestVersion, privacyPages, PRIVACY_BANNER,
+    cleanLine, requestHeaders, responseHeaders, hostName, handle, newestVersion, privacyPages, PRIVACY_BANNER, brandLogo, BRAND_PATH,
     scanJson, bracketDepth, valueTooDeep, paramsTooDeep, headersTooDeep, bodyKind, plainBytes,
     MAX_DEPTH, JSON_LIMIT, FORM_LIMIT, LOGTO_PORT,
   };

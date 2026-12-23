@@ -5,6 +5,10 @@ signInExperience:
   termsOfUseUrl: https://sso.test/ppi/terms
   color:
     primaryColor: "#0A5C36"
+  branding:
+    logoUrl: https://sso.test/ppi/brand/ppi-8bit-sky-blue.svg
+    favicon: https://sso.test/ppi/brand/ppi-8bit-sky-blue.svg
+  customCss: '.logto_signature::after { content: "E2E"; }'
 
 accountCenter:
   enabled: true

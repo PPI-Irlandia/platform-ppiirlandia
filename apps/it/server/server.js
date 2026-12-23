@@ -4,6 +4,7 @@
 //   GET /, /callback            the panel page (Logto sets up the authenticator app)
 //   GET /app.js, /style.css     the page's script (built from web/main.js), styles
 //   GET /config.json            Logto settings for the page (no secrets)
+//   GET /brand/ppi-8bit-sky-blue.svg  the favicon (assets/brand/ at the repo root)
 //   GET /api/session            who is signed in, after the gate
 //   GET /api/pending            self sign-ups waiting for verification
 //   GET /api/members?q=         members, filtered by name or email
@@ -21,6 +22,7 @@ import { createServer } from 'node:http';
 import { PanelError } from './panel.js';
 
 const PAGE_ROUTES = new Set(['/', '/callback']);
+const FAVICON_ROUTE = '/brand/ppi-8bit-sky-blue.svg';
 const MAX_URL_LENGTH = 2048;
 const MAX_BODY = 16 * 1024;
 const POSTS = Object.freeze({ '/api/approve': 'approve', '/api/role': 'setRole', '/api/type': 'setType', '/api/decide': 'decide' });
@@ -178,6 +180,7 @@ export function createApp({ settings, panel, files, log = logEvent }) {
     if (path === '/app.js') return send(req, res, 200, 'text/javascript; charset=utf-8', files.js, 'no-cache');
     if (path === '/style.css') return send(req, res, 200, 'text/css; charset=utf-8', files.css, 'no-cache');
     if (path === '/config.json') return send(req, res, 200, 'application/json; charset=utf-8', pageConfig);
+    if (path === FAVICON_ROUTE && files.favicon) return send(req, res, 200, 'image/svg+xml', files.favicon, 'public, max-age=3600');
     return text(req, res, 404, 'Not found');
   }
 
