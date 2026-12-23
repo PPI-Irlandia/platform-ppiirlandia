@@ -512,7 +512,9 @@ class ItPanelTests(unittest.TestCase):
             "('default', :'id', :'name', :'secret', 'MachineToMachine', '{\"redirectUris\":[],\"postLogoutRedirectUris\":[]}');\n"
             "insert into application_secrets (tenant_id, application_id, name, value) values ('default', :'id', 'test', :'secret');\n"
             "insert into applications_roles (tenant_id, id, application_id, role_id) "
-            "select 'default', :'id' || 'role', :'id', id from roles where tenant_id = 'default' and name = 'Logto Management API access';\n"
+            # Logto IDs are at most 21 characters: "r" + the 18-character app ID.
+            "select 'default', 'r' || :'id', :'id', id from roles where tenant_id = 'default' "
+            "and name = 'Logto Management API access' and type = 'MachineToMachine';\n"
         )
         for app_id, secret, name in ((S.m2m_id, S.m2m_secret, "Test only M2M"), (S.panel_m2m_id, S.panel_m2m_secret, "PPI IT panel (test)")):
             psql(sql, {"id": app_id, "secret": secret, "name": name}, user="postgres")
