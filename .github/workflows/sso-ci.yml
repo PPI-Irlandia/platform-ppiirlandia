@@ -97,6 +97,7 @@ jobs:
           node apps/sso/tests/test_runjs.js
           node apps/sso/tests/test_privacy.js
           node apps/sso/tests/test_institutions.js
+          node --check apps/sso/tests/render_check.mjs
       - name: KPU import tool unit tests (Node, fake data)
         run: |
           node --check apps/sso/tools/import/kpu-import.mjs
@@ -144,7 +145,19 @@ jobs:
       - name: Build the backup image (pg_dump 17, age from source)
         run: docker build --pull --quiet --tag ppisso-backup:ci apps/sso/backup
       - name: End-to-end tests (fake data only)
+        env:
+          # test_79 opens the sign-in and register pages in the runner's
+          # Chrome and saves screenshots here (no member data: empty pages).
+          SSO_SCREENSHOTS: ${{ runner.temp }}/sso-screenshots
         run: sh apps/sso/tests/run.sh
+      - name: Keep the sign-in page screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sso-sign-in-screenshots
+          path: ${{ runner.temp }}/sso-screenshots
+          if-no-files-found: warn
+          retention-days: 14
       - name: Scan the Logto image (fixable high and critical)
         if: ${{ !cancelled() }}
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3

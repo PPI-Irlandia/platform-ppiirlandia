@@ -135,6 +135,28 @@ describe('the repo file', () => {
     assert.doesNotMatch(sie.customCss, /logto\.io|https?:/);
   });
 
+  test('the sign-in page logo is a 96x96 square and the title can carry a second, smaller line', async () => {
+    const { signInExperience: sie } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    const rules = sie.customCss.split('\n');
+    // Logto's stable class and the logo's alt text, not Logto's hashed class names.
+    assert.ok(rules.includes('.logto_branding-header img[alt="app logo"] { width: 96px !important; height: 96px !important; border-radius: 12px; object-fit: contain; image-rendering: pixelated; }'));
+    assert.ok(rules.includes('.logto_branding-header { height: auto !important; max-height: none !important; }'), 'room for the logo on mobile');
+    assert.match(sie.customCss, /\.logto_branding-header \[class\$="_headline"\] \{[^}]*white-space: pre-line;/);
+    assert.match(sie.customCss, /body\.desktop \.logto_branding-header \[class\$="_headline"\]::first-line \{ font: var\(--font-title-2\);/);
+    assert.match(sie.customCss, /body\.mobile \.logto_branding-header \[class\$="_headline"\]::first-line \{ font: var\(--font-title-1\);/);
+    for (const rule of rules) assert.doesNotMatch(rule, /\.(?!logto_)[A-Za-z0-9_-]{5}_[a-z]/, `no hashed Logto class names: ${rule}`);
+  });
+
+  test('the register page shows the approved student hint under its title, in both languages', async () => {
+    const { customPhrases } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    // Wording approved by the IT lead (#platform, 2026-12-23). Logto 1.47 shows
+    // description.create_your_account only on /register (and as /identifier-register's tab title).
+    assert.equal(customPhrases['id-ID'].description.create_your_account, 'Create your account\nUntuk mahasiswa aktif, gunakan email kampus.');
+    assert.equal(customPhrases.en.description.create_your_account, 'Create your account\nActive students: please use your active university email.');
+    // Not on the sign-in page.
+    for (const tag of ['en', 'id-ID']) assert.equal(customPhrases[tag].description.sign_in_to_your_account, undefined, tag);
+  });
+
   test("the code screen shows B3 word for word (privacy notice v1.1), in Indonesian and English", async () => {
     const { customPhrases } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
     const notice = await readFile(new URL('../../docs/privacy-notice/v1.1.md', import.meta.url), 'utf8');
@@ -220,6 +242,9 @@ describe('loadConfig refuses bad files', () => {
     'texts bad group': ['customPhrases:\n  en:\n    Description: {enter_passcode: x}\n', /customPhrases\.en\.Description: must be a Logto text group/],
     'texts bad key': ['customPhrases:\n  en:\n    description: {"enter passcode": x}\n', /enter passcode: must be a Logto text key/],
     'texts not text': ['customPhrases:\n  en:\n    description: {enter_passcode: 5}\n', /enter_passcode: must be text/],
+    'texts with a tab': ['customPhrases:\n  en:\n    description: {enter_passcode: "a\\tb"}\n', /enter_passcode: must not contain control characters \(only line breaks\)/],
+    'texts with an empty line': ['customPhrases:\n  en:\n    description: {enter_passcode: "a\\n\\nb"}\n', /enter_passcode: must not contain empty lines/],
+    'texts ending in a line break': ['customPhrases:\n  en:\n    description: {enter_passcode: "a\\n"}\n', /enter_passcode: must not start or end with a space/],
     'texts too long': [`customPhrases:\n  en:\n    description: {enter_passcode: ${'x'.repeat(501)}}\n`, /enter_passcode: must be 1 to 500 characters/],
     'texts deeper than two levels': ['customPhrases:\n  en:\n    description: {enter_passcode: {a: b}}\n', /enter_passcode: must be text/],
     'account API unknown field': ['accountCenter:\n  enabled: true\n  fields: {birthday: Edit}\n', /fields\.birthday: unknown setting/],

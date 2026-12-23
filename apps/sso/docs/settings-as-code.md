@@ -43,7 +43,9 @@ Rules the script enforces:
 - **Sign-in page texts:** each language in `customPhrases` is replaced whole
   with what the file says (Logto stores one set of texts per language). Use
   Logto's language tags (`id-ID`, not `id`: a browser asking for `id` still
-  gets `id-ID`). The texts are never printed, only which keys changed.
+  gets `id-ID`). The texts are never printed, only which keys changed. A
+  text may have line breaks (`\n`), as the register title does
+  ([branding.md](branding.md#register-page-hint)), but no empty lines.
 - Roles are always user roles and never default roles. With sign-up open,
   the script **stops** if a role the file does not list is a default role:
   every new account would get it (MEM-14).
@@ -136,4 +138,6 @@ step is changed; the output says how far it got), 2 bad file or settings.
 - `npm test` in `apps/sso/config`: unit tests against a fake Logto (bad files,
   idempotence, only listed items change, no secrets in the output).
 - `sh apps/sso/tests/run.sh` (tests 70+): the same script against the real
-  Logto image with a made-up config app and `tests/logto-e2e.yaml`.
+  Logto image with a made-up config app and `tests/logto-e2e.yaml`. Test 79
+  opens the sign-in pages in Chrome ([branding.md](branding.md#checked-in-ci));
+  without Chrome on your computer it is skipped (never in CI).

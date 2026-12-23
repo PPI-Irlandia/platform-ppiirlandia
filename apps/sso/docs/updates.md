@@ -50,6 +50,12 @@ to the pinned digest and scans the image for known vulnerabilities.
    - changes to the "Powered by Logto" mark (`LogtoSignature`) or the
      `logto_signature` class: the custom CSS of
      [branding.md](branding.md#powered-by) depends on them;
+   - changes to the logo and title above the form (`BrandingHeader`, the
+     `logto_branding-header` class, the `app logo` alt text, the
+     `_headline` class name) or to `description.create_your_account`: the
+     logo size and the register hint depend on them
+     ([branding.md](branding.md#logo-size)). `test_79` fails if they break;
+     look at the screenshots of the `sso-ci` run too;
    - the size limits of Logto's body parsers (koa-body 1 MB JSON, 56 KB form
      and `/oidc` bodies). `run.js` refuses bodies over its own lower limits,
      so a new Logto request that needs more would fail there first;
@@ -65,8 +71,9 @@ to the pinned digest and scans the image for known vulnerabilities.
 5. **A human merges** and approves the `sso-deploy` run. The core service
    upgrades the database first, then the admin service follows.
 6. Check: sign in to the console through IAP, open the sign-in page of a test
-   app (PPI logo, "Powered by IT PPI Irlandia" at the bottom and no Logto
-   link), send a test code to an IT team address.
+   app (large square PPI logo, "Powered by IT PPI Irlandia" at the bottom
+   and no Logto link, the hint on the register page only), send a test code
+   to an IT team address.
 7. Delete the Neon restore branch after a week (it holds a full copy of the
    data).
 

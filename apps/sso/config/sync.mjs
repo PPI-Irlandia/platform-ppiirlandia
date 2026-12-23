@@ -112,11 +112,14 @@ class Checker {
     return obj;
   }
 
-  text(v, path, { min = 1, max = 128, pattern, hint } = {}) {
+  /** newlines: true allows line breaks (\n) inside, still no other control characters. */
+  text(v, path, { min = 1, max = 128, pattern, hint, newlines = false } = {}) {
     if (typeof v !== 'string') return this.fail(path, 'must be text');
     if (v.length < min || v.length > max) return this.fail(path, `must be ${min} to ${max} characters`);
     if (v.trim() !== v) return this.fail(path, 'must not start or end with a space');
-    if (/[\u0000-\u001f\u007f]/.test(v)) return this.fail(path, 'must not contain control characters');
+    if (newlines && /[\u0000-\u0009\u000b-\u001f\u007f]/.test(v)) return this.fail(path, 'must not contain control characters (only line breaks)');
+    if (newlines && /\n\s*\n/.test(v)) return this.fail(path, 'must not contain empty lines');
+    if (!newlines && /[\u0000-\u001f\u007f]/.test(v)) return this.fail(path, 'must not contain control characters');
     if (pattern && !pattern.test(v)) return this.fail(path, hint ?? `must match ${pattern}`);
     return v;
   }
@@ -289,7 +292,7 @@ function checkCustomPhrases(c, v, path) {
           const kp = `${gp}.${key}`;
           count += 1;
           if (!PHRASE_KEY.test(key)) c.fail(kp, 'must be a Logto text key like enter_passcode');
-          else out[tag][group][key] = c.text(text, kp, { max: 500 });
+          else out[tag][group][key] = c.text(text, kp, { max: 500, newlines: true });
         }
       }
     }
