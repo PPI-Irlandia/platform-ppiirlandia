@@ -778,7 +778,6 @@ class SsoTests(unittest.TestCase):
             ("grant delete on ppi.member_stats to public;", "can delete or write where it must not: member_stats"),
             ("grant select (version) on ppi.member_consents to public;", "can use a column it must not: member_consents.version SELECT"),
             ("grant update (status) on ppi.members to public;", "can use a column it must not: members.status UPDATE"),
-            ("grant insert (at) on ppi.signup_alerts to public;", "can use a column it must not: signup_alerts.at INSERT"),
         ):
             psql(widen, user="logto")
             try:
@@ -787,6 +786,22 @@ class SsoTests(unittest.TestCase):
                 self.assertIn(message, res.stderr, widen)
             finally:
                 psql(widen.replace("grant", "revoke", 1).replace(" to public", " from public"), user="logto")
+        # A right given to everyone on the alert list is taken back by the file
+        # (it revokes all from PUBLIC there), so the panel never gets it.
+        psql("grant insert (at), select on ppi.signup_alerts to public;", user="logto")
+        try:
+            psql(sql_file("it-panel.sql"), user="logto")
+            for view in ("column_privileges", "table_privileges"):
+                self.assertEqual(query(
+                    f"select count(*) from information_schema.{view}"
+                    " where table_schema = 'ppi' and table_name = 'signup_alerts' and grantee = 'PUBLIC'"), "0", view)
+            for sql in ("select count(*) from ppi.signup_alerts",
+                        "insert into ppi.signup_alerts (user_id, at) values ('fake-sa-x', now())"):
+                res = psql(sql, user="ppi_it_panel", check=False)
+                self.assertNotEqual(res.returncode, 0, sql)
+                self.assertIn("permission denied", res.stderr, sql)
+        finally:
+            psql("revoke all on ppi.signup_alerts from public;", user="logto")
         psql("grant select (actor_id) on ppi.it_changes to public;", user="logto")
         try:
             res = psql(sql_file("lifecycle-role.sql"), user="logto", check=False)
