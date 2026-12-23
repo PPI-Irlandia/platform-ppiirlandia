@@ -806,7 +806,8 @@ class ItPanelTests(unittest.TestCase):
         length = S.corrections["student:programme_length"]
         self.assertEqual(results(token, "/api/decide", {"accept": False, "items": [{"id": length}]}), ["ok"])
         self.assertEqual(rows("select programme_length from ppi.members where user_id = :'student'", ids()), [{"programme_length": "1_year_or_more"}])
-        again = rows("insert into ppi.member_corrections (user_id, field, proposed) values (:'student', 'programme_length', 'under_1_year') returning id", ids())[0]["id"]
+        psql("insert into ppi.member_corrections (user_id, field, proposed) values (:'student', 'programme_length', 'under_1_year');\n", ids())
+        again = rows("select id from ppi.member_corrections where user_id = :'student' and field = 'programme_length' and decided_at is null", ids())[0]["id"]
         self.assertEqual(results(token, "/api/decide", {"accept": True, "items": [{"id": again}]}), ["ok"])
         self.assertEqual(rows("select programme_length from ppi.members where user_id = :'student'", ids()), [{"programme_length": "under_1_year"}])
         log = rows("select action, field, old_value, new_value from ppi.it_changes where user_id = :'student' and action like '%correction' order by id", ids())
