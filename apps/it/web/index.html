@@ -9,16 +9,27 @@
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <!-- Screens follow once the IT lead approves the wording (#it-panel). -->
   <header>
     <h1>Panel IT PPI Irlandia</h1>
     <nav>
+      <span id="me" class="me"></span>
       <button id="sign-out" type="button" hidden>Keluar</button>
     </nav>
   </header>
   <main>
-    <p id="status" role="status">Memuat…</p>
-    <button id="sign-in" type="button" hidden>Masuk</button>
+    <section id="gate" class="gate"><p role="status">Memuat…</p></section>
+    <section id="panel" hidden>
+      <div id="tabs" class="tabs" role="tablist"></div>
+      <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
+      <div id="tab-panel" class="tab-panel" role="tabpanel"></div>
+    </section>
+    <dialog id="confirm" aria-labelledby="confirm-text">
+      <p id="confirm-text"></p>
+      <div class="actions">
+        <button id="confirm-yes" type="button" class="primary"></button>
+        <button id="confirm-no" type="button"></button>
+      </div>
+    </dialog>
   </main>
   <noscript><p>Halaman ini memerlukan JavaScript untuk proses masuk.</p></noscript>
 </body>

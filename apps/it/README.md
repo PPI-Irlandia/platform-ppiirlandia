@@ -20,13 +20,18 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
 - **The server decides everything.** The page only shows what the server
   allows. A missing role, a missing authenticator or a sign-in without it
   is refused on every request, not only at sign-in.
+- **Authenticator set-up is Logto's.** The panel's sign-in asks for
+  `acr_values=urn:logto:acr:mfa`; an IT member without an authenticator
+  app is asked by Logto to set one up during that sign-in. The panel has no
+  set-up page; when the gate refuses, it shows "Verifikasi dua langkah
+  diperlukan…" and a "Masuk ulang" button that starts a fresh sign-in.
 - **Never:** delete accounts, give or remove `it` or `board` (Logto console,
   IT lead only), change the IT member's own account, more than 10 changes
   per action, phone, county or `customData`.
 - **Every change is logged** in `ppi.it_changes`: who, what, old and new
   value, when; kept 1 year (lifecycle job). Each change is one database
   transaction and one Logto call; if one fails, the other is undone.
-- **One secret** (`IT_PANEL_SECRET`, Secret Manager `ppi-ie-it-panel`): the
+- **One secret** (`IT_PANEL_SECRET`, Secret Manager `ppi-ie-it-config`): the
   machine-to-machine Logto app and the `ppi_it_panel` connection string.
   No cookies; tokens only in the Authorization header.
 - **Logs** carry event names and counts only, never a member ID, name,
@@ -37,12 +42,31 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
 | Path | What |
 | --- | --- |
 | `server/` | Node server (no framework): settings, token check, the gate and the actions (`panel.js`), Logto Management API allowlist (`logto.js`), Neon queries (`store.js`), routes and security headers |
-| `web/` | The page (`index.html`, `main.js` → `dist/app.js`, `style.css`), bundled with the Logto browser SDK by `npm run build` |
+| `web/` | The page (`index.html`, `main.js` → `dist/app.js`, `style.css`), bundled with the Logto browser SDK by `npm run build`. `labels.js` holds every word the page shows, as approved by the IT lead in #it-panel |
 | `deploy/env.yaml` | Plain Cloud Run settings (the deploy adds `LOGTO_APP_ID`; the secret comes from Secret Manager) |
 | `tests/unit/` | Unit tests with fake Logto and database (`npm test`) |
 | `tests/e2e/` | End-to-end tests with a real Logto, Postgres and fake users (`sh tests/run.sh`, needs Docker) |
 | `docs/setup.md` | What the admin session does, once |
 | `docs/data-map.md` | What the panel reads, changes and logs |
+
+## Screens
+
+Four tabs, all text from `web/labels.js`:
+
+- **Menunggu verifikasi (n):** self sign-ups waiting for an in-person or
+  video check, with the date the account is deleted if nobody verifies it,
+  and a flag for emails outside the university list. Select up to 10, then
+  approve as Pelajar or Alumni (with a confirmation).
+- **Anggota:** search by name or email. A member's detail switches the role
+  (Jaringan Alumni only with the member's recorded consent) and sets the
+  membership type by hand or back to automatic. Up to 10 role changes at
+  once. The IT member's own account cannot be changed.
+- **Koreksi (n):** study corrections waiting for IT, accept or refuse each
+  one. Campus email corrections stay with the IT lead (SQL).
+- **Catatan perubahan:** the change log, filtered by member or by IT member.
+
+Every server value is put into the page as text, never as HTML; the
+Content-Security-Policy allows no inline script or style.
 
 The institution list (`apps/sso/docs/institutions.json`) is copied into the
 image at build time to flag sign-up emails outside the universities; it

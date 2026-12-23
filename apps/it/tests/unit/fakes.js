@@ -186,7 +186,7 @@ export class FakeStore {
         Object.assign(copy.corrections.get(id), { decidedAt: 'now', accepted });
         return 1;
       },
-      log: async (row) => { copy.changes.push({ field: null, oldValue: null, newValue: null, ...row, id: copy.changes.length + 1 }); },
+      log: async (row) => { copy.changes.push({ field: null, oldValue: null, newValue: null, ...row, id: copy.changes.length + 1, at: new Date().toISOString() }); },
     };
     const result = await fn(t);
     if (this.commitFails) throw new CommitError('fake commit failed');

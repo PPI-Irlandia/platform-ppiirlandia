@@ -1,6 +1,87 @@
-/* IT panel styles. Screens follow once the wording is approved. */
-body { font-family: system-ui, sans-serif; margin: 0; color: #1b1b1b; background: #fafafa; }
-header { display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1rem; background: #0b6e3d; color: #fff; }
-header h1 { font-size: 1.2rem; margin: 0; }
-main { max-width: 72rem; margin: 0 auto; padding: 1rem; }
-button { font: inherit; padding: 0.4rem 0.9rem; cursor: pointer; }
+/* IT panel styles: same colours as platform.ppiirlandia.com. */
+:root {
+  --red: #c8102e;
+  --ink: #1f2328;
+  --muted: #57606a;
+  --line: #d0d7de;
+  --bg: #f6f8fa;
+  --warn: #9a6700;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+body { margin: 0; min-height: 100vh; }
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.5rem;
+  background: #fff;
+  border-bottom: 4px solid var(--red);
+}
+header h1 { margin: 0; font-size: 1.25rem; }
+nav { display: flex; align-items: center; gap: 0.75rem; }
+.me { color: var(--muted); }
+
+main { max-width: 80rem; margin: 0 auto; padding: 1.5rem; }
+
+button, input, select { font: inherit; }
+button {
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+}
+button.primary { background: var(--red); border-color: var(--red); color: #fff; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+button.link { border: 0; padding: 0; background: none; color: var(--red); text-decoration: underline; text-align: left; }
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+input[type="search"], select { padding: 0.35rem 0.5rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+a { color: var(--red); }
+
+.gate { max-width: 36rem; margin: 3rem auto; padding: 1.5rem; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.gate p:first-child { margin-top: 0; }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 0.25rem; border-bottom: 1px solid var(--line); }
+.tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; }
+.tabs button[aria-selected="true"] { border-bottom-color: var(--red); font-weight: 600; }
+.tab-panel { padding-top: 1rem; }
+
+.notice { margin: 1rem 0 0; padding: 0.6rem 0.9rem; border-left: 4px solid #1a7f37; background: #fff; }
+.notice.error { border-left-color: var(--red); }
+
+.intro { max-width: 60rem; }
+.muted { color: var(--muted); font-size: 0.95rem; }
+.empty { padding: 1rem; background: #fff; border: 1px dashed var(--line); border-radius: 6px; }
+.actions, .filters, .search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.75rem 0; }
+.count { margin-right: 0.5rem; color: var(--muted); }
+
+.table-wrap { overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { background: var(--bg); font-weight: 600; white-space: nowrap; }
+tr.open td { background: #fff5f6; }
+.row-actions { white-space: nowrap; }
+.row-actions button + button { margin-left: 0.4rem; }
+.flag { margin-top: 0.2rem; color: var(--warn); font-size: 0.9rem; }
+.badge { display: inline-block; margin-left: 0.4rem; padding: 0 0.4rem; border: 1px solid var(--warn); border-radius: 999px; color: var(--warn); font-size: 0.8rem; }
+
+.detail { margin-top: 1rem; padding: 1rem 1.25rem; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.detail h3 { margin-top: 0; }
+fieldset { margin: 0 0 1rem; border: 1px solid var(--line); border-radius: 6px; }
+fieldset label { display: block; margin: 0.25rem 0; }
+fieldset label.locked { color: var(--muted); }
+fieldset select, fieldset button { margin: 0.25rem 0.5rem 0.25rem 0; }
+
+dialog { max-width: 32rem; border: 1px solid var(--line); border-radius: 8px; padding: 1.25rem; }
+dialog::backdrop { background: rgb(0 0 0 / 0.35); }
+
+@media (max-width: 40rem) {
+  header { flex-direction: column; align-items: flex-start; }
+  main { padding: 1rem; }
+}
