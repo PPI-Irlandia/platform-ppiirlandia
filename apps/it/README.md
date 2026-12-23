@@ -25,6 +25,9 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
   app is asked by Logto to set one up during that sign-in. The panel has no
   set-up page; when the gate refuses, it shows "Verifikasi dua langkah
   diperlukan…" and a "Masuk ulang" button that starts a fresh sign-in.
+  Someone already signed in without two-step sign-in first sees Logto's
+  step-up code screen; its title and text ("Verifikasi tambahan
+  diperlukan") are `customPhrases` in `apps/sso/config/logto.yaml`.
 - **Never:** delete accounts, give or remove `it` or `board` (Logto console,
   IT lead only), change the IT member's own account, more than 10 changes
   per action, phone, county or `customData`.

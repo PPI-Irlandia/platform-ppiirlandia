@@ -134,7 +134,22 @@ describe('the repo file', () => {
     // English wording approved by the IT lead (#sso, 2026-12-21); Logto's own sentence first.
     assert.equal(customPhrases.en.description.enter_passcode,
       'The verification code has been sent to your {{address}} {{target}}. University emails can take up to 5 minutes to arrive. Please also check your Spam folder. Example of a university email: name@tcd.ie');
-    for (const tag of Object.keys(customPhrases)) assert.deepEqual(Object.keys(customPhrases[tag]), ['description'], tag);
+    for (const tag of Object.keys(customPhrases)) assert.deepEqual(Object.keys(customPhrases[tag]), ['description', 'step_up'], tag);
+  });
+
+  test("the IT panel's step-up code screen shows the approved wording and keeps the address", async () => {
+    const { customPhrases } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    // Wording approved by the IT lead (#it-panel, 2026-12-23). Logto 1.47 shows it on every
+    // IT panel step-up, also to accounts that already have an authenticator app.
+    assert.deepEqual(customPhrases['id-ID'].step_up, {
+      verify_your_identity: 'Verifikasi tambahan diperlukan',
+      enter_verification_code_description: 'Panel ini berisi data anggota yang sensitif, sehingga diperlukan verifikasi tambahan demi keamanan. Masukkan kode yang dikirim ke {{identifier}}. Jika belum memasang aplikasi authenticator (misalnya Google Authenticator), Anda akan diminta memasangnya setelah ini (cukup sekali).',
+    });
+    assert.deepEqual(customPhrases.en.step_up, {
+      verify_your_identity: 'Additional verification required',
+      enter_verification_code_description: 'This panel holds sensitive member data, so additional verification is required for security. Enter the code sent to {{identifier}}. If you have not set up an authenticator app yet (for example Google Authenticator), you will be asked to set one up next (only once).',
+    });
+    for (const tag of ['en', 'id-ID']) assert.ok(customPhrases[tag].step_up.enter_verification_code_description.includes('{{identifier}}'), tag);
   });
 
   test('--validate needs no network or settings', async () => {

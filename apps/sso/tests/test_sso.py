@@ -994,19 +994,25 @@ class SsoTests(unittest.TestCase):
         self.assertEqual(query("select enabled from account_centers where tenant_id = 'default' and id = 'default'"), "t")
         self.assertEqual(query("select enabled from account_centers where tenant_id = 'admin'"), "t", "the console's own account center is untouched")
         # Sign-in page texts: both languages added whole, texts never printed.
-        self.assertIn("+ sign-in page texts en: description.enter_passcode", out)
-        self.assertIn("+ sign-in page texts id-ID: description.enter_passcode", out)
+        self.assertIn("+ sign-in page texts en: description.enter_passcode, step_up.verify_your_identity, step_up.enter_verification_code_description", out)
+        self.assertIn("+ sign-in page texts id-ID: description.enter_passcode, step_up.verify_your_identity, step_up.enter_verification_code_description", out)
         self.assertNotIn("Kode E2E", out)
-        for lng, tag, text in (
-            ("id-ID", "id-ID", "Kode E2E dikirim ke {{address}} {{target}}."),
-            ("id", "id-ID", "Kode E2E dikirim ke {{address}} {{target}}."),  # a browser that says only "id"
-            ("en", "en", "E2E code sent to {{address}} {{target}}."),
+        self.assertNotIn("E2E verify", out)
+        for lng, tag, text, title in (
+            ("id-ID", "id-ID", "Kode E2E dikirim ke {{address}} {{target}}.", "Verifikasi E2E"),
+            ("id", "id-ID", "Kode E2E dikirim ke {{address}} {{target}}.", "Verifikasi E2E"),  # a browser that says only "id"
+            ("en", "en", "E2E code sent to {{address}} {{target}}.", "E2E verify"),
         ):
             status, headers, body = request(CORE_PORT, f"/api/.well-known/phrases?lng={lng}", CORE_HOST)
             self.assertEqual(status, 200, lng)
             self.assertEqual(headers.get("content-language"), tag, lng)
             phrases = json.loads(body)["translation"]
             self.assertEqual(phrases["description"]["enter_passcode"], text, lng)
+            # The IT panel's step-up code screen (Logto 1.47 group step_up).
+            self.assertEqual(phrases["step_up"]["verify_your_identity"], title, lng)
+            self.assertEqual(phrases["step_up"]["enter_verification_code_description"],
+                             text.replace("{{address}} {{target}}", "{{identifier}}"), lng)
+            self.assertEqual(phrases["step_up"]["password"], "Password", lng)
             # every other text stays Logto's English
             self.assertEqual(phrases["action"]["enter_passcode"], "Enter verification code", lng)
 
@@ -1046,7 +1052,9 @@ class SsoTests(unittest.TestCase):
         self.assertRegex(out, r"~ sign-in experience: [^\n]*signInMode[^\n]*signUp")
         self.assertIn("~ sign-in page texts en: description.enter_passcode", out)
         self.assertIn("~ sign-in page texts id-ID: description.enter_passcode", out)
+        self.assertIn("step_up.verify_your_identity, step_up.enter_verification_code_description", out)
         self.assertNotIn("Example of a university email", out)
+        self.assertNotIn("Verifikasi tambahan", out)
         self.assertEqual(config_snapshot(), snapshot)
 
     def test_77_config_remove_only_what_is_named(self) -> None:

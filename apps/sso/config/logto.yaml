@@ -39,12 +39,26 @@ customPhrases:
   # word for word in Indonesian (test/sync.test.mjs checks it against
   # ../docs/privacy-notice/v1.1.md). English approved by the IT lead.
   # {{address}} and {{target}} are filled in by Logto ("email" and the address).
+  #
+  # The step-up code screen ("Verify your identity"): Logto 1.47 shows it only
+  # when an app asks for acr_values, which only the IT panel does (apps/it), to
+  # someone already signed in without two-step sign-in, and after the panel's
+  # "Masuk ulang". It is shown on every such visit, also to IT members who
+  # already have an authenticator app, so the text must be true for both.
+  # {{identifier}} is the member's email, partly hidden by Logto. Wording
+  # approved by the IT lead (#it-panel, 2026-12-23).
   en:
     description:
       enter_passcode: "The verification code has been sent to your {{address}} {{target}}. University emails can take up to 5 minutes to arrive. Please also check your Spam folder. Example of a university email: name@tcd.ie"
+    step_up:
+      verify_your_identity: "Additional verification required"
+      enter_verification_code_description: "This panel holds sensitive member data, so additional verification is required for security. Enter the code sent to {{identifier}}. If you have not set up an authenticator app yet (for example Google Authenticator), you will be asked to set one up next (only once)."
   id-ID:
     description:
       enter_passcode: "Kode verifikasi telah dikirim ke {{address}} {{target}}. Email universitas bisa terlambat hingga 5 menit. Periksa juga folder Spam. Contoh email universitas: nama@tcd.ie"
+    step_up:
+      verify_your_identity: "Verifikasi tambahan diperlukan"
+      enter_verification_code_description: "Panel ini berisi data anggota yang sensitif, sehingga diperlukan verifikasi tambahan demi keamanan. Masukkan kode yang dikirim ke {{identifier}}. Jika belum memasang aplikasi authenticator (misalnya Google Authenticator), Anda akan diminta memasangnya setelah ini (cukup sekali)."
 
 accountCenter:
   # Logto's Account API: what signed-in members may read or change about
