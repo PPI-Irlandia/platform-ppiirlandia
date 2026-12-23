@@ -72,7 +72,7 @@ value); who, what and when stay, so IT stays accountable for the year.
 | --- | --- | --- |
 | IT members (role `it`, authenticator app) | The lists and changes above | The panel, with their own sign-in |
 | IT lead | Gives and removes `it` and `board`; resets a lost authenticator; campus email corrections (SQL, logged by hand, [corrections.md](../../sso/docs/corrections.md)) | Logto console, admin session |
-| Service account `ppi-ie-it` | The secret `ppi-ie-it-panel`: the machine-to-machine Logto app (whole Management API; [`server/logto.js`](../server/logto.js) allows only the calls this page lists) and the `ppi_it_panel` role ([`sql/it-panel.sql`](../../sso/sql/it-panel.sql)) | Secret Manager, only this account |
+| Service account `ppi-ie-it` | The secret `ppi-ie-it-config`: the machine-to-machine Logto app (whole Management API; [`server/logto.js`](../server/logto.js) allows only the calls this page lists) and the `ppi_it_panel` role ([`sql/it-panel.sql`](../../sso/sql/it-panel.sql)) | Secret Manager, only this account |
 | GitHub / CI | Code and **fake** test data only | Public repository |
 
 ## Third parties

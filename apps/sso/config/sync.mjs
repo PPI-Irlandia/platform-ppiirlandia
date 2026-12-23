@@ -36,11 +36,9 @@ const ACCOUNT_VALUES = ['Off', 'ReadOnly', 'Edit'];
  * The only fields members may use (docs/member-data.md): customData (their
  * own consents, phone, county, display copy and requests), email (changing
  * their own sign-in email, with a code sent to the new address, privacy
- * notice part D), name (their full name, MEM-02) and mfa (adding an
- * authenticator app to their own account: IT accounts must have one for the
- * IT panel, guardrail MEM-15; for anyone else it only adds a step at sign-in).
+ * notice part D) and name (their full name, MEM-02).
  */
-const MEMBER_FIELDS = ['customData', 'email', 'name', 'mfa'];
+const MEMBER_FIELDS = ['customData', 'email', 'name'];
 /**
  * The IT panel (apps/it, guardrail MEM-15): its API resource, and the
  * dashboard tile. Only the role `it` may hold these permissions, in the file
@@ -228,7 +226,7 @@ function checkAccountCenter(c, v, path) {
     if (!ACCOUNT_FIELDS.includes(k)) continue;
     const fp = `${path}.fields.${k}`;
     if (!ACCOUNT_VALUES.includes(value)) c.fail(fp, `must be one of ${ACCOUNT_VALUES.join(', ')}`);
-    else if (value !== 'Off' && !MEMBER_FIELDS.includes(k)) c.fail(fp, 'must be Off: members change only their own customData, sign-in email, name and authenticator app (docs/member-data.md)');
+    else if (value !== 'Off' && !MEMBER_FIELDS.includes(k)) c.fail(fp, 'must be Off: members change only their own customData, sign-in email and name (docs/member-data.md)');
     else out.fields[k] = value;
   }
   return out;

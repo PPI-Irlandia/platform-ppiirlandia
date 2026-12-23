@@ -42,9 +42,7 @@ Only PPI Akun asks for `custom_data` and `email`, so the dashboard's tokens
 carry roles only (guardrail MEM-06, privacy notice section 5). Logto's Account
 API lets a member change **only their own** `customData`, **name** and
 **sign-in email** (with a code to the current address and a code to the new
-one), and add their own authenticator app (for the IT panel, MEM-15; the
-account pages never offer it); every other field is Off
-([logto.yaml](../../sso/config/logto.yaml)).
+one); every other field is Off ([logto.yaml](../../sso/config/logto.yaml)).
 The page asks for these scopes at sign-in and signs in again (usually without
 a prompt) when the list changes.
 

@@ -1,7 +1,7 @@
 // The IT panel's web server. Plain Node.js (no framework): a fixed list of
 // routes, everything else is 404.
 //
-//   GET /, /callback, /pasang   the panel page and its authenticator setup page
+//   GET /, /callback            the panel page (Logto sets up the authenticator app)
 //   GET /app.js, /style.css     the page's script (built from web/main.js), styles
 //   GET /config.json            Logto settings for the page (no secrets)
 //   GET /api/session            who is signed in, after the gate
@@ -20,7 +20,7 @@ import { createServer } from 'node:http';
 
 import { PanelError } from './panel.js';
 
-const PAGE_ROUTES = new Set(['/', '/callback', '/pasang']);
+const PAGE_ROUTES = new Set(['/', '/callback']);
 const MAX_URL_LENGTH = 2048;
 const MAX_BODY = 16 * 1024;
 const POSTS = Object.freeze({ '/api/approve': 'approve', '/api/role': 'setRole', '/api/type': 'setType', '/api/decide': 'decide' });
@@ -28,8 +28,8 @@ const POSTS = Object.freeze({ '/api/approve': 'approve', '/api/role': 'setRole',
 export function securityHeaders(settings) {
   return {
     // Scripts, styles and images only from this site. The page talks to
-    // Logto for tokens and the authenticator setup (connect-src). No inline
-    // code, no frames, no forms.
+    // Logto only for tokens (connect-src). No inline code, no frames, no
+    // form submissions.
     'Content-Security-Policy': [
       "default-src 'none'",
       "script-src 'self'",

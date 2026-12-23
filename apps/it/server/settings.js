@@ -3,7 +3,7 @@
 // in deploy/env.yaml or in the secret shows up as a failed deploy.
 //
 // Plain settings: deploy/env.yaml (none is a secret).
-// The one secret, IT_PANEL_SECRET (Secret Manager secret ppi-ie-it-panel,
+// The one secret, IT_PANEL_SECRET (Secret Manager secret ppi-ie-it-config,
 // readable only by this service's service account, guardrail MEM-15): JSON
 //   {"logtoAppId": "...", "logtoAppSecret": "...",
 //    "databaseUrl": "postgresql://ppi_it_panel:PASSWORD@HOST/logto"}

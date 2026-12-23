@@ -1040,9 +1040,8 @@ class SsoTests(unittest.TestCase):
         self.assertIn("Not in logto.yaml, left as they are:", out)
         self.assertIn('application "E2E dashboard"', out)
         self.assertIn('+ role "alumni-network"', out)
-        # test_72 turned it on with customData, email and name Edit; the real
-        # file adds only mfa (the IT panel's authenticator, MEM-15).
-        self.assertEqual([l for l in out.splitlines() if "account API" in l], ["~ account API: fields mfa Edit"])
+        # test_72 turned it on with customData, email and name Edit, as the real file does.
+        self.assertNotIn("account API", out)
         # The real file opens sign-up (e2e keeps it closed: no email connector here).
         self.assertRegex(out, r"~ sign-in experience: [^\n]*signInMode[^\n]*signUp")
         self.assertIn("~ sign-in page texts en: description.enter_passcode", out)

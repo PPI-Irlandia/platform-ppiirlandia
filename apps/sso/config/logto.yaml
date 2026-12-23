@@ -49,9 +49,8 @@ customPhrases:
 accountCenter:
   # Logto's Account API: what signed-in members may read or change about
   # themselves (../docs/member-data.md). Every field not listed is Off; the
-  # script refuses anything but customData, email, name and mfa. Members only
-  # ever reach their own account, through a first-party app ("PPI Akun" and
-  # "PPI IT" below).
+  # script refuses anything but customData, email and name. Members only ever
+  # reach their own account, through a first-party app ("PPI Akun" below).
   #   customData: their own consents, phone, county, alternative email, the
   #     display copy of their study details and their requests (scope
   #     custom_data). The official study details live in Neon, never here.
@@ -60,16 +59,11 @@ accountCenter:
   #     Logto asks for a code sent to the current email and one sent to the
   #     new email, and refuses an email another account signs in with.
   #     Removing the only email is refused by Logto.
-  #   mfa: their own authenticator app (TOTP). The IT panel's setup page uses
-  #     it, because the panel refuses IT accounts without one (guardrail
-  #     MEM-15). Logto asks for a fresh email code before it adds one. Any
-  #     member may add one to their own account; nobody can change another's.
   enabled: true
   fields:
     customData: Edit
     email: Edit
     name: Edit
-    mfa: Edit
 
 resources:
   # Decides which apps a member sees on platform.ppiirlandia.com
@@ -153,9 +147,9 @@ applications:
   - name: PPI IT
     type: SPA
     description: IT panel at it.ppiirlandia.com (role it only)
-    # Asks for tokens of the PPI IT panel API, and for the Account API's
-    # authenticator setup (mfa field above) on its setup page. Its app ID
-    # goes into the GitHub variable IT_APP_ID.
+    # Asks for tokens of the PPI IT panel API. Logto itself sets up the
+    # authenticator app at sign-in (acr_values urn:logto:acr:mfa). Its app
+    # ID goes into the GitHub variable IT_APP_ID.
     redirectUris:
       - https://it.ppiirlandia.com/callback
     postLogoutRedirectUris:

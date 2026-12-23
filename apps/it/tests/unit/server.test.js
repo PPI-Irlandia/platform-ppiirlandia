@@ -39,7 +39,7 @@ async function post(path, body, headers = {}) {
 }
 
 test('pages and files carry the strict headers, no cookies', async () => {
-  for (const path of ['/', '/callback', '/pasang', '/app.js', '/style.css', '/config.json']) {
+  for (const path of ['/', '/callback', '/app.js', '/style.css', '/config.json']) {
     const res = await fetch(base + path);
     assert.equal(res.status, 200, path);
     const csp = res.headers.get('content-security-policy');
@@ -59,6 +59,7 @@ test('config.json has only public Logto settings', async () => {
 
 test('unknown paths 404, wrong methods 405, plain http redirects', async () => {
   assert.equal((await fetch(`${base}/admin`)).status, 404);
+  assert.equal((await fetch(`${base}/pasang`)).status, 404, 'no setup page: Logto sets up the authenticator at sign-in');
   assert.equal((await fetch(`${base}/api/approve`)).status, 405);
   assert.equal((await fetch(`${base}/`, { method: 'POST' })).status, 405);
   const res = await fetch(`${base}/`, { headers: { 'x-forwarded-proto': 'http' }, redirect: 'manual' });

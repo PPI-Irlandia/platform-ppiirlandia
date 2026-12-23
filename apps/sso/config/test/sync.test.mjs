@@ -93,13 +93,12 @@ describe('the repo file', () => {
     for (const r of config.resources) assert.deepEqual(role.permissions[r.indicator], [], `no permissions of ${r.indicator}`);
   });
 
-  test('the Account API allows members only their customData, sign-in email, name and authenticator app', async () => {
+  test('the Account API allows members only their customData, sign-in email and name', async () => {
     const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
     assert.ok(config.accountCenter, 'accountCenter is managed from the file');
     for (const [k, v] of Object.entries(config.accountCenter.fields)) {
-      if (v !== 'Off') assert.ok(['customData', 'email', 'name', 'mfa'].includes(k), k);
+      if (v !== 'Off') assert.ok(['customData', 'email', 'name'].includes(k), k);
     }
-    assert.equal(config.accountCenter.fields.mfa, 'Edit', 'MEM-15: IT members add their authenticator app');
     assert.equal(config.accountCenter.fields.email, 'Edit', 'part D: members switch their sign-in email');
     assert.equal(config.accountCenter.fields.name, 'Edit', 'MEM-02: members change their own name');
   });
@@ -174,7 +173,7 @@ describe('loadConfig refuses bad files', () => {
     'duplicate YAML key': ['roles:\n  - name: r\n    name: s\n', /not readable YAML/],
     'not a mapping': ['- a\n- b\n', /must be a mapping/],
     'account API without enabled': ['accountCenter:\n  fields: {customData: Edit}\n', /accountCenter\.enabled: is required/],
-    'account API avatar editable': ['accountCenter:\n  enabled: true\n  fields: {avatar: Edit}\n', /fields\.avatar: must be Off: members change only their own customData, sign-in email, name and authenticator app/],
+    'account API avatar editable': ['accountCenter:\n  enabled: true\n  fields: {avatar: Edit}\n', /fields\.avatar: must be Off: members change only their own customData, sign-in email and name/],
     'account API phone readable': ['accountCenter:\n  enabled: true\n  fields: {phone: ReadOnly}\n', /fields\.phone: must be Off/],
     'account API password editable': ['accountCenter:\n  enabled: true\n  fields: {password: Edit}\n', /fields\.password: must be Off/],
     'texts not a mapping': ['customPhrases: [en]\n', /customPhrases: must map a language tag to its texts/],

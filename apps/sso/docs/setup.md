@@ -382,7 +382,7 @@ psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/lifecycle-role.sql   # again: 
 ```
 
 Then reset the password of `ppi_it_panel` in Neon and copy it only into the
-secret `ppi-ie-it-panel`.
+secret `ppi-ie-it-config`.
 
 ## 9. Email and branding
 
