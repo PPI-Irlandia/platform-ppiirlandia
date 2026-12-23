@@ -35,6 +35,11 @@
      - Answers are generic (SEC-16); the log line names the reason only, never the body or the URL.
      - Tests: `apps/sso/tests/test_runjs.js` (unit) and `apps/sso/tests/test_sso.py` tests 53 and 90 (deep, huge and malformed bodies refused; a whole member sign-in still works).
   2. **Weekly check:** an OpenBot routine checks every week for a Logto release with a fixed Node and reports to adityaldy in #platform. When one ships, update the image and remove these rules and the guard's note here.
+- **Extended:** 2026-12-23, three high-severity findings the scanner reported later, same image and expiry, approved by adityaldy in #it-panel:
+  - `GHSA-42h4-gpjh-8xhf` and `GHSA-67qx-9g9r-35qr` (high): domutils 3.2.2 (fixed in 4.1.0).
+  - `GHSA-6746-99mh-37fc` (high): axios 1.20.0 (fixed in 1.21.0).
+  - **Reason:** Logto does not parse untrusted HTML or feeds with domutils; the axios issue needs a prior prototype pollution in the same process to be used.
+  - **Weekly check:** the same weekly routine also looks for a Logto release with domutils 4.1.0 and axios 1.21.0 or later. When one ships, update the image and remove these rules.
 
 ### GDPR-07: Logto activity log in the database
 - **What:** Logto's activity log (table `logs` in the SSO database, not Cloud Logging) stores the IP address, browser (user agent) and email address for sign-ins and email code requests.

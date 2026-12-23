@@ -301,3 +301,27 @@ ignore:
       name: http-cache-semantics
       version: 4.1.1
       type: npm
+  # Added 2026-12-23 (approved by adityaldy in #it-panel): Logto does not
+  # parse untrusted HTML or feeds with domutils; the axios issue needs a
+  # prior prototype pollution (GUARDRAIL-EXCEPTIONS.md, SEC-15).
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-42h4-gpjh-8xhf
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: domutils
+      version: 3.2.2
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-67qx-9g9r-35qr
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: domutils
+      version: 3.2.2
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-6746-99mh-37fc
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: axios
+      version: 1.20.0
+      type: npm
