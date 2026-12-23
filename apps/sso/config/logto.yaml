@@ -41,9 +41,32 @@ signInExperience:
   # it wins. A Logto update can change that: re-check the sign-in page after
   # every update (docs/updates.md). logto_signature is Logto's stable class
   # for the box at the bottom of the page.
+  #
+  # The logo: Logto 1.47 makes it 40px high. Here a 96x96 square, centred,
+  # rounded corners, sharp pixels, on desktop and mobile. On mobile Logto
+  # gives the logo and title a fixed height (at most 148px); "height: auto"
+  # lets the bigger logo and the register hint fit without overlapping the
+  # form. logto_branding-header is Logto's stable class for the logo and
+  # title; the logo is the image with alt "app logo".
+  #
+  # The title under the logo: only the register page has two lines there
+  # (customPhrases description.create_your_account below: the title, a line
+  # break, the hint). The first line keeps Logto's title look; the rest is
+  # the hint, in Logto's small grey text. Logto's 2-line limit is lifted so
+  # the hint is never cut. One-line titles (sign-in page) look as before.
+  # The title's class name has a random prefix, so it is matched by its end
+  # (_headline).
+  #
+  # test_79 in tests/test_sso.py checks all of this in Chrome against a real
+  # Logto 1.47 (docs/branding.md).
   customCss: |-
     .logto_signature[data-logto-signature-container] a[data-logto-signature][data-logto-signature] { display: none !important; }
     .logto_signature[data-logto-signature-container]::after { content: "Powered by IT PPI Irlandia"; display: block; padding: 4px 8px; font: var(--font-label-2); color: var(--color-neutral-variant-60); }
+    .logto_branding-header { height: auto !important; max-height: none !important; }
+    .logto_branding-header img[alt="app logo"] { width: 96px !important; height: 96px !important; border-radius: 12px; object-fit: contain; image-rendering: pixelated; }
+    .logto_branding-header [class$="_headline"] { display: block !important; -webkit-line-clamp: none !important; overflow: visible !important; white-space: pre-line; font: var(--font-body-2) !important; color: var(--color-type-secondary); }
+    body.desktop .logto_branding-header [class$="_headline"]::first-line { font: var(--font-title-2); color: var(--color-type-primary); }
+    body.mobile .logto_branding-header [class$="_headline"]::first-line { font: var(--font-title-1); color: var(--color-type-primary); }
   # Still in the console: signIn (email code) and the email connector
   # (docs/email.md).
 
@@ -65,14 +88,26 @@ customPhrases:
   # already have an authenticator app, so the text must be true for both.
   # {{identifier}} is the member's email, partly hidden by Logto. Wording
   # approved by the IT lead (#it-panel, 2026-12-23).
+  #
+  # The register page ("Create your account", /register, the "Create
+  # account" link on the sign-in page): Logto 1.47 has no text of its own
+  # next to the email field there. Its title, description.create_your_account,
+  # is shown only on that page, right above the email field (and is the
+  # browser tab title there). So the title gets a second line with the hint,
+  # and customCss above shows that line small and grey under the title. Not
+  # on the sign-in page. In id-ID the title itself is Indonesian too ("Buat
+  # akun"). Hint wording and the id-ID title approved by the IT lead
+  # (#platform, 2026-12-23).
   en:
     description:
+      create_your_account: "Create your account\nActive students: please use your active university email."
       enter_passcode: "The verification code has been sent to your {{address}} {{target}}. University emails can take up to 5 minutes to arrive. Please also check your Spam folder. Example of a university email: name@tcd.ie"
     step_up:
       verify_your_identity: "Additional verification required"
       enter_verification_code_description: "This panel holds sensitive member data, so additional verification is required for security. Enter the code sent to {{identifier}}. If you have not set up an authenticator app yet (for example Google Authenticator), you will be asked to set one up next (only once)."
   id-ID:
     description:
+      create_your_account: "Buat akun\nUntuk mahasiswa aktif, gunakan email kampus."
       enter_passcode: "Kode verifikasi telah dikirim ke {{address}} {{target}}. Email universitas bisa terlambat hingga 5 menit. Periksa juga folder Spam. Contoh email universitas: nama@tcd.ie"
     step_up:
       verify_your_identity: "Verifikasi tambahan diperlukan"

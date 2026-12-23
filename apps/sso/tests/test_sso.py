@@ -23,6 +23,7 @@ import re
 import secrets
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 import urllib.parse
@@ -1160,11 +1161,12 @@ class SsoTests(unittest.TestCase):
         self.assertNotIn("account API", out)
         # The real file opens sign-up (e2e keeps it closed: no email connector here).
         self.assertRegex(out, r"~ sign-in experience: [^\n]*signInMode[^\n]*signUp")
-        self.assertIn("~ sign-in page texts en: description.enter_passcode", out)
-        self.assertIn("~ sign-in page texts id-ID: description.enter_passcode", out)
+        self.assertIn("~ sign-in page texts en: description.create_your_account, description.enter_passcode", out)
+        self.assertIn("~ sign-in page texts id-ID: description.create_your_account, description.enter_passcode", out)
         self.assertIn("step_up.verify_your_identity, step_up.enter_verification_code_description", out)
         self.assertNotIn("Example of a university email", out)
         self.assertNotIn("Verifikasi tambahan", out)
+        self.assertNotIn("Active students", out)
         self.assertEqual(config_snapshot(), snapshot)
 
     def test_77_config_remove_only_what_is_named(self) -> None:
@@ -1193,6 +1195,91 @@ class SsoTests(unittest.TestCase):
         self.assertNotRegex(S.sync_output, r"eyJ[A-Za-z0-9_-]{10,}\.", "no access token")
 
     # ------------------------------------------ KPU import tool (tools/import) --
+    # ------------------------------------------- the sign-in page in Chrome --
+    def test_79_sign_in_pages_render(self) -> None:
+        """The real logto.yaml CSS and register hint in a real Logto 1.47,
+        measured in headless Chrome (render_check.mjs), on desktop and mobile,
+        against Logto's own look: the logo is a 96x96 square from our own
+        host, centred, rounded, sharp; the form keeps its width and place
+        sideways and nothing overlaps it; the hint shows under the register
+        title in both languages and never on the sign-in page. For this test
+        only, sign-up and sign-in are by email code as in production, with an
+        SMTP connector that points nowhere (no form is filled in, no email is
+        sent). Everything is put back afterwards. Screenshots go to
+        $SSO_SCREENSHOTS (the CI run keeps them, docs/branding.md)."""
+        found = subprocess.run(["node", str(RENDER_TOOL), "--chrome"], capture_output=True, text=True, timeout=60)
+        if found.returncode == 3 and os.environ.get("CI") != "true":
+            self.skipTest("no Chrome on this computer (CI has one)")
+        self.assertEqual(found.returncode, 0, found.stderr)
+
+        real = real_sign_in_texts()
+        token = management_token()
+        before_sie = management(token, "GET", "/api/sign-in-exp")
+        before_phrases = management(token, "GET", "/api/custom-phrases")
+        connector = management(token, "POST", "/api/connectors", {"connectorId": "simple-mail-transfer-protocol", "config": SMTP_NOWHERE})
+        shots = Path(os.environ.get("SSO_SCREENSHOTS") or tempfile.mkdtemp(prefix="sso-screenshots-"))
+        try:
+            management(token, "PATCH", "/api/sign-in-exp", {
+                "signInMode": "SignInAndRegister",
+                "signUp": {"identifiers": ["email"], "password": False, "verify": True},
+                "signIn": {"methods": [{"identifier": "email", "password": False, "verificationCode": True, "isPasswordPrimary": False}]},
+                # Same file as https://sso.ppiirlandia.com/ppi/brand/..., from run.js on the test host.
+                "branding": {**before_sie["branding"], "logoUrl": f"{ENDPOINT}/ppi/brand/ppi-8bit-sky-blue.svg"},
+                "customCss": None,
+            })
+            base = render_pages(shots / "logto-default")
+            management(token, "PATCH", "/api/sign-in-exp", {"customCss": real["customCss"]})
+            for tag, translation in real["customPhrases"].items():
+                management(token, "PUT", f"/api/custom-phrases/{urllib.parse.quote(tag)}", translation)
+            self.assertEqual(get_json(CORE_PORT, "/api/.well-known/sign-in-exp", CORE_HOST)["customCss"], real["customCss"])
+            ours = render_pages(shots)
+        finally:
+            management(token, "PATCH", "/api/sign-in-exp", {k: before_sie[k] for k in ("signInMode", "signUp", "signIn", "branding", "customCss")})
+            for p in before_phrases:
+                management(token, "PUT", f"/api/custom-phrases/{urllib.parse.quote(p['languageTag'])}", p["translation"])
+            for tag in set(real["customPhrases"]) - {p["languageTag"] for p in before_phrases}:
+                management(token, "DELETE", f"/api/custom-phrases/{urllib.parse.quote(tag)}")
+            management(token, "DELETE", f"/api/connectors/{connector['id']}")
+        print(f"\n  screenshots: {shots}", file=sys.stderr)
+
+        hints = {"en": "Active students: please use your active university email.", "id-ID": "Untuk mahasiswa aktif, gunakan email kampus."}
+        register_titles = {"en": "Create your account", "id-ID": "Buat akun"}
+        centre = lambda r: r["x"] + r["width"] / 2
+        for page in RENDER_PAGES:
+            name, o, b = page["name"], ours[page["name"]], base[page["name"]]
+            print(f"  {name}: logo {o['logo']['width']:.0f}x{o['logo']['height']:.0f} (Logto's own {b['logo']['width']:.0f}x{b['logo']['height']:.0f}),"
+                  f" form at x={o['input']['x']:.0f} w={o['input']['width']:.0f}, {o['input']['y'] - b['input']['y']:+.0f}px down", file=sys.stderr)
+            with self.subTest(page=name):
+                for m in (o, b):
+                    self.assertEqual(m["path"], page["path"])
+                    self.assertEqual(m["platform"], page["device"])
+                    self.assertTrue(m["logoLoaded"], "the logo loads from our own host (CSP img-src 'self')")
+                self.assertAlmostEqual(b["logo"]["height"], 40, delta=0.5, msg="Logto's own logo height, as the CSS assumes")
+                self.assertAlmostEqual(o["logo"]["width"], 96, delta=0.5)
+                self.assertAlmostEqual(o["logo"]["height"], 96, delta=0.5)
+                self.assertEqual(o["logoRadius"], "12px")
+                self.assertEqual(o["logoRendering"], "pixelated")
+                self.assertAlmostEqual(centre(o["logo"]), centre(o["input"]), delta=1, msg="the logo is centred over the form")
+                self.assertAlmostEqual(o["input"]["x"], b["input"]["x"], delta=0.5, msg="the form keeps its place sideways")
+                self.assertAlmostEqual(o["input"]["width"], b["input"]["width"], delta=0.5, msg="the form keeps its width")
+                self.assertGreaterEqual(o["input"]["y"], o["header"]["bottom"] - 0.5, "nothing overlaps the form")
+                self.assertFalse(o["headerOverflows"], "the logo and title fit in their box")
+                self.assertFalse(o["headlineClipped"], "the title and hint are never cut")
+                grown = (o["logo"]["height"] - b["logo"]["height"]) + (o["headline"]["height"] - b["headline"]["height"])
+                self.assertLessEqual(o["input"]["y"] - b["input"]["y"], grown + 1, "the form moves down at most by what the logo and hint add")
+                for hint in hints.values():
+                    self.assertNotIn(hint, b["bodyText"])
+                if page["path"] == "/sign-in":
+                    self.assertEqual(o["headlineText"], "Sign in to your account")
+                    self.assertAlmostEqual(o["headline"]["height"], b["headline"]["height"], delta=1, msg="the sign-in title looks as before")
+                    for hint in hints.values():
+                        self.assertNotIn(hint, o["bodyText"], "no hint on the sign-in page")
+                else:
+                    self.assertEqual(o["inputName"], b["inputName"])
+                    self.assertEqual(o["headlineText"], f"{register_titles[page['language']]}\n{hints[page['language']]}")
+                    self.assertGreater(o["headline"]["height"], b["headline"]["height"], "the hint takes its own line")
+                    self.assertLess(o["headline"]["bottom"], o["input"]["y"], "the hint is above the email field")
+
     def test_80_import_dry_run_changes_nothing(self) -> None:
         # The member roles from logto.yaml, and one account that already exists
         # (its email in other letter case in the file).
@@ -1371,14 +1458,7 @@ class SsoTests(unittest.TestCase):
             any(m.get("identifier") == "username" and m.get("password") for m in sie["signIn"]["methods"]),
             "Logto's default username and password sign-in is on in the e2e database",
         )
-        basic = base64.b64encode(f"{S.config_app_id}:{S.config_secret}".encode()).decode()
-        status, _, raw = request(
-            CORE_PORT, "/oidc/token", CORE_HOST, method="POST",
-            headers={"Content-Type": "application/x-www-form-urlencoded", "Authorization": f"Basic {basic}"},
-            body=urllib.parse.urlencode({"grant_type": "client_credentials", "resource": "https://default.logto.app/api", "scope": "all"}).encode(),
-        )
-        self.assertEqual(status, 200, raw[:300])
-        mgmt = json.loads(raw)["access_token"]
+        mgmt = management_token()
         username = "e2e_fake_" + secrets.token_hex(4)
         password = secrets.token_urlsafe(18)
         status, _, raw = request(
@@ -1566,6 +1646,85 @@ class SsoTests(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("decryption failed", res.stderr)
             self.assertEqual(query("select count(*) from pg_tables where schemaname in ('public', 'ppi')", db="ppi_restore"), "0")
+
+
+# ------------------------------------------------ Management API helpers --
+def management_token() -> str:
+    """An access token for Logto's Management API, for the config app of test_71."""
+    basic = base64.b64encode(f"{S.config_app_id}:{S.config_secret}".encode()).decode()
+    status, _, raw = request(
+        CORE_PORT, "/oidc/token", CORE_HOST, method="POST",
+        headers={"Content-Type": "application/x-www-form-urlencoded", "Authorization": f"Basic {basic}"},
+        body=urllib.parse.urlencode({"grant_type": "client_credentials", "resource": "https://default.logto.app/api", "scope": "all"}).encode(),
+    )
+    assert status == 200, raw[:300]
+    return json.loads(raw)["access_token"]
+
+
+def management(token: str, method: str, path: str, payload: object | None = None) -> object:
+    headers = {"Authorization": f"Bearer {token}"}
+    body = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        body = json.dumps(payload).encode()
+    status, _, raw = request(CORE_PORT, path, CORE_HOST, method=method, headers=headers, body=body)
+    assert 200 <= status < 300, f"{method} {path}: {status} {raw[:300]!r}"
+    return json.loads(raw) if raw else None
+
+
+# ------------------------------------------------ sign-in page in Chrome --
+RENDER_TOOL = HERE / "render_check.mjs"
+# An email connector for test_79 only, so that Logto accepts sign-up by email
+# code. It points at a host that does not exist (.invalid), and no test asks
+# for a code, so it never sends anything.
+SMTP_NOWHERE = {
+    "host": "smtp.invalid", "port": 587, "auth": {}, "fromEmail": "no-reply@sso.test",
+    "templates": [
+        {"usageType": usage, "contentType": "text/plain", "subject": "E2E", "content": "E2E {{code}}"}
+        for usage in ("Register", "SignIn", "ForgotPassword", "Generic")
+    ],
+}
+RENDER_PAGES = [
+    {"name": f"{path}-{device}-{language}", "path": f"/{path}", "device": device, "language": language}
+    for device in ("desktop", "mobile")
+    for path, languages in (("sign-in", ("en",)), ("register", ("en", "id-ID")))
+    for language in languages
+]
+
+
+def real_sign_in_texts() -> dict:
+    """customCss and customPhrases of the real config/logto.yaml, read by sync.mjs itself."""
+    script = (
+        "import { loadConfig, DEFAULT_FILE } from './sync.mjs';"
+        "import { readFile } from 'node:fs/promises';"
+        "const c = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));"
+        "process.stdout.write(JSON.stringify({ customCss: c.signInExperience.customCss, customPhrases: c.customPhrases }));"
+    )
+    res = subprocess.run(["node", "--input-type=module", "-e", script], cwd=APP_DIR / "config", capture_output=True, text=True, timeout=60, check=True)
+    return json.loads(res.stdout)
+
+
+def render_pages(out_dir: Path) -> dict:
+    """Opens each RENDER_PAGES page through a real sign-in request of the E2E
+    dashboard app (as a member's browser would) and returns the measurements."""
+    client_id = query("select id from applications where tenant_id = 'default' and name = 'E2E dashboard'")
+    pages = []
+    for page in RENDER_PAGES:
+        params = {
+            "client_id": client_id, "redirect_uri": "https://dash.sso.test/callback", "response_type": "code",
+            "scope": "openid profile", "state": secrets.token_hex(8), "prompt": "login",
+            "code_challenge": base64.urlsafe_b64encode(hashlib.sha256(secrets.token_bytes(32)).digest()).rstrip(b"=").decode(),
+            "code_challenge_method": "S256", "ui_locales": page["language"],
+        }
+        if page["path"] == "/register":
+            params["first_screen"] = "register"
+        pages.append({**page, "url": f"{ENDPOINT}/oidc/auth?{urllib.parse.urlencode(params)}"})
+    with tempfile.TemporaryDirectory() as tmp:
+        plan = Path(tmp) / "plan.json"
+        plan.write_text(json.dumps({"hostRules": "MAP sso.test 127.0.0.1", "outDir": str(out_dir), "pages": pages}))
+        res = subprocess.run(["node", str(RENDER_TOOL), str(plan)], capture_output=True, text=True, timeout=600)
+    assert res.returncode == 0, res.stderr[-2000:]
+    return json.loads(res.stdout)
 
 
 # ------------------------------------------------- settings-as-code helpers --
