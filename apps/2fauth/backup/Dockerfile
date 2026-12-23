@@ -9,7 +9,7 @@
 # (vendor/), so nothing else is downloaded. It is built with a patched Go:
 # the release binaries use Go 1.27.0, which has a known high vulnerability
 # (GO-2026-7038, fixed in 1.27.5).
-FROM docker.io/library/golang:1.27.5-alpine3.25@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS age
+FROM docker.io/library/golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS age
 ARG AGE_VERSION=v1.4.0
 ARG AGE_SOURCE_SHA256=402c8a0881b9fa797334e4d3243ea3435885f64ef313c57fcbba962b7625ff3e
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS="-trimpath -mod=vendor"
