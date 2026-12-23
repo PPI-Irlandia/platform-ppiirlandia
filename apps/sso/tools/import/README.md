@@ -27,6 +27,10 @@ anything is read from Logto or Neon.
 Template: [test/fake-kpu.csv](test/fake-kpu.csv) (made-up rows; replace them,
 keep the header). Up to 5000 rows.
 
+The programme length (privacy notice v1.5) is **not imported**: it is left
+empty and the member answers it in B1 at the next sign-in. Mapping a KPU
+column for it needs MEM-13 updated first (a later PR).
+
 ## What it does
 
 | Case | Result |

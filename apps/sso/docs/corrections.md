@@ -35,7 +35,7 @@ values (:'actor', :'member', 'accept_correction', 'study_level', 'bachelor', 'ma
 - `action`: `approve_signup`, `set_role`, `set_membership_type`,
   `set_automatic`, `accept_correction` or `refuse_correction`.
 - `field`: `role`, `membership_type`, `university`, `study_level`,
-  `expected_graduation`, `programme_months` or `campus_email`.
+  `expected_graduation`, `programme_length` or `campus_email`.
 - `old_value`, `new_value`: the values before and after (at most 200
   characters). For a campus email leave both empty (`null`): the address is
   already in `ppi.member_emails`, the log needs no copy.
@@ -75,7 +75,7 @@ List what waits:
 
 ```sql
 select c.id, c.user_id, c.field, c.proposed, c.requested_at,
-       m.university, m.study_level, to_char(m.expected_graduation, 'YYYY-MM') as graduation, m.programme_months
+       m.university, m.study_level, to_char(m.expected_graduation, 'YYYY-MM') as graduation, m.programme_length
   from ppi.member_corrections c
   join ppi.members m using (user_id)
  where c.decided_at is null

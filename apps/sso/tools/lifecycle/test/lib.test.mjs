@@ -15,7 +15,7 @@ const AT = '2026-12-20T10:00:00.000Z';
 function member(user_id, fields = {}) {
   return {
     user_id, source: 'self_signup', verified: true, eligible: true, membership_type: null, university: null,
-    study_level: null, expected_graduation: null, programme_months: null, status: 'active', status_override: false,
+    study_level: null, expected_graduation: null, programme_length: null, status: 'active', status_override: false,
     ireland_due: false, ...fields,
   };
 }
@@ -49,19 +49,24 @@ test('customData is checked again: bad values are left out and counted', () => {
     phone: '+3531234', // too short
     county: 'Dublin',
     alternativeEmail: { address: 'Fake-Alt@Example.com' }, // not lowercased
-    display: { university: 'Fake University', studyLevel: 'master', expectedGraduation: '2027-09', at: AT },
-    requests: { studyLevel: { value: 'phd', at: AT }, expectedGraduation: { value: 'soon' } },
+    display: { university: 'Fake University', studyLevel: 'master', expectedGraduation: '2027-09', programmeLength: '1_year_or_more', at: AT },
+    requests: {
+      studyLevel: { value: 'phd', at: AT }, expectedGraduation: { value: 'soon' },
+      programmeLength: { value: 12, at: AT }, // months are not a choice
+    },
     extra: 1,
   }, { officialNames: OFFICIAL, today: TODAY });
   assert.deepEqual(Object.keys(cd.consents).sort(), ['notice', 'phone']);
   assert.equal(cd.phone, null);
   assert.equal(cd.county, 'Dublin');
   assert.equal(cd.alternative, null);
-  assert.deepEqual(cd.display, { university: null, studyLevel: 'master', expectedGraduation: '2027-09' });
+  assert.deepEqual(cd.display, { university: null, studyLevel: 'master', expectedGraduation: '2027-09', programmeLength: '1_year_or_more' });
   assert.deepEqual(cd.requests, { studyLevel: { value: 'phd', at: Date.parse(AT) } });
   assert.equal(cd.unknownKeys, 1);
-  // county consent, phone, alternativeEmail, display.university, requests.expectedGraduation
-  assert.equal(cd.invalid, 5);
+  // county consent, phone, alternativeEmail, display.university, requests.expectedGraduation,
+  // requests.programmeLength
+  assert.equal(cd.invalid, 6);
+  assert.equal(readMemberData({ display: { programmeLength: 'two_years' } }, { officialNames: OFFICIAL, today: TODAY }).invalid, 1);
 });
 
 test('fixCustomData: unknown keys and phone or county without consent go, the rest stays', () => {
@@ -161,7 +166,7 @@ test('plan: a deletion that did not finish is retried, unless IT gave a role sin
 });
 
 test('plan: study changes: direct, queued for IT, and answered requests', () => {
-  const official = { university: 'University College Dublin', study_level: 'master', expected_graduation: '2027-09', programme_months: 24 };
+  const official = { university: 'University College Dublin', study_level: 'master', expected_graduation: '2027-09', programme_length: '1_year_or_more' };
   const p = planOf([
     // A later graduation and another level wait for IT; the display copy shows Neon's values again.
     account('fakeuser-q', { customData: { display: { university: 'University College Dublin', studyLevel: 'phd', expectedGraduation: '2028-01', at: AT } } }),
@@ -185,7 +190,8 @@ test('plan: study changes: direct, queued for IT, and answered requests', () => 
   assert.deepEqual(p.neon.study, [{ user_id: 'fakeuser-e', expected_graduation: '2027-06-01' }]);
   const fix = Object.fromEntries(p.fixes.map((f) => [f.userId, f]));
   assert.deepEqual(fix['fakeuser-q'].display, {
-    university: 'University College Dublin', studyLevel: 'master', expectedGraduation: '2027-09', at: TODAY.toISOString(),
+    university: 'University College Dublin', studyLevel: 'master', expectedGraduation: '2027-09', programmeLength: '1_year_or_more',
+    at: TODAY.toISOString(),
   });
   assert.deepEqual(fix['fakeuser-e'].dropRequests, ['expectedGraduation']);
   assert.equal(fix['fakeuser-e'].display.expectedGraduation, '2027-06');
@@ -196,15 +202,16 @@ test('plan: study changes: direct, queued for IT, and answered requests', () => 
 });
 
 test('plan: membership type from the programme length and the graduation month (AD Pasal 18)', () => {
-  const p = planOf(['long', 'short', 'passed', 'over5', 'unknown', 'override', 'same'].map((id) => account(`fakeuser-${id}`, { roleNames: ['student'] })), {
+  const p = planOf(['long', 'short', 'passed', 'over5', 'unknown', 'nograd', 'override', 'same'].map((id) => account(`fakeuser-${id}`, { roleNames: ['student'] })), {
     members: [
-      member('fakeuser-long', { expected_graduation: '2027-09', programme_months: 24 }),
-      member('fakeuser-short', { expected_graduation: '2027-09', programme_months: 9 }),
-      member('fakeuser-passed', { expected_graduation: '2026-06', programme_months: 24, membership_type: 'biasa' }),
-      member('fakeuser-over5', { expected_graduation: '2021-06', programme_months: 24, membership_type: 'luar_biasa' }),
+      member('fakeuser-long', { expected_graduation: '2027-09', programme_length: '1_year_or_more' }),
+      member('fakeuser-short', { expected_graduation: '2027-09', programme_length: 'under_1_year' }),
+      member('fakeuser-passed', { expected_graduation: '2026-06', programme_length: '1_year_or_more', membership_type: 'biasa' }),
+      member('fakeuser-over5', { expected_graduation: '2021-06', programme_length: '1_year_or_more', membership_type: 'luar_biasa' }),
       member('fakeuser-unknown', { expected_graduation: '2027-09' }),
+      member('fakeuser-nograd', { programme_length: '1_year_or_more' }),
       member('fakeuser-override', { expected_graduation: '2026-06', status_override: true, membership_type: 'biasa' }),
-      member('fakeuser-same', { expected_graduation: '2027-09', programme_months: 24, membership_type: 'biasa', ireland_due: true }),
+      member('fakeuser-same', { expected_graduation: '2027-09', programme_length: '1_year_or_more', membership_type: 'biasa', ireland_due: true }),
     ],
   });
   assert.deepEqual(p.neon.membershipType, [
@@ -212,7 +219,49 @@ test('plan: membership type from the programme length and the graduation month (
     { user_id: 'fakeuser-short', membership_type: 'luar_biasa' },
     { user_id: 'fakeuser-passed', membership_type: 'luar_biasa' },
   ]);
-  assert.deepEqual([p.counts.typeSet, p.counts.endedDue, p.counts.typeUnknown, p.counts.irelandDue], [3, 1, 1, 1]);
+  assert.deepEqual([p.counts.typeSet, p.counts.endedDue, p.counts.typeUnknown, p.counts.irelandDue], [3, 1, 2, 1]);
+});
+
+test('plan: programme length (notice v1.5): a first answer applies and sets the type, a different one waits for IT', () => {
+  const p = planOf([
+    // First answer, on the display copy: applied, and the type follows in the same run.
+    account('fakeuser-first', { roleNames: ['student'], customData: { display: { programmeLength: 'under_1_year', at: AT } } }),
+    // First answer as a request: applied, the request leaves customData.
+    account('fakeuser-req', { roleNames: ['student'], customData: { requests: { programmeLength: { value: '1_year_or_more', at: AT } } } }),
+    // A different length: waits for IT (MEM-02), the type stays.
+    account('fakeuser-change', { roleNames: ['student'], customData: { requests: { programmeLength: { value: 'under_1_year', at: AT } } } }),
+    // IT refused it after it was asked: the request leaves customData.
+    account('fakeuser-refused', { roleNames: ['student'], customData: { requests: { programmeLength: { value: 'under_1_year', at: AT } } } }),
+    // Asking for the official value again: the request is dropped.
+    account('fakeuser-same', { roleNames: ['student'], customData: { requests: { programmeLength: { value: '1_year_or_more', at: AT } } } }),
+  ], {
+    members: [
+      member('fakeuser-first', { expected_graduation: '2027-09' }),
+      member('fakeuser-req', { expected_graduation: '2027-09' }),
+      member('fakeuser-change', { expected_graduation: '2027-09', programme_length: '1_year_or_more', membership_type: 'biasa' }),
+      member('fakeuser-refused', { expected_graduation: '2027-09', programme_length: '1_year_or_more', membership_type: 'biasa' }),
+      member('fakeuser-same', { expected_graduation: '2027-09', programme_length: '1_year_or_more', membership_type: 'biasa' }),
+    ],
+    corrections: [{ user_id: 'fakeuser-refused', field: 'programme_length', proposed: 'under_1_year', decided_at: '2026-12-21T09:00:00+00:00' }],
+  });
+  assert.deepEqual(p.neon.study, [
+    { user_id: 'fakeuser-first', programme_length: 'under_1_year' },
+    { user_id: 'fakeuser-req', programme_length: '1_year_or_more' },
+  ]);
+  assert.deepEqual(p.neon.corrections, [{ user_id: 'fakeuser-change', field: 'programme_length', proposed: 'under_1_year' }]);
+  assert.deepEqual(p.neon.membershipType, [
+    { user_id: 'fakeuser-first', membership_type: 'luar_biasa' },
+    { user_id: 'fakeuser-req', membership_type: 'biasa' },
+  ]);
+  const fix = Object.fromEntries(p.fixes.map((f) => [f.userId, f]));
+  assert.equal(fix['fakeuser-first'].display.programmeLength, 'under_1_year');
+  assert.deepEqual(fix['fakeuser-req'].dropRequests, ['programmeLength']);
+  assert.equal(fix['fakeuser-req'].display.programmeLength, '1_year_or_more');
+  assert.deepEqual(fix['fakeuser-change'].dropRequests, []);
+  assert.equal(fix['fakeuser-change'].display.programmeLength, '1_year_or_more', 'the display copy shows the official value');
+  assert.deepEqual(fix['fakeuser-refused'].dropRequests, ['programmeLength']);
+  assert.deepEqual(fix['fakeuser-same'].dropRequests, ['programmeLength']);
+  assert.equal(p.counts.requestsAnswered, 1);
 });
 
 test('plan: emails: a taken-back alternative goes, one address never goes to two accounts', () => {

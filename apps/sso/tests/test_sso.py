@@ -645,7 +645,7 @@ class SsoTests(unittest.TestCase):
             "select count(*) from ppi.it_changes",
             "select id, user_id, choice, given, recorded_at from ppi.member_consents",
             "update ppi.members set verified_at = now(), eligible = true, membership_type = 'biasa', status_override = true,"
-            " university = 'Fake University', study_level = 'master', expected_graduation = '2030-09-01', programme_months = 12,"
+            " university = 'Fake University', study_level = 'master', expected_graduation = '2030-09-01', programme_length = '1_year_or_more',"
             " updated_at = now() where user_id = 'fake-it-a'",
             "update ppi.member_corrections set decided_at = now(), accepted = true where user_id = 'fake-it-a'",
             "insert into ppi.it_changes (actor_id, user_id, action, field, old_value, new_value)"
@@ -773,6 +773,92 @@ class SsoTests(unittest.TestCase):
             self.assertIn("permission denied", res.stderr, sql)
         # Leaves no log rows for the lifecycle job tests (85+).
         query("delete from ppi.it_changes")
+
+    def test_44c_programme_length_migration(self) -> None:
+        """Privacy notice v1.5: programme-length-step1.sql before the merge,
+        the role files again after the deploy (member-data.md section 3)."""
+        def columns() -> str:
+            return query(
+                "select string_agg(column_name, ',' order by column_name) from information_schema.columns"
+                " where table_schema = 'ppi' and table_name = 'members' and column_name like 'programme%'"
+            )
+
+        def fails(sql: str, message: str) -> None:
+            res = psql(sql, user="logto", check=False)
+            self.assertNotEqual(res.returncode, 0, message)
+            self.assertIn(message, res.stderr)
+
+        # The tables as they were before v1.5.
+        query(
+            "alter table ppi.members drop column programme_length,"
+            " add column programme_start date check (extract(day from programme_start) = 1),"
+            " add column programme_months smallint check (programme_months between 1 and 120);"
+            "alter table ppi.member_corrections drop constraint member_corrections_field_check;"
+            "alter table ppi.member_corrections add constraint member_corrections_field_check check (field in"
+            " ('university', 'study_level', 'expected_graduation', 'programme_months', 'campus_email'));"
+            "alter table ppi.it_changes drop constraint it_changes_field_check;"
+            "alter table ppi.it_changes add constraint it_changes_field_check check (field in"
+            " ('role', 'membership_type', 'university', 'study_level', 'expected_graduation', 'programme_months', 'campus_email'));"
+            "grant update (programme_months) on ppi.members to ppi_it_panel;"
+            "insert into users (tenant_id, id, primary_email) values ('default', 'fake-pl-a', 'fake-pl-a@example.com');"
+            "insert into ppi.members (user_id, source, programme_months) values ('fake-pl-a', 'self_signup', 12);",
+            user="logto",
+        )
+        self.assertEqual(columns(), "programme_months,programme_start")
+
+        # Step 1 stops, changing nothing, while an old field holds anything.
+        fails(sql_file("programme-length-step1.sql"), "Stopped: 1 ppi.members rows have programme_start or programme_months")
+        self.assertEqual(columns(), "programme_months,programme_start")
+        query("update ppi.members set programme_months = null", user="logto")
+        query("insert into ppi.it_changes (actor_id, user_id, action, field) values ('fake-it-lead', 'fake-pl-a', 'refuse_correction', 'programme_months')", user="logto")
+        fails(sql_file("programme-length-step1.sql"), "Stopped: 1 ppi.it_changes rows are for programme_months")
+        query("delete from ppi.it_changes", user="logto")
+
+        # Step 1 only adds: the old fields and the new one work side by side.
+        for _ in range(2):  # safe to run again
+            res = psql(sql_file("programme-length-step1.sql"), user="logto")
+            self.assertIn("Done: step 1.", res.stdout)
+        self.assertEqual(columns(), "programme_length,programme_months,programme_start")
+        for sql, user in (
+            ("update ppi.members set programme_length = 'under_1_year', updated_at = now() where user_id = 'fake-pl-a'", "ppi_it_panel"),
+            ("update ppi.members set programme_months = null where user_id = 'fake-pl-a'", "ppi_it_panel"),
+            ("insert into ppi.it_changes (actor_id, user_id, action, field, old_value, new_value)"
+             " values ('fake-it-lead', 'fake-pl-a', 'accept_correction', 'programme_length', null, 'under_1_year')", "ppi_it_panel"),
+            ("insert into ppi.member_corrections (user_id, field, proposed) values ('fake-pl-a', 'programme_length', '1_year_or_more')", "ppi_lifecycle"),
+            ("insert into ppi.member_corrections (user_id, field, proposed) values ('fake-pl-a', 'programme_months', '12')", "ppi_lifecycle"),
+        ):
+            psql(sql, user=user)
+        res = psql("update ppi.members set programme_length = '12'", user="ppi_it_panel", check=False)
+        self.assertIn("members_programme_length_check", res.stderr)
+
+        # Step 2 stops while a correction or log row names programme_months.
+        fails(sql_file("ppi-members.sql"), "ppi.member_corrections has programme_months corrections")
+        query("delete from ppi.member_corrections where field = 'programme_months'", user="logto")
+        query("insert into ppi.it_changes (actor_id, user_id, action, field) values ('fake-it-lead', 'fake-pl-a', 'refuse_correction', 'programme_months')", user="logto")
+        psql(sql_file("ppi-members.sql"), user="logto")
+        fails(sql_file("it-panel.sql"), "ppi.it_changes has programme_months rows")
+        query("delete from ppi.it_changes where field = 'programme_months'", user="logto")
+
+        # Step 2: the old fields are gone, only programme_length is allowed.
+        for _ in range(2):
+            for name in ("ppi-members.sql", "it-panel.sql", "lifecycle-role.sql"):
+                psql(sql_file(name), user="logto")
+        self.assertEqual(columns(), "programme_length")
+        self.assertEqual(query("select programme_length from ppi.members where user_id = 'fake-pl-a'"), "under_1_year")
+        for sql, user, check in (
+            ("insert into ppi.member_corrections (user_id, field, proposed) values ('fake-pl-a', 'programme_months', '12')",
+             "ppi_lifecycle", "member_corrections_field_check"),
+            ("insert into ppi.it_changes (actor_id, user_id, action, field) values ('fake-it-lead', 'fake-pl-a', 'refuse_correction', 'programme_months')",
+             "ppi_it_panel", "it_changes_field_check"),
+        ):
+            res = psql(sql, user=user, check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn(check, res.stderr, sql)
+        psql("update ppi.members set programme_length = '1_year_or_more' where user_id = 'fake-pl-a'", user="ppi_it_panel")
+        self.assertIn("Nothing to do: step 2 is done", psql(sql_file("programme-length-step1.sql"), user="logto").stdout)
+
+        # Leaves no member or log rows for the tests after it.
+        query("delete from users where id = 'fake-pl-a'; delete from ppi.it_changes;", user="logto")
 
     def test_45_backup_role(self) -> None:
         for _ in range(2):  # safe to run again

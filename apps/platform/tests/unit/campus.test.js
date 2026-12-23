@@ -87,7 +87,7 @@ test('wording is the approved text (IT lead, 2026-12-22)', () => {
   assert.match(akunJs, /university: CAMPUS_TEXTS\.error,/);
   const help = 'Kampus Anda belum ada di daftar? Hubungi <a href="mailto:ppi.irlandia@ppi.id">ppi.irlandia@ppi.id</a> dengan nama kampus Anda, dan kami akan menambahkannya.';
   for (const id of ['b1', 'set']) {
-    const field = new RegExp(`<div class="field campus" data-campus>\\s*<label for="${id}-university"[\\s\\S]*?</div>`).exec(akun);
+    const field = new RegExp(`<div class="field campus" data-campus(?: data-detail)?>\\s*<label for="${id}-university"[\\s\\S]*?</div>`).exec(akun);
     assert.ok(field, id);
     const html = field[0];
     assert.match(html, />Universitas<\/label>/);

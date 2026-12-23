@@ -7,26 +7,28 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { NOTICE_VERSION } from '../../web/notice.js';
+import { NOTICE_VERSION, PROGRAMME_LENGTHS } from '../../web/notice.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const notice = read(`../../../sso/docs/privacy-notice/v${NOTICE_VERSION}.md`);
 const akun = read('../../web/akun.html');
 const index = read('../../web/index.html');
 // Part E (dashboard messages): new in v1.1, E1 changed in v1.2 (verification
-// face to face or by video call), the same in v1.3 and v1.4. The dashboard shows the
+// face to face or by video call), the same in v1.3 to v1.5. The dashboard shows the
 // current version's.
 const noticeE = notice;
 
 /** Words of a notice part: markdown marks, list dashes, [links],
- * [ buttons ], ☐ ◉ ○, the [Nama] placeholder and the example addresses of
- * part D (the page shows the member's own) removed. */
+ * [ buttons ], ☐ ◉ ○, the "( )" of a radio button, the [Nama] placeholder
+ * and the example addresses of part D (the page shows the member's own)
+ * removed. */
 function noticeWords(markdown) {
   return markdown
     .replace(/\*\*\[Nama\]\*\*/g, '')
     .replace(/^#+ /gm, '')
     .replace(/^- /gm, '')
     .replace(/[◉○] nama@(tcd\.ie|gmail\.com)/g, '')
+    .replace(/\( \)/g, '')
     .replace(/[*☐[\]]/g, '')
     .split(/\s+/)
     .filter(Boolean);
@@ -86,6 +88,25 @@ test('the notice file is the version the pages say', () => {
 test('pendataan form B1 is word for word', () => {
   const html = element(akun, /<section id="b1"[\s\S]*?<\/section>/);
   assert.deepEqual(pageWords(html), B1);
+});
+
+test('programme length: the same question and note in B1 and Pengaturan, choices as in the notice', () => {
+  const line = /^- Lama program studi: (.+)$/m.exec(notice);
+  assert.ok(line, 'notice B1 has no "Lama program studi" line');
+  const choices = line[1].split('( )').map((choice) => choice.trim()).filter(Boolean);
+  assert.deepEqual(PROGRAMME_LENGTHS.map(({ label }) => label), choices);
+  const note = /^\*(Perubahan perkiraan lulus[^*]+)\*$/m.exec(part(notice, '## B1. Pendataan form', '\nStatus line shown'));
+  assert.ok(note, 'notice B1 has no note on changes');
+  for (const section of ['b1', 'pengaturan']) {
+    const html = element(akun, new RegExp(`<section id="${section}"[\\s\\S]*?<\\/section>`));
+    const group = element(html, /<fieldset class="field programme"[\s\S]*?<\/fieldset>/);
+    assert.deepEqual(pageWords(group), noticeWords(`Lama program studi: ${line[1]}`), section);
+    const radios = [...group.matchAll(/<input type="radio" name="programme" value="([^"]+)">/g)].map((m) => m[1]);
+    assert.deepEqual(radios, PROGRAMME_LENGTHS.map(({ value }) => value), section);
+    const notes = all(html, 'class="note"').filter((p) => p.includes('Perubahan perkiraan'));
+    assert.equal(notes.length, 1, section);
+    assert.deepEqual(pageWords(notes[0]), noticeWords(note[1]), section);
+  }
 });
 
 test('B1 status lines are word for word, in B1 and Pengaturan', () => {
@@ -171,9 +192,12 @@ test('"Periksa dan perbaiki data saya" is a fixed mailto with no personal data',
   assert.equal(url.searchParams.get('subject'), 'Periksa dan perbaiki data saya');
   const body = url.searchParams.get('body');
   // Empty fields for the member to fill in; nothing filled in by the page.
-  for (const line of ['Lama program studi:', 'Email kampus:']) {
+  for (const line of ['Email kampus:']) {
     assert.ok(body.split(/\r?\n/).includes(line), line);
   }
+  // Since notice v1.5 the programme length is on the pages, not asked by email.
+  assert.ok(!/Lama program studi/.test(body), 'programme length is in B1 and Pengaturan');
+  assert.match(akun, /<p class="muted">Email kampus diperbaiki oleh tim IT\./);
   assert.ok(!/@|\+\d|\d{4}/.test(body), 'no email, phone or year in the body');
 });
 

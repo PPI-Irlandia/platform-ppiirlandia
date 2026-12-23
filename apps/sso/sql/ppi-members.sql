@@ -61,8 +61,9 @@ create table if not exists ppi.members (
   university text check (char_length(university) between 1 and 200),
   study_level text check (study_level in ('foundation', 'bachelor', 'master', 'phd', 'other')),
   expected_graduation date check (extract(day from expected_graduation) = 1),
-  programme_start date check (extract(day from programme_start) = 1),
-  programme_months smallint check (programme_months between 1 and 120),
+  -- Lama program studi (privacy notice v1.5), the member's choice: a
+  -- category, never months.
+  programme_length text check (programme_length in ('under_1_year', '1_year_or_more')),
   status text not null default 'active' check (status in ('active', 'ended', 'alumni_network', 'deleting')),
   ireland_confirmed_at timestamptz,
   status_override boolean not null default false,
@@ -93,7 +94,7 @@ create table if not exists ppi.member_emails (
 create table if not exists ppi.member_corrections (
   id bigint generated always as identity primary key,
   user_id text not null references ppi.members (user_id) on delete cascade,
-  field text not null check (field in ('university', 'study_level', 'expected_graduation', 'programme_months', 'campus_email')),
+  field text not null check (field in ('university', 'study_level', 'expected_graduation', 'programme_length', 'campus_email')),
   proposed text not null check (char_length(proposed) between 1 and 200),
   requested_at timestamptz not null default now(),
   decided_at timestamptz,
@@ -126,6 +127,36 @@ create table if not exists ppi.member_stats (
 );
 -- Databases made before year could be empty.
 alter table ppi.member_stats alter column year drop not null;
+
+-- Databases made before privacy notice v1.5: the programme length is added
+-- (programme-length-step1.sql may have done it already), and
+-- programme_start and programme_months, never filled, are removed. Stops,
+-- changing nothing, if one of them holds a value or a correction still names
+-- programme_months: then nothing is lost without IT looking first.
+alter table ppi.members add column if not exists programme_length text
+  check (programme_length in ('under_1_year', '1_year_or_more'));
+do $$
+declare
+  col text;
+  filled boolean;
+begin
+  for col in
+    select column_name from information_schema.columns
+     where table_schema = 'ppi' and table_name = 'members' and column_name in ('programme_start', 'programme_months')
+  loop
+    execute format('select exists (select 1 from ppi.members where %I is not null)', col) into filled;
+    if filled then
+      raise exception 'ppi.members.% holds values: not removed. Ask IT before going on (member-data.md section 3)', col;
+    end if;
+  end loop;
+  if exists (select 1 from ppi.member_corrections where field = 'programme_months') then
+    raise exception 'ppi.member_corrections has programme_months corrections: not removed. Ask IT before going on (corrections.md)';
+  end if;
+end $$;
+alter table ppi.members drop column if exists programme_start, drop column if exists programme_months;
+alter table ppi.member_corrections drop constraint if exists member_corrections_field_check;
+alter table ppi.member_corrections add constraint member_corrections_field_check
+  check (field in ('university', 'study_level', 'expected_graduation', 'programme_length', 'campus_email'));
 
 create index if not exists member_corrections__user_id on ppi.member_corrections (user_id);
 create index if not exists member_consents__user_id on ppi.member_consents (user_id);

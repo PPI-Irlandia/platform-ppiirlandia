@@ -3,7 +3,7 @@
 // tests/unit/notice.test.js can check them without a browser.
 //
 // Shape and rules: apps/sso/docs/member-data.md, sections 1a, 1b and 2.
-// Wording shown to members: apps/sso/docs/privacy-notice/v1.4.md (B1, B3, C,
+// Wording shown to members: apps/sso/docs/privacy-notice/v1.5.md (B1, B3, C,
 // D), word for word.
 //
 // customData is what the member says, never proof (anyone can send their own
@@ -14,7 +14,7 @@
 
 /** The privacy notice version the pages show. Raise it only together with
  * new approved wording (guardrail MEM-01). */
-export const NOTICE_VERSION = '1.4';
+export const NOTICE_VERSION = '1.5';
 
 /**
  * Optional data (consent, GDPR 6(1)(a), MEM-02). `since`: the notice
@@ -34,6 +34,10 @@ export const CHOICES = Object.freeze([
  * email to B1 (the pendataan form). */
 export const DETAILS_SINCE = '1.2';
 
+/** The notice version that added the programme length to B1. A member who
+ * read an earlier version (from DETAILS_SINCE on) is asked only this. */
+export const PROGRAMME_SINCE = '1.5';
+
 export const COUNTIES = Object.freeze([
   'Carlow', 'Cavan', 'Clare', 'Cork', 'Donegal', 'Dublin', 'Galway', 'Kerry',
   'Kildare', 'Kilkenny', 'Laois', 'Leitrim', 'Limerick', 'Longford', 'Louth',
@@ -48,6 +52,14 @@ export const STUDY_LEVELS = Object.freeze([
   Object.freeze({ value: 'master', label: 'Magister (S2)' }),
   Object.freeze({ value: 'phd', label: 'Doktor (S3)' }),
   Object.freeze({ value: 'other', label: 'Lainnya' }),
+]);
+
+/** Programme length (member-data.md section 2): a category, never months.
+ * Labels: privacy notice v1.5, B1, word for word. Decides the membership
+ * type (AD Pasal 18): 1 academic year or more is Anggota Biasa. */
+export const PROGRAMME_LENGTHS = Object.freeze([
+  Object.freeze({ value: 'under_1_year', label: 'Kurang dari 1 tahun akademik' }),
+  Object.freeze({ value: '1_year_or_more', label: '1 tahun akademik atau lebih' }),
 ]);
 
 /** Months before the expected graduation from which Pengaturan shows the
@@ -132,6 +144,7 @@ export function normalizeUniversity(input) {
 }
 
 export const isStudyLevel = (value) => STUDY_LEVELS.some((level) => level.value === value);
+export const isProgrammeLength = (value) => PROGRAMME_LENGTHS.some((length) => length.value === value);
 
 /** "YYYY-MM", within 30 years back and 10 ahead of `today` (the import
  * tool's rule). */
@@ -189,12 +202,17 @@ export function readStudy(customData, today = new Date()) {
       university: university === display.university ? university : null,
       studyLevel: isStudyLevel(display.studyLevel) ? display.studyLevel : null,
       expectedGraduation: isMonth(display.expectedGraduation, today) ? display.expectedGraduation : null,
+      programmeLength: isProgrammeLength(display.programmeLength) ? display.programmeLength : null,
     },
     requests: {},
   };
   const level = requests.studyLevel;
   if (isObject(level) && isStudyLevel(level.value) && level.value !== result.display.studyLevel) {
     result.requests.studyLevel = level.value;
+  }
+  const length = requests.programmeLength;
+  if (isObject(length) && isProgrammeLength(length.value) && length.value !== result.display.programmeLength) {
+    result.requests.programmeLength = length.value;
   }
   const graduation = requests.expectedGraduation;
   if (isObject(graduation) && isMonth(graduation.value, today)
@@ -217,40 +235,52 @@ export function readAlternativeEmail(customData) {
  * What the pendataan form (B1) must show: the acknowledgement when the
  * member has not read the current notice, the study details and the
  * alternative email when they were added after the version the member read,
- * and only the optional items they were never asked about.
+ * the programme length when it was added after that version or is still
+ * missing (it is required), and only the optional items they were never
+ * asked about.
  */
 export function whatToAsk(customData) {
   const choices = readChoices(customData);
+  const before = (version) => choices.noticeVersion === null || compareVersions(choices.noticeVersion, version) < 0;
+  const { display, requests } = readStudy(customData);
+  const details = before(DETAILS_SINCE);
   return {
     firstTime: choices.noticeVersion === null,
     acknowledge: choices.noticeVersion !== NOTICE_VERSION,
-    details: choices.noticeVersion === null || compareVersions(choices.noticeVersion, DETAILS_SINCE) < 0,
+    details,
+    programme: details || before(PROGRAMME_SINCE)
+      || (display.programmeLength === null && !('programmeLength' in requests)),
     items: CHOICES.filter(({ key }) => !choices[key].asked).map(({ key }) => key),
   };
 }
 
 /**
  * Splits the study details the member typed into what changes straight
- * away and what waits for IT (MEM-02, notice v1.2 section 4). Waits: a
- * later expected graduation, or a different study level. A first value
- * (nothing shown yet) is not a change. Programme length and the campus email
- * are not on the pages. A university of null means "not chosen" (the
- * member's campus is not on the list yet): the shown one stays.
+ * away and what waits for IT (MEM-02, notice v1.5 section 4). Waits: a
+ * later expected graduation, a different study level or a different
+ * programme length. A first value (nothing shown yet) is not a change. The
+ * campus email is not on the pages. A university of null means "not chosen"
+ * (the member's campus is not on the list yet): the shown one stays. A
+ * field left out (undefined) was not on the form: it stays as it is (a v1.4
+ * reader answers only the programme length).
  *
- * @param {{university, studyLevel, expectedGraduation}} shown readStudy().display
- * @param {{university, studyLevel, expectedGraduation}} wanted checked values
+ * @param {{university, studyLevel, expectedGraduation, programmeLength}} shown readStudy().display
+ * @param {{university?, studyLevel?, expectedGraduation?, programmeLength?}} wanted checked values
  * @returns {{ direct: object, requests: object }} only the fields that differ
  *          from what is shown
  */
 export function splitStudyChange(shown, wanted) {
   const direct = {};
   const requests = {};
-  if (wanted.university !== null && wanted.university !== shown.university) direct.university = wanted.university;
-  if (wanted.studyLevel !== shown.studyLevel) {
-    if (shown.studyLevel === null) direct.studyLevel = wanted.studyLevel;
-    else requests.studyLevel = wanted.studyLevel;
+  if (wanted.university !== undefined && wanted.university !== null && wanted.university !== shown.university) {
+    direct.university = wanted.university;
   }
-  if (wanted.expectedGraduation !== shown.expectedGraduation) {
+  for (const field of ['studyLevel', 'programmeLength']) {
+    if (wanted[field] === undefined || wanted[field] === shown[field]) continue;
+    if (shown[field] === null) direct[field] = wanted[field];
+    else requests[field] = wanted[field];
+  }
+  if (wanted.expectedGraduation !== undefined && wanted.expectedGraduation !== shown.expectedGraduation) {
     if (shown.expectedGraduation !== null && wanted.expectedGraduation > shown.expectedGraduation) {
       requests.expectedGraduation = wanted.expectedGraduation;
     } else {
@@ -268,9 +298,10 @@ export function splitStudyChange(shown, wanted) {
  * @param {boolean} [change.acknowledge] the member ticked "Saya telah membaca..."
  * @param {Record<string, {given: boolean, value?: string}>} [change.choices]
  *        phone / county, with already checked values
- * @param {{university, studyLevel, expectedGraduation}} [change.study] the
- *        study details as the member wants them, already checked; university
- *        null keeps the shown one
+ * @param {{university?, studyLevel?, expectedGraduation?, programmeLength?}} [change.study]
+ *        the study details as the member wants them, already checked;
+ *        university null keeps the shown one, a field left out is not
+ *        changed
  * @param {string} [change.campusEmail] the campus email to record in the
  *        display copy when it has none yet (a self sign-up's sign-in email)
  * @param {string|null} [change.alternativeEmail] an address the member
@@ -322,15 +353,23 @@ export function applyChanges(current, {
       changed = true;
     }
     if (study !== undefined) {
-      if (study.university !== null && normalizeUniversity(study.university) !== study.university) {
+      if (study.university !== undefined && study.university !== null
+        && normalizeUniversity(study.university) !== study.university) {
         throw new TypeError('university: not valid');
       }
-      if (!isStudyLevel(study.studyLevel)) throw new TypeError('studyLevel: not valid');
-      if (!isMonth(study.expectedGraduation, new Date(now))) throw new TypeError('expectedGraduation: not valid');
+      if (study.studyLevel !== undefined && !isStudyLevel(study.studyLevel)) throw new TypeError('studyLevel: not valid');
+      if (study.expectedGraduation !== undefined && !isMonth(study.expectedGraduation, new Date(now))) {
+        throw new TypeError('expectedGraduation: not valid');
+      }
+      if (study.programmeLength !== undefined && !isProgrammeLength(study.programmeLength)) {
+        throw new TypeError('programmeLength: not valid');
+      }
       const split = splitStudyChange(shown, study);
       Object.assign(display, split.direct);
       if (Object.keys(split.direct).length > 0) changed = true;
-      for (const field of ['studyLevel', 'expectedGraduation']) {
+      for (const field of ['studyLevel', 'expectedGraduation', 'programmeLength']) {
+        // Not on the form: an open request stays as it is.
+        if (study[field] === undefined) continue;
         if (field in split.requests) {
           const open = requests[field];
           // The same request again keeps its time.

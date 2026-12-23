@@ -22,12 +22,16 @@ no packages; `psql` for Neon.
      on another account is not recorded, only counted for IT;
    - consents and notice acknowledgements: a new record when new or changed,
      with Logto's `updatedAt` as the official time;
-   - study details: the member's direct changes; a later graduation or a
-     different study level goes to `ppi.member_corrections` for IT
+   - study details: the member's direct changes; a later graduation, a
+     different study level or a different programme length goes to
+     `ppi.member_corrections` for IT
      ([corrections.md](../../docs/corrections.md));
    - membership type (verified, eligible, active members without IT's
      override): `luar_biasa` once the graduation month is over, otherwise
-     `biasa` for a programme of 12 months or more and `luar_biasa` below;
+     from the programme length the member chose (privacy notice v1.5):
+     `biasa` for "1 tahun akademik atau lebih" (`1_year_or_more`),
+     `luar_biasa` for "Kurang dari 1 tahun akademik" (`under_1_year`);
+     unknown (counted for IT) without a graduation month or a length;
    - unverified self sign-ups 3 months after sign-up (no role, not imported,
      no override): one anonymous `ppi.member_stats` row (graduation year,
      empty when unknown; university, study level, county only with consent),

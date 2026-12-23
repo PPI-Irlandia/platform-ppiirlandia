@@ -297,12 +297,29 @@ describe('corrections', () => {
     assert.equal(res[0].result, 'own_account');
   });
 
+  test('programme length (notice v1.5): accepted or refused like the other fields', async () => {
+    const { panel, store } = waiting();
+    store.correction(5, 'member000001', 'programme_length', 'under_1_year');
+    store.correction(6, 'member000001', 'programme_length', 'two_years');
+    assert.deepEqual((await panel.decide(ME, { accept: false, items: [{ id: 5 }] })).map((r) => r.result), ['ok']);
+    assert.equal(store.tables.members.get('member000001').programmeLength, '1_year_or_more');
+    store.correction(7, 'member000001', 'programme_length', 'under_1_year');
+    assert.deepEqual((await panel.decide(ME, { accept: true, items: [{ id: 7 }, { id: 6 }] })).map((r) => r.result), ['ok', 'invalid_value']);
+    assert.equal(store.tables.members.get('member000001').programmeLength, 'under_1_year');
+    assert.deepEqual(store.tables.changes.map((r) => [r.action, r.field, r.oldValue, r.newValue]), [
+      ['refuse_correction', 'programme_length', '1_year_or_more', 'under_1_year'],
+      ['accept_correction', 'programme_length', '1_year_or_more', 'under_1_year'],
+    ]);
+  });
+
   test('values are checked before they become official', () => {
     assert.equal(correctionValue('study_level', 'phd'), 'phd');
     assert.equal(correctionValue('study_level', 'PhD'), null);
     assert.equal(correctionValue('expected_graduation', '2027-13'), null);
-    assert.equal(correctionValue('programme_months', '121'), null);
-    assert.equal(correctionValue('programme_months', '18'), '18');
+    assert.equal(correctionValue('programme_length', 'under_1_year'), 'under_1_year');
+    assert.equal(correctionValue('programme_length', '1_year_or_more'), '1_year_or_more');
+    assert.equal(correctionValue('programme_length', '12'), null, 'months are not a programme length');
+    assert.equal(correctionValue('programme_months', '12'), null, 'removed in privacy notice v1.5');
     assert.equal(correctionValue('university', ' padded'), null);
     assert.equal(correctionValue('campus_email', 'a@tcd.ie'), null);
   });

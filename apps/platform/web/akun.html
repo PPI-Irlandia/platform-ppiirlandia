@@ -10,10 +10,11 @@
 </head>
 <body>
   <!-- Wording of #b1, the status lines, B3, #d, #reminder and #infobar:
-       privacy notice v1.4, parts B1, B3, D and C, word for word
+       privacy notice v1.5, parts B1, B3, D and C, word for word
        (tests/unit/wording.test.js). Elements with class "extra" are fields
        and messages around it; data-part marks notice text shown in more than
-       one place. -->
+       one place. data-detail marks the B1 fields hidden from a member who
+       read v1.2 to v1.4: they are asked only the programme length (MEM-01). -->
   <header>
     <h1>Platform PPI Irlandia</h1>
   </header>
@@ -26,15 +27,15 @@
       <form id="b1-form" novalidate>
         <fieldset id="b1-details" class="details">
           <legend><strong>Data akun Anda</strong> (diperlukan agar akun berfungsi)</legend>
-          <div class="field">
+          <div class="field" data-detail>
             <label for="b1-fullname">Nama lengkap</label>
             <input id="b1-fullname" name="fullname" type="text" autocomplete="name" maxlength="128">
           </div>
-          <div class="field">
+          <div class="field" data-detail>
             <span>Email kampus <span class="verified">· ✓ terverifikasi</span></span>
             <output id="b1-campus-email" class="email"></output>
           </div>
-          <div class="field campus" data-campus>
+          <div class="field campus" data-campus data-detail>
             <label for="b1-university" id="b1-university-label">Universitas</label>
             <input id="b1-university" name="university" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="b1-university-options" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" placeholder="Ketik nama kampus, misalnya TCD">
             <ul id="b1-university-options" class="options" role="listbox" aria-labelledby="b1-university-label" hidden></ul>
@@ -42,19 +43,25 @@
             <p class="extra"><button type="button" class="link" data-campus-missing aria-expanded="false" aria-controls="b1-university-help">Kampus saya tidak ada di daftar</button></p>
             <p id="b1-university-help" class="extra hint" data-campus-help hidden>Kampus Anda belum ada di daftar? Hubungi <a href="mailto:ppi.irlandia@ppi.id">ppi.irlandia@ppi.id</a> dengan nama kampus Anda, dan kami akan menambahkannya.</p>
           </div>
-          <div class="field">
+          <div class="field" data-detail>
             <label for="b1-level">Jenjang studi</label>
             <select id="b1-level" name="level"></select>
             <p class="extra pending" data-pending="studyLevel" hidden></p>
           </div>
-          <div class="field">
+          <div class="field" data-detail>
             <label for="b1-graduation">Perkiraan lulus</label>
             <input id="b1-graduation" name="graduation" type="month" placeholder="2027-06" maxlength="7">
             <p class="extra pending" data-pending="expectedGraduation" hidden></p>
           </div>
+          <fieldset class="field programme" data-programme>
+            <legend>Lama program studi:</legend>
+            <p class="radio"><label><input type="radio" name="programme" value="under_1_year"> Kurang dari 1 tahun akademik</label></p>
+            <p class="radio"><label><input type="radio" name="programme" value="1_year_or_more"> 1 tahun akademik atau lebih</label></p>
+            <p class="extra pending" data-pending="programmeLength" hidden></p>
+          </fieldset>
           <p data-part="status" data-status="verified" class="status-line" hidden><strong>✓ Data Anda sudah terverifikasi.</strong></p>
           <p data-part="status" data-status="waiting" class="status-line" hidden><strong>⏳ Menunggu verifikasi oleh tim IT. Aplikasi akan terbuka setelah data Anda diverifikasi.</strong></p>
-          <p class="note"><em>Perubahan perkiraan lulus yang lebih lambat atau jenjang studi yang berbeda diperiksa oleh tim IT sebelum berlaku. Perubahan lain langsung berlaku.</em></p>
+          <p class="note"><em>Perubahan perkiraan lulus yang lebih lambat, jenjang studi yang berbeda, atau lama program studi yang berbeda diperiksa oleh tim IT sebelum berlaku. Perubahan lain langsung berlaku.</em></p>
         </fieldset>
         <fieldset id="b1-alt" class="alt-email">
           <legend><strong>Email alternatif (opsional)</strong>, misalnya Gmail/Yahoo</legend>
@@ -92,7 +99,7 @@
             </div>
           </div>
         </fieldset>
-        <p class="ack"><label><input type="checkbox" name="acknowledge"> Saya telah membaca <strong><a href="https://sso.ppiirlandia.com/ppi/privacy" target="_blank" rel="noopener noreferrer">Pemberitahuan Privasi</a></strong> (versi 1.4) <em>(wajib dicentang)</em></label></p>
+        <p class="ack"><label><input type="checkbox" name="acknowledge"> Saya telah membaca <strong><a href="https://sso.ppiirlandia.com/ppi/privacy" target="_blank" rel="noopener noreferrer">Pemberitahuan Privasi</a></strong> (versi 1.5) <em>(wajib dicentang)</em></label></p>
         <p class="extra error" id="b1-error" role="alert" hidden></p>
         <p class="buttons"><button type="submit" class="primary"><strong>Simpan dan aktifkan akun</strong></button> <button type="button" id="b1-later">Tidak sekarang</button></p>
       </form>
@@ -131,9 +138,15 @@
             <input id="set-graduation" name="graduation" type="month" placeholder="2027-06" maxlength="7">
             <p class="pending" data-pending="expectedGraduation" hidden></p>
           </div>
+          <fieldset class="field programme" data-programme>
+            <legend>Lama program studi:</legend>
+            <p class="radio"><label><input type="radio" name="programme" value="under_1_year"> Kurang dari 1 tahun akademik</label></p>
+            <p class="radio"><label><input type="radio" name="programme" value="1_year_or_more"> 1 tahun akademik atau lebih</label></p>
+            <p class="pending" data-pending="programmeLength" hidden></p>
+          </fieldset>
           <p data-part="status" data-status="verified" class="status-line" hidden><strong>✓ Data Anda sudah terverifikasi.</strong></p>
           <p data-part="status" data-status="waiting" class="status-line" hidden><strong>⏳ Menunggu verifikasi oleh tim IT. Aplikasi akan terbuka setelah data Anda diverifikasi.</strong></p>
-          <p class="note"><em>Perubahan perkiraan lulus yang lebih lambat atau jenjang studi yang berbeda diperiksa oleh tim IT sebelum berlaku. Perubahan lain langsung berlaku.</em></p>
+          <p class="note"><em>Perubahan perkiraan lulus yang lebih lambat, jenjang studi yang berbeda, atau lama program studi yang berbeda diperiksa oleh tim IT sebelum berlaku. Perubahan lain langsung berlaku.</em></p>
         </fieldset>
         <fieldset class="alt-email">
           <legend><strong>Email alternatif (opsional)</strong>, misalnya Gmail/Yahoo</legend>
@@ -200,8 +213,8 @@
       </form>
 
       <h3>Data lain</h3>
-      <p class="muted">Lama program studi dan email kampus diperbaiki oleh tim IT. Tulis juga jika Anda ingin menerima salinan data Anda atau menghapus akun.</p>
-      <p><a class="mailto" href="mailto:ppi.irlandia@ppi.id?subject=Periksa%20dan%20perbaiki%20data%20saya&amp;body=Halo%20tim%20IT%20PPI%20Irlandia%2C%0D%0A%0D%0AMohon%20perbaiki%20data%20akun%20PPI%20saya%20berikut%20(isi%20yang%20perlu%20diperbaiki%20saja)%3A%0D%0A%0D%0ALama%20program%20studi%3A%0D%0AEmail%20kampus%3A%0D%0A%0D%0ASaya%20juga%20ingin%20(hapus%20yang%20tidak%20perlu)%3A%20menerima%20salinan%20data%20saya%20%2F%20menghapus%20akun%20saya.%0D%0A%0D%0ASaya%20mengirim%20email%20ini%20dari%20alamat%20email%20yang%20saya%20pakai%20untuk%20masuk%20ke%20akun%20PPI.%0D%0A%0D%0ATerima%20kasih.">Periksa dan perbaiki data saya</a></p>
+      <p class="muted">Email kampus diperbaiki oleh tim IT. Tulis juga jika Anda ingin menerima salinan data Anda atau menghapus akun.</p>
+      <p><a class="mailto" href="mailto:ppi.irlandia@ppi.id?subject=Periksa%20dan%20perbaiki%20data%20saya&amp;body=Halo%20tim%20IT%20PPI%20Irlandia%2C%0D%0A%0D%0AMohon%20perbaiki%20data%20akun%20PPI%20saya%20berikut%20(isi%20yang%20perlu%20diperbaiki%20saja)%3A%0D%0A%0D%0AEmail%20kampus%3A%0D%0A%0D%0ASaya%20juga%20ingin%20(hapus%20yang%20tidak%20perlu)%3A%20menerima%20salinan%20data%20saya%20%2F%20menghapus%20akun%20saya.%0D%0A%0D%0ASaya%20mengirim%20email%20ini%20dari%20alamat%20email%20yang%20saya%20pakai%20untuk%20masuk%20ke%20akun%20PPI.%0D%0A%0D%0ATerima%20kasih.">Periksa dan perbaiki data saya</a></p>
       <p><a href="/">Kembali ke dashboard</a></p>
     </section>
   </main>

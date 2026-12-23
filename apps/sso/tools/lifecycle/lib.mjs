@@ -28,6 +28,9 @@ export const UNVERIFIED_MONTHS = 3;
 export const KEYS = Object.freeze(['schema', 'noticeRead', 'consents', 'phone', 'county', 'alternativeEmail', 'display', 'requests']);
 export const CHOICES = Object.freeze(['phone', 'county', 'alumniNetwork']);
 export const LEVELS = Object.freeze(['foundation', 'bachelor', 'master', 'phd', 'other']);
+/** Lama program studi (privacy notice v1.5): the two choices, stored as a
+ * category, never as months. */
+export const PROGRAMME_LENGTHS = Object.freeze(['under_1_year', '1_year_or_more']);
 export const COUNTIES = Object.freeze([
   'Carlow', 'Cavan', 'Clare', 'Cork', 'Donegal', 'Dublin', 'Galway', 'Kerry',
   'Kildare', 'Kilkenny', 'Laois', 'Leitrim', 'Limerick', 'Longford', 'Louth',
@@ -92,7 +95,7 @@ export function readMemberData(customData, { officialNames, today }) {
   const data = isObject(customData) ? customData : {};
   const out = {
     consents: {}, phone: null, county: null, alternative: null,
-    display: { university: null, studyLevel: null, expectedGraduation: null }, displayAt: 0,
+    display: { university: null, studyLevel: null, expectedGraduation: null, programmeLength: null }, displayAt: 0,
     requests: {}, unknownKeys: Object.keys(data).filter((k) => !KEYS.includes(k)).length, invalid: 0,
   };
   const bad = () => (out.invalid += 1);
@@ -144,6 +147,10 @@ export function readMemberData(customData, { officialNames, today }) {
         if (isMonth(d.expectedGraduation, today)) out.display.expectedGraduation = d.expectedGraduation;
         else bad();
       }
+      if (d.programmeLength !== undefined) {
+        if (PROGRAMME_LENGTHS.includes(d.programmeLength)) out.display.programmeLength = d.programmeLength;
+        else bad();
+      }
       const at = deviceTime(d.at);
       out.displayAt = at ? Date.parse(at) : 0;
     }
@@ -152,7 +159,11 @@ export function readMemberData(customData, { officialNames, today }) {
     const r = data.requests;
     if (!isObject(r)) bad();
     else {
-      for (const [field, ok] of [['studyLevel', (v) => LEVELS.includes(v)], ['expectedGraduation', (v) => isMonth(v, today)]]) {
+      for (const [field, ok] of [
+        ['studyLevel', (v) => LEVELS.includes(v)],
+        ['expectedGraduation', (v) => isMonth(v, today)],
+        ['programmeLength', (v) => PROGRAMME_LENGTHS.includes(v)],
+      ]) {
         if (r[field] === undefined) continue;
         if (isObject(r[field]) && ok(r[field].value)) {
           const at = deviceTime(r[field].at);
@@ -322,7 +333,7 @@ export function plan({ users, neon, institutions, today, now }) {
     // The ppi.members row, and verification (IT gave a role).
     const row = m ? { ...m } : {
       user_id: u.id, source: 'self_signup', verified: hasRole, eligible: false, membership_type: null,
-      university: null, study_level: null, expected_graduation: null, programme_months: null,
+      university: null, study_level: null, expected_graduation: null, programme_length: null,
       status: 'active', status_override: false, ireland_due: true,
     };
     if (!m) {
@@ -401,9 +412,12 @@ export function plan({ users, neon, institutions, today, now }) {
     }
 
     // Study details (section 1b). Direct changes go to Neon; a later
-    // graduation or a different study level waits for IT. The page's split is
-    // checked again here (SEC-03).
-    const official = { university: row.university, study_level: row.study_level, expected_graduation: row.expected_graduation };
+    // graduation, a different study level or a different programme length
+    // waits for IT (MEM-02). The page's split is checked again here (SEC-03).
+    const official = {
+      university: row.university, study_level: row.study_level,
+      expected_graduation: row.expected_graduation, programme_length: row.programme_length ?? null,
+    };
     const change = {};
     const dropRequests = [];
     const mine = correctionsOf.get(u.id) ?? [];
@@ -425,22 +439,28 @@ export function plan({ users, neon, institutions, today, now }) {
 
     if (cd.display.university && cd.display.university !== official.university) set('university', cd.display.university);
 
-    const level = cd.display.studyLevel;
-    const levelRequest = cd.requests.studyLevel;
-    if (level && level !== official.study_level) {
-      if (official.study_level === null) set('study_level', level);
-      else if (!levelRequest) queue('study_level', level, cd.displayAt);
-    }
-    if (levelRequest) {
-      if (levelRequest.value === official.study_level) dropRequests.push('studyLevel');
-      else if (official.study_level === null) {
-        set('study_level', levelRequest.value);
-        dropRequests.push('studyLevel');
-      } else if (queue('study_level', levelRequest.value, levelRequest.at) === 'answered') {
-        dropRequests.push('studyLevel');
-        counts.requestsAnswered += 1;
+    // Study level and programme length: a first value applies, a different
+    // one waits for IT.
+    const firstOrIt = (field, key) => {
+      const value = cd.display[key];
+      const request = cd.requests[key];
+      if (value && value !== official[field]) {
+        if (official[field] === null) set(field, value);
+        else if (!request) queue(field, value, cd.displayAt);
       }
-    }
+      if (request) {
+        if (request.value === official[field]) dropRequests.push(key);
+        else if (official[field] === null) {
+          set(field, request.value);
+          dropRequests.push(key);
+        } else if (queue(field, request.value, request.at) === 'answered') {
+          dropRequests.push(key);
+          counts.requestsAnswered += 1;
+        }
+      }
+    };
+    firstOrIt('study_level', 'studyLevel');
+    firstOrIt('programme_length', 'programmeLength');
 
     const graduation = cd.display.expectedGraduation;
     const graduationRequest = cd.requests.expectedGraduation;
@@ -476,7 +496,8 @@ export function plan({ users, neon, institutions, today, now }) {
       let type = null;
       if (grad && t >= monthOver(grad, 5)) counts.endedDue += 1;
       else if (grad && t >= monthOver(grad)) type = 'luar_biasa';
-      else if (grad && Number.isInteger(row.programme_months)) type = row.programme_months >= 12 ? 'biasa' : 'luar_biasa';
+      else if (grad && official.programme_length === '1_year_or_more') type = 'biasa';
+      else if (grad && official.programme_length === 'under_1_year') type = 'luar_biasa';
       else counts.typeUnknown += 1;
       if (type && type !== row.membership_type) {
         out.membershipType.push({ user_id: u.id, membership_type: type });
@@ -495,6 +516,7 @@ export function plan({ users, neon, institutions, today, now }) {
       university: official.university,
       studyLevel: official.study_level,
       expectedGraduation: official.expected_graduation,
+      programmeLength: official.programme_length,
     }).filter(([, v]) => v !== null && v !== undefined));
     const data = isObject(u.customData) ? u.customData : {};
     let display;
@@ -774,7 +796,7 @@ select json_build_object(
   'members', coalesce((select json_agg(json_build_object(
       'user_id', m.user_id, 'source', m.source, 'verified', m.verified_at is not null, 'eligible', m.eligible,
       'membership_type', m.membership_type, 'university', m.university, 'study_level', m.study_level,
-      'expected_graduation', to_char(m.expected_graduation, 'YYYY-MM'), 'programme_months', m.programme_months,
+      'expected_graduation', to_char(m.expected_graduation, 'YYYY-MM'), 'programme_length', m.programme_length,
       'status', m.status, 'status_override', m.status_override,
       'ireland_due', m.ireland_confirmed_at is null or m.ireland_confirmed_at < now() - interval '1 year'))
     from ppi.members m), '[]'::json),
@@ -819,6 +841,7 @@ export function applySql(n, { commit }) {
     university = case when x.v ? 'university' then x.v ->> 'university' else m.university end,
     study_level = case when x.v ? 'study_level' then x.v ->> 'study_level' else m.study_level end,
     expected_graduation = case when x.v ? 'expected_graduation' then (x.v ->> 'expected_graduation')::date else m.expected_graduation end,
+    programme_length = case when x.v ? 'programme_length' then x.v ->> 'programme_length' else m.programme_length end,
     updated_at = now()
   from jsonb_array_elements(${lit(n.study)}) as x(v) where m.user_id = x.v ->> 'user_id'`),
     count('type_set', `update ppi.members m set membership_type = x.membership_type, updated_at = now()

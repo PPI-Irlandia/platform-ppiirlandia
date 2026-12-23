@@ -28,7 +28,7 @@
 --   ppi.members             read; change only verified_at, eligible,
 --                           membership_type, status_override, university,
 --                           study_level, expected_graduation,
---                           programme_months, updated_at
+--                           programme_length, updated_at
 --   ppi.member_emails       read
 --   ppi.member_corrections  read; change only decided_at, accepted
 --   ppi.member_consents     read only id, user_id, choice, given, recorded_at
@@ -78,12 +78,25 @@ create table if not exists ppi.it_changes (
   -- campus_email: only from SQL in the admin session (docs/corrections.md),
   -- logged without old and new value.
   field text check (field in (
-    'role', 'membership_type', 'university', 'study_level', 'expected_graduation', 'programme_months', 'campus_email')),
+    'role', 'membership_type', 'university', 'study_level', 'expected_graduation', 'programme_length', 'campus_email')),
   old_value text check (char_length(old_value) <= 200),
   new_value text check (char_length(new_value) <= 200),
   -- A row without a member carries no value of theirs.
   check (user_id is not null or (old_value is null and new_value is null))
 );
+
+-- Logs made before privacy notice v1.5 allowed programme_months (removed,
+-- never filled). Stops, changing nothing, if a log row still names it: log
+-- rows are never changed, so IT decides first.
+do $$
+begin
+  if exists (select 1 from ppi.it_changes where field = 'programme_months') then
+    raise exception 'ppi.it_changes has programme_months rows: the field list is not changed. Ask IT before going on';
+  end if;
+end $$;
+alter table ppi.it_changes drop constraint if exists it_changes_field_check;
+alter table ppi.it_changes add constraint it_changes_field_check check (field in (
+  'role', 'membership_type', 'university', 'study_level', 'expected_graduation', 'programme_length', 'campus_email'));
 
 create index if not exists it_changes_user_id on ppi.it_changes (user_id);
 create index if not exists it_changes_at on ppi.it_changes (at);
@@ -139,7 +152,7 @@ grant usage on schema ppi to ppi_it_panel;
 grant select on ppi.members, ppi.member_emails, ppi.member_corrections, ppi.it_changes to ppi_it_panel;
 grant select (id, user_id, choice, given, recorded_at) on ppi.member_consents to ppi_it_panel;
 grant update (verified_at, eligible, membership_type, status_override, university, study_level,
-              expected_graduation, programme_months, updated_at) on ppi.members to ppi_it_panel;
+              expected_graduation, programme_length, updated_at) on ppi.members to ppi_it_panel;
 grant update (decided_at, accepted) on ppi.member_corrections to ppi_it_panel;
 grant insert (actor_id, user_id, action, field, old_value, new_value) on ppi.it_changes to ppi_it_panel;
 
@@ -181,7 +194,7 @@ begin
             and column_name in ('id', 'user_id', 'choice', 'given', 'recorded_at'))
         or (privilege_type = 'UPDATE' and table_name = 'members'
             and column_name in ('verified_at', 'eligible', 'membership_type', 'status_override', 'university',
-                                'study_level', 'expected_graduation', 'programme_months', 'updated_at'))
+                                'study_level', 'expected_graduation', 'programme_length', 'updated_at'))
         or (privilege_type = 'UPDATE' and table_name = 'member_corrections' and column_name in ('decided_at', 'accepted'))
         or (privilege_type = 'INSERT' and table_name = 'it_changes'
             and column_name in ('actor_id', 'user_id', 'action', 'field', 'old_value', 'new_value'))));
@@ -221,7 +234,7 @@ begin
             and a.attname in ('id', 'user_id', 'choice', 'given', 'recorded_at'))
         or (p.priv = 'UPDATE' and c.relname = 'members'
             and a.attname in ('verified_at', 'eligible', 'membership_type', 'status_override', 'university',
-                              'study_level', 'expected_graduation', 'programme_months', 'updated_at'))
+                              'study_level', 'expected_graduation', 'programme_length', 'updated_at'))
         or (p.priv = 'UPDATE' and c.relname = 'member_corrections' and a.attname in ('decided_at', 'accepted'))
         or (p.priv = 'INSERT' and c.relname = 'it_changes'
             and a.attname in ('actor_id', 'user_id', 'action', 'field', 'old_value', 'new_value')));
