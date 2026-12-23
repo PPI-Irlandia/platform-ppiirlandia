@@ -22,7 +22,7 @@ RUN wget -q -O age.tar.gz "https://github.com/FiloSottile/age/releases/download/
  && /out/age --version | grep -qx "${AGE_VERSION}"
 
 # Stage 2: the job image.
-FROM docker.io/library/postgres:18.7-alpine3.25@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
+FROM docker.io/library/postgres:18.7-alpine3.25@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
 
 # apk upgrade: Alpine security fixes published after the base image was built.
 # ca-certificates: sslrootcert=system checks Neon's certificate against them.
