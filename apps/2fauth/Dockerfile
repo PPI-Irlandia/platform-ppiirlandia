@@ -12,7 +12,7 @@
 # build the official release from a pinned commit with a patched Go; Go checks
 # every dependency against go.sum. Same build command as the project's own
 # Dockerfile. Update SUPERVISORD_VERSION and SUPERVISORD_COMMIT together.
-FROM docker.io/library/golang:1.27.5-alpine3.25@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS supervisord
+FROM docker.io/library/golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS supervisord
 ARG SUPERVISORD_VERSION=v0.7.7
 ARG SUPERVISORD_COMMIT=6fd3c4c35cd977b298cfc739ea941050821c8e10
 # hadolint ignore=DL3018
