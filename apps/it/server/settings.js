@@ -6,7 +6,11 @@
 // The one secret, IT_PANEL_SECRET (Secret Manager secret ppi-ie-it-config,
 // readable only by this service's service account, guardrail MEM-15): JSON
 //   {"logtoAppId": "...", "logtoAppSecret": "...",
-//    "databaseUrl": "postgresql://ppi_it_panel:PASSWORD@HOST/logto"}
+//    "databaseUrl": "postgresql://ppi_it_panel:PASSWORD@HOST/logto",
+//    "discordWebhookUrl": "https://discord.com/api/webhooks/ID/TOKEN",
+//    "logtoHookSigningKey": "..."}
+// The last two are optional, both or neither: the sign-up alert to Discord
+// (docs/signup-alert.md). Without them the panel runs without the alert.
 // Error messages name the setting, never its value.
 
 // http:// and a database without TLS only for made-up test hosts: the
@@ -14,6 +18,9 @@
 const TEST_HOST = /^(?:[a-z0-9-]+\.)*test$|^localhost$|^127\.0\.0\.1$/;
 const APP_ID = /^[a-z0-9]{8,64}$/;
 const SECRET_TEXT = /^[\x21-\x7e]{16,256}$/;
+const DISCORD_PATH = /^\/api\/webhooks\/\d{17,20}\/[A-Za-z0-9_-]{30,100}$/;
+const HOOK_KEY = /^[A-Za-z0-9_-]{16,256}$/;
+const SECRET_KEYS = ['logtoAppId', 'logtoAppSecret', 'databaseUrl', 'discordWebhookUrl', 'logtoHookSigningKey'];
 
 export function checkOrigin(name, value) {
   if (typeof value !== 'string' || value === '') throw new Error(`${name} is not set`);
@@ -88,6 +95,27 @@ export function databaseConfig(value) {
   };
 }
 
+/**
+ * A Discord channel webhook URL as Discord shows it:
+ * https://discord.com/api/webhooks/ID/TOKEN. http:// and another host only
+ * for a made-up .test host (the end-to-end tests' fake Discord).
+ */
+export function discordWebhookUrl(value) {
+  const message = 'IT_PANEL_SECRET.discordWebhookUrl must be a Discord webhook URL (https://discord.com/api/webhooks/ID/TOKEN)';
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(message);
+  }
+  const real = url.protocol === 'https:' && url.host === 'discord.com';
+  const test = url.protocol === 'http:' && TEST_HOST.test(url.hostname);
+  if ((!real && !test) || url.href !== value || url.search || url.hash || url.username || url.password || !DISCORD_PATH.test(url.pathname)) {
+    throw new Error(message);
+  }
+  return value;
+}
+
 export function loadSecret(text) {
   let data;
   try {
@@ -96,14 +124,25 @@ export function loadSecret(text) {
     throw new Error('IT_PANEL_SECRET is not set or is not JSON');
   }
   if (typeof data !== 'object' || data === null || Array.isArray(data)) throw new Error('IT_PANEL_SECRET must be a JSON object');
-  const extra = Object.keys(data).filter((k) => !['logtoAppId', 'logtoAppSecret', 'databaseUrl'].includes(k));
+  const extra = Object.keys(data).filter((k) => !SECRET_KEYS.includes(k));
   if (extra.length) throw new Error(`IT_PANEL_SECRET has unknown keys: ${extra.join(', ')}`);
   if (!APP_ID.test(data.logtoAppId ?? '')) throw new Error('IT_PANEL_SECRET.logtoAppId must be the Logto machine-to-machine app ID');
   if (!SECRET_TEXT.test(data.logtoAppSecret ?? '')) throw new Error('IT_PANEL_SECRET.logtoAppSecret must be the app secret (16-256 printable characters)');
+  if (Object.hasOwn(data, 'discordWebhookUrl') !== Object.hasOwn(data, 'logtoHookSigningKey')) {
+    throw new Error('IT_PANEL_SECRET: discordWebhookUrl and logtoHookSigningKey go together (both or neither)');
+  }
+  let signupAlert = null;
+  if (Object.hasOwn(data, 'discordWebhookUrl')) {
+    if (typeof data.logtoHookSigningKey !== 'string' || !HOOK_KEY.test(data.logtoHookSigningKey)) {
+      throw new Error('IT_PANEL_SECRET.logtoHookSigningKey must be the signing key of the Logto webhook (16-256 letters and digits)');
+    }
+    signupAlert = Object.freeze({ discordWebhookUrl: discordWebhookUrl(data.discordWebhookUrl), hookSigningKey: data.logtoHookSigningKey });
+  }
   return Object.freeze({
     m2mAppId: data.logtoAppId,
     m2mAppSecret: data.logtoAppSecret,
     database: Object.freeze(databaseConfig(data.databaseUrl)),
+    signupAlert,
   });
 }
 

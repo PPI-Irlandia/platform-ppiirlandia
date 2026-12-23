@@ -30,12 +30,19 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
   diperlukan") are `customPhrases` in `apps/sso/config/logto.yaml`.
 - **Never:** delete accounts, give or remove `it` or `board` (Logto console,
   IT lead only), change the IT member's own account, more than 10 changes
-  per action, phone, county or `customData`.
+  per action, phone, county or `customData` (the sign-up alert only checks
+  whether `customData.noticeRead` is set).
 - **Every change is logged** in `ppi.it_changes`: who, what, old and new
   value, when; kept 1 year (lifecycle job). Each change is one database
   transaction and one Logto call; if one fails, the other is undone.
 - **One secret** (`IT_PANEL_SECRET`, Secret Manager `ppi-ie-it-config`): the
-  machine-to-machine Logto app and the `ppi_it_panel` connection string.
+  machine-to-machine Logto app and the `ppi_it_panel` connection string;
+  optionally the Discord webhook URL and the Logto webhook signing key.
+- **Sign-up alert** ([docs/signup-alert.md](docs/signup-alert.md)): Logto's
+  signed webhook calls `POST /hooks/logto`; when an account without a role
+  activates in the pendataan form, one Discord message (no personal data,
+  only the role in `server/discord.json` is pinged), once per account
+  (`ppi.signup_alerts`).
   No cookies; tokens only in the Authorization header.
 - **Logs** carry event names and counts only, never a member ID, name,
   email or value (GDPR-07).
@@ -44,13 +51,14 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
 
 | Path | What |
 | --- | --- |
-| `server/` | Node server (no framework): settings, token check, the gate and the actions (`panel.js`), Logto Management API allowlist (`logto.js`), Neon queries (`store.js`), routes and security headers |
+| `server/` | Node server (no framework): settings, token check, the gate and the actions (`panel.js`), Logto Management API allowlist (`logto.js`), Neon queries (`store.js`), routes and security headers, the sign-up alert (`signup-alert.js`, Discord role in `discord.json`) |
 | `web/` | The page (`index.html`, `main.js` → `dist/app.js`, `style.css`), bundled with the Logto browser SDK by `npm run build`. `labels.js` holds every word the page shows, as approved by the IT lead in #it-panel |
 | `deploy/env.yaml` | Plain Cloud Run settings (the deploy adds `LOGTO_APP_ID`; the secret comes from Secret Manager) |
 | `tests/unit/` | Unit tests with fake Logto and database (`npm test`) |
 | `tests/e2e/` | End-to-end tests with a real Logto, Postgres and fake users (`sh tests/run.sh`, needs Docker) |
 | `docs/setup.md` | What the admin session does, once |
 | `docs/data-map.md` | What the panel reads, changes and logs |
+| `docs/signup-alert.md` | The sign-up alert to Discord: how it works, turning it on |
 
 ## Screens
 

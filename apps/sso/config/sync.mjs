@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Applies logto.yaml (apps, API resources and permissions, roles, sign-in
-// page settings, custom sign-in page texts, Account API switches) to Logto
-// through its Management API.
+// page settings, custom sign-in page texts, Account API switches, webhooks)
+// to Logto through its Management API.
 // Never touches users, their data or role assignments, logs, connectors or
-// console accounts.
+// console accounts. Never reads, prints or changes a webhook's signing key
+// (Logto makes it; IT copies it from the console).
 //
 //   node sync.mjs --validate          check the file only (no network)
 //   node sync.mjs --check             show what would change (default)
@@ -53,6 +54,25 @@ export const IT_ONLY_PERMISSIONS = Object.freeze([
 ]);
 const itOnly = (indicator, name) => indicator === IT_PANEL_API || IT_ONLY_PERMISSIONS.includes(`${indicator} ${name}`);
 const SIGN_IN_MODES = ['SignIn', 'Register', 'SignInAndRegister'];
+/** The webhook events of Logto 1.47 (hookEvents in @logto/schemas). */
+export const HOOK_EVENTS = Object.freeze([
+  'PostRegister', 'PostSignIn', 'PostSignInAdaptiveMfaTriggered', 'PostResetPassword',
+  'User.Created', 'User.Deleted', 'User.Data.Updated', 'User.SuspensionStatus.Updated',
+  'TrustedDevice.Created', 'TrustedDevice.Deleted',
+  'Role.Created', 'Role.Deleted', 'Role.Data.Updated', 'Role.Scopes.Updated',
+  'Scope.Created', 'Scope.Deleted', 'Scope.Data.Updated',
+  'Organization.Created', 'Organization.Deleted', 'Organization.Data.Updated', 'Organization.Membership.Updated',
+  'OrganizationRole.Created', 'OrganizationRole.Deleted', 'OrganizationRole.Data.Updated', 'OrganizationRole.Scopes.Updated',
+  'OrganizationScope.Created', 'OrganizationScope.Deleted', 'OrganizationScope.Data.Updated',
+  'Identifier.Lockout', 'Message.RateLimited', 'Grant.LimitExceeded',
+]);
+/**
+ * A webhook sends the account's profile (name, email, custom data) with each
+ * user event, so it may only go to PPI's own services (GDPR, 02-gdpr.md):
+ * ppiirlandia.com and its subdomains. *.test is for the tests only (it never
+ * resolves on the internet).
+ */
+const hookHostOk = (host) => host === 'ppiirlandia.com' || host.endsWith('.ppiirlandia.com') || host.endsWith('.test');
 const MAX_FILE_BYTES = 256 * 1024;
 const REQUEST_MS = 30_000;
 
@@ -311,10 +331,10 @@ export function loadConfig(text) {
     throw new ConfigError([`not readable YAML: ${String(error.message).split('\n')[0]}`]);
   }
   const c = new Checker();
-  c.keys(raw, 'file', ['signInExperience', 'customPhrases', 'accountCenter', 'resources', 'roles', 'applications', 'remove']);
+  c.keys(raw, 'file', ['signInExperience', 'customPhrases', 'accountCenter', 'resources', 'roles', 'applications', 'hooks', 'remove']);
   if (!isObject(raw)) throw new ConfigError(c.problems);
 
-  const config = { signInExperience: undefined, customPhrases: undefined, accountCenter: undefined, resources: [], roles: [], applications: [], remove: { applications: [], roles: [], resources: [], permissions: [] } };
+  const config = { signInExperience: undefined, customPhrases: undefined, accountCenter: undefined, resources: [], roles: [], applications: [], hooks: undefined, remove: { applications: [], roles: [], resources: [], permissions: [] } };
 
   if (raw.signInExperience !== undefined) config.signInExperience = checkSignInExperience(c, raw.signInExperience, 'signInExperience');
   if (raw.customPhrases !== undefined) config.customPhrases = checkCustomPhrases(c, raw.customPhrases, 'customPhrases');
@@ -386,6 +406,23 @@ export function loadConfig(text) {
   }) ?? []).filter(Boolean);
   const appNames = config.applications.map((a) => a.name);
   if (new Set(appNames).size !== appNames.length) c.fail('applications', 'has the same name twice');
+
+  if (raw.hooks !== undefined) {
+    config.hooks = (c.list(raw.hooks, 'hooks', (h, p) => {
+      if (!c.keys(h, p, ['name', 'events', 'url', 'enabled'], ['name', 'events', 'url', 'enabled'])) return undefined;
+      const out = {
+        name: c.text(h.name, `${p}.name`, { max: 256 }),
+        events: c.list(h.events, `${p}.events`, (e, ep) => (HOOK_EVENTS.includes(e) ? e : c.fail(ep, `must be a Logto 1.47 webhook event, like User.Data.Updated`)), { max: HOOK_EVENTS.length }),
+        url: c.url(h.url, `${p}.url`),
+        enabled: c.bool(h.enabled, `${p}.enabled`),
+      };
+      if (Array.isArray(out.events) && out.events.length === 0) c.fail(`${p}.events`, 'must name at least one event');
+      if (out.url && !hookHostOk(new URL(out.url).hostname)) c.fail(`${p}.url`, 'must be on ppiirlandia.com: a webhook sends account data (name, email, custom data)');
+      return out;
+    }, { max: 10 }) ?? []).filter(Boolean);
+    const hookNames = config.hooks.map((h) => h.name);
+    if (new Set(hookNames).size !== hookNames.length) c.fail('hooks', 'has the same name twice');
+  }
 
   if (raw.remove !== undefined && c.keys(raw.remove, 'remove', ['applications', 'roles', 'resources', 'permissions'])) {
     const rm = raw.remove;
@@ -543,6 +580,10 @@ export async function sync(config, api, { apply = false, selfAppId } = {}) {
   const sie = config.signInExperience ? await api.get('/sign-in-exp') : undefined;
   const account = config.accountCenter ? await api.get('/account-center') : undefined;
   const phrases = config.customPhrases ? await api.get('/custom-phrases') : undefined;
+  // Without page settings Logto answers all webhooks. Only name, events,
+  // config.url and enabled are read; the signing key in the answer is not.
+  const hooks = config.hooks ? await api.get('/hooks') : undefined;
+  const hooksNamed = (name) => (hooks ?? []).filter((h) => h.name === name);
 
   // State the later steps need; filled in as changes run.
   const resourceIds = new Map(resources.map((r) => [r.indicator, r.id]));
@@ -574,6 +615,7 @@ export async function sync(config, api, { apply = false, selfAppId } = {}) {
     const cur = one(rolesNamed(name), 'role', name);
     if (cur && cur.type !== 'User') throw new SyncError(`remove.roles: "${name}" is a machine-to-machine role; remove it in the console if needed`);
   }
+  for (const h of config.hooks ?? []) one(hooksNamed(h.name), 'webhook', h.name);
   // Open sign-up: a default role would go to every new account, and new
   // accounts must have no role until IT verifies them (MEM-14). Roles in the
   // file are turned back to non-default below; others the script cannot fix.
@@ -748,6 +790,33 @@ export async function sync(config, api, { apply = false, selfAppId } = {}) {
       what.push(`fields ${changed.map((k) => `${k} ${wantFields[k]}`).join(', ')}`);
     }
     if (what.length) change('~', `account API: ${what.join('; ')}`, () => api.call('PATCH', '/account-center', patch));
+  }
+
+  // 5b. Webhooks, by name. Logto makes the signing key when it creates one;
+  //     the answer that carries it is dropped, never printed. Logto replaces
+  //     `config` whole, so the current one is sent with the file's url merged
+  //     in (headers set in the console stay).
+  if (config.hooks) {
+    for (const h of config.hooks) {
+      const cur = hooksNamed(h.name)[0];
+      if (!cur) {
+        change('+', `webhook "${h.name}" (${h.events.join(', ')} to ${h.url}${h.enabled ? '' : ', off'})`, async () => {
+          await api.call('POST', '/hooks', { name: h.name, events: h.events, config: { url: h.url }, enabled: h.enabled });
+        });
+        continue;
+      }
+      const patch = {};
+      const curEvents = Array.isArray(cur.events) && cur.events.length ? cur.events : cur.event ? [cur.event] : [];
+      if (!same([...curEvents].sort(), [...h.events].sort()) || cur.event) patch.events = h.events;
+      if (cur.event) patch.event = null; // the old one-event field of Logto
+      if (cur.config?.url !== h.url) patch.config = merge(isObject(cur.config) ? cur.config : {}, { url: h.url });
+      if (cur.enabled !== h.enabled) patch.enabled = h.enabled;
+      const fields = Object.keys(patch).filter((k) => k !== 'event').map((k) => (k === 'config' ? 'url' : k));
+      if (fields.length) change('~', `webhook "${h.name}": ${fields.join(', ')}`, () => api.call('PATCH', `/hooks/${cur.id}`, patch));
+    }
+    for (const h of hooks) {
+      if (!config.hooks.some((x) => x.name === h.name)) unmanaged.push(`webhook "${h.name}"`);
+    }
   }
 
   // 6. Removals, only of what the file names.

@@ -22,6 +22,7 @@ pull request ─> CI (tests, file check) ─> human merges
 | Sign-in page: sign-in mode, privacy and terms links, logo and favicon, colours, custom CSS (no external files), languages, sign-in and sign-up methods | Admin console accounts, MFA, IAP |
 | Sign-in page texts (`customPhrases`): only the texts the file names, per language; every other text stays Logto's own (English) | Languages the file does not name (listed, kept) |
 | Account API (`accountCenter`): on or off, and which fields members may use about themselves | Other Account API settings (delete-account link, passkey origins, custom CSS) |
+| Webhooks (`hooks`): name, events, address, on or off | A webhook's signing key and custom headers; webhooks the file does not name (listed, kept) |
 
 Rules the script enforces:
 
@@ -46,6 +47,13 @@ Rules the script enforces:
   gets `id-ID`). The texts are never printed, only which keys changed. A
   text may have line breaks (`\n`), as the register title does
   ([branding.md](branding.md#register-page-hint)), but no empty lines.
+- **Webhooks** are matched by name. Each call carries the account's profile
+  (name, email, custom data), so the address must be on `ppiirlandia.com`
+  (or `*.test` in the tests); the script refuses any other host. Events must
+  be Logto 1.47 webhook events. Logto makes the signing key when it creates
+  a webhook; the script never reads, prints or changes it (IT copies it from
+  the console, [signup-alert.md](../../it/docs/signup-alert.md)). Headers set
+  in the console are kept.
 - Roles are always user roles and never default roles. With sign-up open,
   the script **stops** if a role the file does not list is a default role:
   every new account would get it (MEM-14).

@@ -356,8 +356,9 @@ changed. Kept with the account (Art. 7(1)); deleted with it.
   `members.verified_at`, `eligible`, `membership_type`, `status_override`,
   `university`, `study_level`, `expected_graduation`, `programme_length`,
   `updated_at`, and `member_corrections.decided_at`, `accepted`; adds rows
-  to `it_changes` (never changes or deletes them, cannot set their time).
-  Never deletes, never changes `members.status` (the lifecycle job's). At
+  to `it_changes` (never changes or deletes them, cannot set their time);
+  adds only `user_id` to `signup_alerts` (cannot read, change or delete
+  them, cannot set their time). Never deletes, never changes `members.status` (the lifecycle job's). At
   most 3 connections.
 
 All three: no right on Logto's own tables, no `truncate`, no other role,
@@ -372,6 +373,15 @@ ID), for whom (`user_id`), what (`action`, `field`, `old_value`,
 lifecycle job deletes it. When the member's account is deleted the row stays
 but the member is taken out: `user_id`, `old_value` and `new_value` become
 empty; who, action, field and when stay.
+
+**`ppi.signup_alerts`**, the sign-up alert list
+([`sql/it-panel.sql`](../sql/it-panel.sql),
+[signup-alert.md](../../it/docs/signup-alert.md)): the account ID
+(`user_id`) and when its one Discord alert went out (`at`, set by the
+database). The IT panel adds a row the first time a new account without a
+role saves "Simpan dan aktifkan akun", and posts in Discord only when the
+row is new, so a later save never alerts again. Deleted with the account
+(database key). The Discord post itself carries no personal data.
 
 **Programme length migration (notice v1.5).** `programme_start` and
 `programme_months` were never filled; `programme_length` replaces them. Two

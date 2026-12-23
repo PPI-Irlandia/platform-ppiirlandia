@@ -127,10 +127,32 @@ gcloud secrets add-iam-policy-binding ppi-ie-it-config --project=$P \
 ```
 
 Use the Neon **direct** host, as for Logto. The server always uses TLS with a
-certificate check, accepts only the role `ppi_it_panel` and only these three
-keys, and refuses to start otherwise (the error names the key, never the
+certificate check, accepts only the role `ppi_it_panel` and only the keys
+below, and refuses to start otherwise (the error names the key, never the
 value). Nobody else gets access to this secret; the deploy account does not
 need it.
+
+**Sign-up alert to Discord** ([signup-alert.md](signup-alert.md)): two more
+keys, both or neither, added after `sso-config` has created the Logto
+webhook. The full JSON, keys in this order:
+
+```json
+{"logtoAppId":"APP_ID_FROM_3.2",
+ "logtoAppSecret":"APP_SECRET_FROM_3.2",
+ "databaseUrl":"postgresql://ppi_it_panel:PASSWORD_FROM_2@DIRECT_HOST/logto",
+ "discordWebhookUrl":"https://discord.com/api/webhooks/ID/TOKEN",
+ "logtoHookSigningKey":"SIGNING_KEY_FROM_LOGTO"}
+```
+
+- `discordWebhookUrl`: Discord, the verifiers' channel > Edit Channel >
+  Integrations > Webhooks > Copy Webhook URL. Only
+  `https://discord.com/api/webhooks/<id>/<token>` is accepted.
+- `logtoHookSigningKey`: Logto console > Webhooks > "IT panel sign-up
+  alert" > Signing key.
+
+Add it as a new version the same way (`umask 077`, file, `gcloud secrets
+versions add`, `shred -u`), then re-run `it-deploy`. Without the two keys the
+panel runs as before, without the alert.
 
 ## 5. GitHub variables (repository, not secrets)
 
@@ -209,5 +231,6 @@ date ([SSO README](../../sso/README.md#privacy-notice-versions)).
   the member sets up a new one.
 - Someone leaves IT: the IT lead removes the role `it` in the console. Their
   panel access ends at once (the server checks the role on every request).
-- Secret rotation: add a new version to `ppi-ie-it-config` (same JSON shape),
-  then re-run `it-deploy` or deploy a new revision.
+- Secret rotation: add a new version to `ppi-ie-it-config` (same JSON shape,
+  step 4), then re-run `it-deploy` or deploy a new revision. The Discord
+  webhook and the Logto signing key: [signup-alert.md](signup-alert.md).

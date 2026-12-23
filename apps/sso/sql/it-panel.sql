@@ -1,5 +1,6 @@
--- PPI Irlandia SSO: the IT change log (ppi.it_changes) and the limited role
--- of the IT panel (apps/it, it.ppiirlandia.com), ppi_it_panel. Rules:
+-- PPI Irlandia SSO: the IT change log (ppi.it_changes), the sign-up alert
+-- list (ppi.signup_alerts) and the limited role of the IT panel (apps/it,
+-- it.ppiirlandia.com), ppi_it_panel. Rules:
 -- guardrails/03-ppi-membership.md MEM-15, docs/member-data.md, privacy notice
 -- v1.4 (IT change log, kept 1 year).
 --
@@ -24,6 +25,13 @@
 -- is taken out: user_id, old_value and new_value become empty; actor_id,
 -- action, field and at stay (trigger ppi.it_changes_strip below).
 --
+-- The sign-up alert list (apps/it/docs/signup-alert.md): the account IDs that
+-- already had their one Discord alert, and when. It stops a second alert
+-- when the member saves the form again. A row goes with its account (on
+-- delete cascade from public.users). Made only once: the accounts that
+-- already activated in the form at that moment are put in, so they never get
+-- an alert late.
+--
 -- What the role can do, and nothing else:
 --   ppi.members             read; change only verified_at, eligible,
 --                           membership_type, status_override, university,
@@ -35,10 +43,12 @@
 --   ppi.it_changes          read; add (actor_id, user_id, action, field,
 --                           old_value, new_value: id and at are set by the
 --                           database, so a row cannot be back-dated)
+--   ppi.signup_alerts       add (user_id only; cannot read, change or
+--                           delete, cannot set the time)
 -- No delete anywhere, no right on ppi.member_stats or Logto's own tables, no
 -- truncate, cannot run any ppi function, not a member of any role.
 --
--- Safe to run again: the table, index and trigger are only created when
+-- Safe to run again: the tables, index and trigger are only created when
 -- missing (the function is replaced), the grants and checks are applied
 -- again, and an existing role keeps its password.
 
@@ -138,11 +148,30 @@ begin
   end if;
 end $$;
 
+-- ---------------------------------------------------- sign-up alerts --
+do $$
+begin
+  if to_regclass('ppi.signup_alerts') is null then
+    create table ppi.signup_alerts (
+      user_id text primary key references public.users (id) on delete cascade,
+      at timestamptz not null default now()
+    );
+    -- Accounts that already activated in the pendataan form (B1 saves
+    -- customData.noticeRead): no alert for them.
+    insert into ppi.signup_alerts (user_id)
+      select id from public.users where tenant_id = 'default' and custom_data ? 'noticeRead';
+  end if;
+end $$;
+
+comment on table ppi.signup_alerts is
+  'Sign-up alert to Discord (apps/it/docs/signup-alert.md): accounts that had their one alert, and when. Goes with the account.';
+
 -- ------------------------------------------------------------- grants --
 -- A new function can be run by everyone (PUBLIC) until revoked; the trigger
 -- does not need that right.
 revoke all on function ppi.it_changes_strip() from public;
 revoke all on ppi.it_changes from public;
+revoke all on ppi.signup_alerts from public;
 
 revoke all on all tables in schema ppi from ppi_it_panel;
 revoke all on all sequences in schema ppi from ppi_it_panel;
@@ -155,6 +184,7 @@ grant update (verified_at, eligible, membership_type, status_override, universit
               expected_graduation, programme_length, updated_at) on ppi.members to ppi_it_panel;
 grant update (decided_at, accepted) on ppi.member_corrections to ppi_it_panel;
 grant insert (actor_id, user_id, action, field, old_value, new_value) on ppi.it_changes to ppi_it_panel;
+grant insert (user_id) on ppi.signup_alerts to ppi_it_panel;
 
 -- Checks: the role must stay this small.
 do $$
@@ -197,7 +227,8 @@ begin
                                 'study_level', 'expected_graduation', 'programme_length', 'updated_at'))
         or (privilege_type = 'UPDATE' and table_name = 'member_corrections' and column_name in ('decided_at', 'accepted'))
         or (privilege_type = 'INSERT' and table_name = 'it_changes'
-            and column_name in ('actor_id', 'user_id', 'action', 'field', 'old_value', 'new_value'))));
+            and column_name in ('actor_id', 'user_id', 'action', 'field', 'old_value', 'new_value'))
+        or (privilege_type = 'INSERT' and table_name = 'signup_alerts' and column_name = 'user_id')));
   if problem is not null then
     raise exception 'ppi_it_panel has a column right it must not have: %', problem;
   end if;
@@ -237,7 +268,8 @@ begin
                               'study_level', 'expected_graduation', 'programme_length', 'updated_at'))
         or (p.priv = 'UPDATE' and c.relname = 'member_corrections' and a.attname in ('decided_at', 'accepted'))
         or (p.priv = 'INSERT' and c.relname = 'it_changes'
-            and a.attname in ('actor_id', 'user_id', 'action', 'field', 'old_value', 'new_value')));
+            and a.attname in ('actor_id', 'user_id', 'action', 'field', 'old_value', 'new_value'))
+        or (p.priv = 'INSERT' and c.relname = 'signup_alerts' and a.attname = 'user_id'));
   if problem is not null then
     raise exception 'ppi_it_panel can use a column it must not: %', problem;
   end if;
@@ -272,4 +304,4 @@ begin
   end if;
 end $$;
 
-\echo 'Done: ppi.it_changes ready; ppi_it_panel can use the ppi member tables as the IT panel needs, and nothing else.'
+\echo 'Done: ppi.it_changes and ppi.signup_alerts ready; ppi_it_panel can use the ppi member tables as the IT panel needs, and nothing else.'

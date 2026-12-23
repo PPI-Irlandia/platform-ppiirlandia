@@ -618,10 +618,21 @@ class SsoTests(unittest.TestCase):
     def test_44a_it_panel_role(self) -> None:
         # Before it-panel.sql the lifecycle role has no right on the log.
         self.assertEqual(query("select to_regclass('ppi.it_changes') is null"), "t")
+        # The sign-up alert list starts with the accounts that already
+        # activated in the pendataan form (customData.noticeRead).
+        query(
+            "insert into users (tenant_id, id, primary_email, custom_data) values"
+            " ('default', 'fake-sa-old', 'fake-sa-old@example.com', '{\"noticeRead\": {\"version\": \"1.5\", \"at\": \"2026-11-01T10:00:00Z\"}}'),"
+            " ('default', 'fake-sa-new', 'fake-sa-new@example.com', '{}');",
+            user="logto",
+        )
         for _ in range(2):  # safe to run again
             res = psql(sql_file("it-panel.sql"), user="logto")
-            self.assertIn("Done: ppi.it_changes ready; ppi_it_panel can use", res.stdout)
+            self.assertIn("Done: ppi.it_changes and ppi.signup_alerts ready; ppi_it_panel can use", res.stdout)
             self.assertIn("Now run lifecycle-role.sql again", res.stderr)
+            # Filled only when made: later activations are the panel's.
+            query("update users set custom_data = '{\"noticeRead\": {\"version\": \"1.5\"}}' where id = 'fake-sa-new'", user="logto")
+        self.assertEqual(query("select string_agg(user_id, ',' order by user_id) from ppi.signup_alerts where user_id like 'fake-sa-%'"), "fake-sa-old")
         psql(sql_file("lifecycle-role.sql"), user="logto")
         res = psql(sql_file("it-panel.sql"), user="logto")
         self.assertNotIn("Now run lifecycle-role.sql again", res.stderr)
@@ -651,6 +662,42 @@ class SsoTests(unittest.TestCase):
                   " where table_schema = 'ppi' and table_name = 'it_changes' and grantee in ('ppi_it_panel', 'ppi_lifecycle', 'ppi_member_data', 'PUBLIC')"),
             "ppi_it_panel SELECT,ppi_lifecycle DELETE",
         )
+        # ppi.signup_alerts: the panel may only add an account ID.
+        self.assertEqual(
+            query(
+                "select string_agg(grantee || ' ' || column_name || ' ' || privilege_type, ',' order by grantee, column_name, privilege_type)"
+                " from information_schema.column_privileges where table_schema = 'ppi' and table_name = 'signup_alerts'"
+                " and grantee in ('ppi_it_panel', 'ppi_lifecycle', 'ppi_member_data', 'PUBLIC')"
+            ),
+            "ppi_it_panel user_id INSERT",
+        )
+        self.assertEqual(
+            query("select count(*) from information_schema.role_table_grants where table_schema = 'ppi' and table_name = 'signup_alerts'"
+                  " and grantee in ('ppi_it_panel', 'ppi_lifecycle', 'ppi_member_data', 'PUBLIC')"),
+            "0",
+        )
+        # The panel's claim (apps/it/server/store.js): once, then nothing.
+        for _ in range(2):
+            psql("insert into ppi.signup_alerts (user_id) values ('fake-sa-new') on conflict do nothing", user="ppi_it_panel")
+        self.assertEqual(query("select count(*) from ppi.signup_alerts where user_id = 'fake-sa-new'"), "1")
+        for sql in (
+            "select count(*) from ppi.signup_alerts",
+            "insert into ppi.signup_alerts (user_id) values ('fake-sa-x') returning at",
+            "insert into ppi.signup_alerts (user_id, at) values ('fake-sa-x', now() - interval '1 year')",
+            "update ppi.signup_alerts set at = now()",
+            "delete from ppi.signup_alerts",
+            "truncate ppi.signup_alerts",
+        ):
+            res = psql(sql, user="ppi_it_panel", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn("permission denied", res.stderr, sql)
+        # Only Logto accounts: an unknown ID is refused.
+        res = psql("insert into ppi.signup_alerts (user_id) values ('fake-sa-none') on conflict do nothing", user="ppi_it_panel", check=False)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("signup_alerts_user_id_fkey", res.stderr)
+        # The row goes with the account.
+        query("delete from users where id in ('fake-sa-old', 'fake-sa-new')", user="logto")
+        self.assertEqual(query("select count(*) from ppi.signup_alerts where user_id like 'fake-sa-%'"), "0")
         query(
             "insert into users (tenant_id, id, primary_email) values ('default', 'fake-it-a', 'fake-it-a@example.com');"
             "insert into ppi.members (user_id, source) values ('fake-it-a', 'self_signup');"
@@ -731,6 +778,7 @@ class SsoTests(unittest.TestCase):
             ("grant delete on ppi.member_stats to public;", "can delete or write where it must not: member_stats"),
             ("grant select (version) on ppi.member_consents to public;", "can use a column it must not: member_consents.version SELECT"),
             ("grant update (status) on ppi.members to public;", "can use a column it must not: members.status UPDATE"),
+            ("grant insert (at) on ppi.signup_alerts to public;", "can use a column it must not: signup_alerts.at INSERT"),
         ):
             psql(widen, user="logto")
             try:
@@ -1109,6 +1157,12 @@ class SsoTests(unittest.TestCase):
         self.assertIn("+ sign-in page texts id-ID: description.enter_passcode, step_up.verify_your_identity, step_up.enter_verification_code_description", out)
         self.assertNotIn("Kode E2E", out)
         self.assertNotIn("E2E verify", out)
+        # Webhook: made by name, off (never delivered here); Logto made its key.
+        self.assertIn('+ webhook "E2E hook" (User.Data.Updated to https://it.sso.test/hooks/logto, off)', out)
+        self.assertEqual(
+            query("select events::text || ' ' || (config->>'url') || ' ' || enabled || ' ' || (length(signing_key) > 20) from hooks where tenant_id = 'default' and name = 'E2E hook'"),
+            '["User.Data.Updated"] https://it.sso.test/hooks/logto false true',
+        )
         for lng, tag, text, title in (
             ("id-ID", "id-ID", "Kode E2E dikirim ke {{address}} {{target}}.", "Verifikasi E2E"),
             ("id", "id-ID", "Kode E2E dikirim ke {{address}} {{target}}.", "Verifikasi E2E"),  # a browser that says only "id"
@@ -1164,6 +1218,8 @@ class SsoTests(unittest.TestCase):
         self.assertIn("~ sign-in page texts en: description.create_your_account, description.enter_passcode", out)
         self.assertIn("~ sign-in page texts id-ID: description.create_your_account, description.enter_passcode", out)
         self.assertIn("step_up.verify_your_identity, step_up.enter_verification_code_description", out)
+        self.assertIn('+ webhook "IT panel sign-up alert" (User.Data.Updated to https://it.ppiirlandia.com/hooks/logto)', out)
+        self.assertIn('webhook "E2E hook"', out)
         self.assertNotIn("Example of a university email", out)
         self.assertNotIn("Verifikasi tambahan", out)
         self.assertNotIn("Active students", out)
@@ -1192,6 +1248,9 @@ class SsoTests(unittest.TestCase):
     def test_78_config_secret_never_printed(self) -> None:
         self.assertTrue(S.sync_output, "the config tests ran")
         self.assertNotIn(S.config_secret, S.sync_output)
+        key = query("select signing_key from hooks where tenant_id = 'default' and name = 'E2E hook'")
+        self.assertTrue(len(key) > 20)
+        self.assertNotIn(key, S.sync_output, "the webhook signing key is never printed")
         self.assertNotRegex(S.sync_output, r"eyJ[A-Za-z0-9_-]{10,}\.", "no access token")
 
     # ------------------------------------------ KPU import tool (tools/import) --
@@ -1873,6 +1932,7 @@ def config_snapshot() -> str:
         " union all select 'e ' || color::text || coalesce(terms_of_use_url, '') || sign_in_mode from sign_in_experiences where tenant_id = 'default'"
         " union all select 'c ' || tenant_id || ' ' || enabled || ' ' || fields::text from account_centers"
         " union all select 'cp ' || language_tag || ' ' || translation::text from custom_phrases where tenant_id = 'default'"
+        " union all select 'h ' || name || ' ' || events::text || config::text || enabled || signing_key from hooks where tenant_id = 'default'"
         ") t"
     )
 
