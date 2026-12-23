@@ -18,9 +18,15 @@ customPhrases:
   en:
     description:
       enter_passcode: "E2E code sent to {{address}} {{target}}."
+    step_up:
+      verify_your_identity: "E2E verify"
+      enter_verification_code_description: "E2E code sent to {{identifier}}."
   id-ID:
     description:
       enter_passcode: "Kode E2E dikirim ke {{address}} {{target}}."
+    step_up:
+      verify_your_identity: "Verifikasi E2E"
+      enter_verification_code_description: "Kode E2E dikirim ke {{identifier}}."
 
 resources:
   - name: E2E apps
