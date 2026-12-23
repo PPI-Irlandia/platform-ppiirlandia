@@ -608,16 +608,17 @@ class ItPanelTests(unittest.TestCase):
             "insert into ppi.members (user_id, source, verified_at, eligible) values"
             " (:'waiting', 'self_signup', null, false), (:'waiting_in_list', 'self_signup', null, false);\n"
             "insert into ppi.members (user_id, source, verified_at, eligible, membership_type, university, study_level,"
-            " expected_graduation, programme_months) values"
-            " (:'student', 'imported', now(), true, 'biasa', 'Fake University Dublin', 'master', '2027-09-01', 24),"
-            " (:'alumni', 'imported', now(), true, 'biasa', 'Fake University Cork', 'bachelor', '2024-06-01', 48),"
-            " (:'it_totp', 'imported', now(), true, 'biasa', 'Fake University Galway', 'phd', '2028-09-01', 48);\n"
+            " expected_graduation, programme_length) values"
+            " (:'student', 'imported', now(), true, 'biasa', 'Fake University Dublin', 'master', '2027-09-01', '1_year_or_more'),"
+            " (:'alumni', 'imported', now(), true, 'biasa', 'Fake University Cork', 'bachelor', '2024-06-01', '1_year_or_more'),"
+            " (:'it_totp', 'imported', now(), true, 'biasa', 'Fake University Galway', 'phd', '2028-09-01', '1_year_or_more');\n"
             "insert into ppi.member_emails (email, user_id, kind, source, verified_at) values"
             " ('fake.alumni@example.test', :'alumni', 'campus', 'imported', now());\n"
             "insert into ppi.member_consents (user_id, choice, given, version, recorded_at) values"
             " (:'alumni', 'alumniNetwork', true, '1.4', now());\n"
             "insert into ppi.member_corrections (user_id, field, proposed) values"
             " (:'student', 'expected_graduation', '2028-06'),"
+            " (:'student', 'programme_length', 'under_1_year'),"
             " (:'alumni', 'campus_email', 'fake.alumni.new@example.test'),"
             " (:'it_totp', 'university', 'Fake University Limerick');\n",
             ids(),
@@ -665,7 +666,7 @@ class ItPanelTests(unittest.TestCase):
         student = members[S.users["student"]["id"]]
         self.assertEqual((student["role"], student["roles"], student["verified"], student["membershipType"], student["override"]),
                          ("student", ["student"], True, "biasa", False))
-        self.assertEqual(student["expectedGraduation"], "2027-09")
+        self.assertEqual((student["expectedGraduation"], student["programmeLength"]), ("2027-09", "1_year_or_more"))
         alumni = members[S.users["alumni"]["id"]]
         self.assertEqual((alumni["role"], sorted(alumni["roles"]), alumni["alumniConsent"]), ("alumni", ["alumni", "board"], True))
         self.assertFalse(student["alumniConsent"])
@@ -678,6 +679,8 @@ class ItPanelTests(unittest.TestCase):
         self.assertEqual((grad["current"], grad["proposed"], grad["panel"]), ("2027-09", "2028-06", True))
         campus = corrections[S.corrections["alumni:campus_email"]]
         self.assertEqual((campus["current"], campus["panel"]), ("fake.alumni@example.test", False))
+        length = corrections[S.corrections["student:programme_length"]]
+        self.assertEqual((length["current"], length["proposed"], length["panel"]), ("1_year_or_more", "under_1_year", True))
         self.assertEqual(ok(token, "/api/changes")["changes"], [])
 
     def test_21_token_without_the_authenticator_code_is_refused(self) -> None:
@@ -798,9 +801,20 @@ class ItPanelTests(unittest.TestCase):
         decided = {r["id"]: r for r in rows("select id, decided_at is not null as decided, accepted from ppi.member_corrections")}
         self.assertEqual((decided[grad]["decided"], decided[grad]["accepted"]), (True, True))
         self.assertEqual((decided[campus]["decided"], decided[campus]["accepted"]), (False, None))
-        log = rows("select action, field, old_value, new_value from ppi.it_changes where user_id = :'student' and action like '%correction'", ids())
-        self.assertEqual(log, [{"action": "accept_correction", "field": "expected_graduation", "old_value": "2027-09", "new_value": "2028-06"}])
         self.assertEqual(results(token, "/api/decide", {"accept": False, "items": [{"id": grad}]}), ["changed"])
+        # Programme length (privacy notice v1.5): refused, then a new one accepted.
+        length = S.corrections["student:programme_length"]
+        self.assertEqual(results(token, "/api/decide", {"accept": False, "items": [{"id": length}]}), ["ok"])
+        self.assertEqual(rows("select programme_length from ppi.members where user_id = :'student'", ids()), [{"programme_length": "1_year_or_more"}])
+        again = rows("insert into ppi.member_corrections (user_id, field, proposed) values (:'student', 'programme_length', 'under_1_year') returning id", ids())[0]["id"]
+        self.assertEqual(results(token, "/api/decide", {"accept": True, "items": [{"id": again}]}), ["ok"])
+        self.assertEqual(rows("select programme_length from ppi.members where user_id = :'student'", ids()), [{"programme_length": "under_1_year"}])
+        log = rows("select action, field, old_value, new_value from ppi.it_changes where user_id = :'student' and action like '%correction' order by id", ids())
+        self.assertEqual(log, [
+            {"action": "accept_correction", "field": "expected_graduation", "old_value": "2027-09", "new_value": "2028-06"},
+            {"action": "refuse_correction", "field": "programme_length", "old_value": "1_year_or_more", "new_value": "under_1_year"},
+            {"action": "accept_correction", "field": "programme_length", "old_value": "1_year_or_more", "new_value": "under_1_year"},
+        ])
 
     def test_34_it_and_board_are_out_of_reach(self) -> None:
         token = token_for("it_totp")

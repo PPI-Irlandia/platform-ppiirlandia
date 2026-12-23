@@ -124,7 +124,7 @@ export class FakeNeon {
       if (member(x.user_id)) continue;
       s.members.push({
         user_id: x.user_id, source: 'self_signup', verified: x.verified, eligible: false, membership_type: null, university: null,
-        study_level: null, expected_graduation: null, programme_months: null, status: 'active', status_override: false, ireland_due: true,
+        study_level: null, expected_graduation: null, programme_length: null, status: 'active', status_override: false, ireland_due: true,
       });
       r.members_added += 1;
     }
@@ -148,7 +148,7 @@ export class FakeNeon {
     for (const x of n.study) {
       const m = member(x.user_id);
       if (!m) continue;
-      for (const k of ['university', 'study_level']) if (k in x) m[k] = x[k];
+      for (const k of ['university', 'study_level', 'programme_length']) if (k in x) m[k] = x[k];
       if ('expected_graduation' in x) m.expected_graduation = x.expected_graduation.slice(0, 7);
       r.study_updated += 1;
     }

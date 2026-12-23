@@ -31,7 +31,7 @@ test('counties: the 26 of Ireland, exact names', () => {
 test('a new member is asked everything, nothing is pre-ticked', () => {
   for (const empty of [undefined, null, {}, [], 'text']) {
     assert.deepEqual(whatToAsk(empty), {
-      firstTime: true, acknowledge: true, details: true, items: ['phone', 'county'],
+      firstTime: true, acknowledge: true, details: true, programme: true, items: ['phone', 'county'],
     });
     const choices = readChoices(empty);
     assert.equal(choices.phone.given, false);
@@ -52,7 +52,8 @@ test('acknowledging only: optional items recorded as not given, no values', () =
       county: { given: false, version: NOTICE_VERSION, at: T1 },
     },
   });
-  assert.deepEqual(whatToAsk(data), { firstTime: false, acknowledge: false, details: false, items: [] });
+  // The programme length is required: still missing, so still asked.
+  assert.deepEqual(whatToAsk(data), { firstTime: false, acknowledge: false, details: false, programme: true, items: [] });
 });
 
 test('giving both, then changing a value keeps the original consent record', () => {
@@ -124,44 +125,44 @@ test('a later notice version shows only what is new (MEM-01)', () => {
     consents: { county: { given: true, version: '1.0', at: T1 } },
     county: 'Cork',
   };
-  assert.deepEqual(whatToAsk(older), { firstTime: false, acknowledge: true, details: true, items: ['phone'] });
-  const done = applyChanges(older, { acknowledge: true, choices: { phone: { given: false } } }, T2);
-  assert.deepEqual(whatToAsk(done), { firstTime: false, acknowledge: false, details: false, items: [] });
+  assert.deepEqual(whatToAsk(older), { firstTime: false, acknowledge: true, details: true, programme: true, items: ['phone'] });
+  const done = applyChanges(older, {
+    acknowledge: true,
+    choices: { phone: { given: false } },
+    study: { university: 'Fake University Dublin', studyLevel: 'master', expectedGraduation: '2027-09', programmeLength: '1_year_or_more' },
+  }, T2);
+  assert.deepEqual(whatToAsk(done), { firstTime: false, acknowledge: false, details: false, programme: false, items: [] });
   // The earlier county consent and value stay as they were.
   assert.deepEqual(done.consents.county, older.consents.county);
   assert.equal(done.county, older.county);
 });
 
-test('v1.4 only added the IT change log: a v1.3 reader is asked to acknowledge, nothing else', () => {
-  const read13 = {
-    schema: 1,
-    noticeRead: { version: '1.3', at: T1 },
-    consents: { phone: { given: true, version: '1.3', at: T1 }, county: { given: false, version: '1.3', at: T1 } },
-    phone: '+353870000000',
-  };
-  assert.deepEqual(whatToAsk(read13), { firstTime: false, acknowledge: true, details: false, items: [] });
-  const done = applyChanges(read13, { acknowledge: true }, T2);
-  assert.deepEqual(done.noticeRead, { version: '1.4', at: T2 });
-  assert.deepEqual(whatToAsk(done), { firstTime: false, acknowledge: false, details: false, items: [] });
-  // Consents given under v1.3 keep their own version and time.
-  assert.deepEqual(done.consents, read13.consents);
-  assert.equal(done.phone, read13.phone);
+// As a v1.2 to v1.4 reader's customData looks: study details in the display copy.
+const readBefore = (version) => ({
+  schema: 1,
+  noticeRead: { version, at: T1 },
+  consents: { phone: { given: true, version, at: T1 }, county: { given: false, version, at: T1 } },
+  phone: '+353870000000',
+  display: { campusEmail: 'fake.member@tcd.ie', university: 'Fake University Dublin', studyLevel: 'master', expectedGraduation: '2027-09', at: T1 },
 });
 
-test('v1.3 only added a service provider: a v1.2 reader is asked to acknowledge, nothing else', () => {
-  const read12 = {
-    schema: 1,
-    noticeRead: { version: '1.2', at: T1 },
-    consents: { phone: { given: true, version: '1.2', at: T1 }, county: { given: false, version: '1.2', at: T1 } },
-    phone: '+353870000000',
-  };
-  assert.deepEqual(whatToAsk(read12), { firstTime: false, acknowledge: true, details: false, items: [] });
-  const done = applyChanges(read12, { acknowledge: true }, T2);
-  assert.deepEqual(done.noticeRead, { version: NOTICE_VERSION, at: T2 });
-  assert.deepEqual(whatToAsk(done), { firstTime: false, acknowledge: false, details: false, items: [] });
-  // Consents given under v1.2 keep their own version and time.
-  assert.deepEqual(done.consents, read12.consents);
-  assert.equal(done.phone, read12.phone);
+test('v1.5 added the programme length: a v1.2 to v1.4 reader is asked it and the acknowledgement, nothing else', () => {
+  for (const version of ['1.2', '1.3', '1.4']) {
+    const before = readBefore(version);
+    assert.deepEqual(whatToAsk(before), { firstTime: false, acknowledge: true, details: false, programme: true, items: [] }, version);
+    const done = applyChanges(before, { acknowledge: true, study: { programmeLength: 'under_1_year' } }, T2);
+    assert.deepEqual(done.noticeRead, { version: NOTICE_VERSION, at: T2 });
+    assert.deepEqual(whatToAsk(done), { firstTime: false, acknowledge: false, details: false, programme: false, items: [] }, version);
+    // A first answer goes straight into the display copy; nothing else changes.
+    assert.deepEqual(done.display, { ...before.display, programmeLength: 'under_1_year', at: T2 });
+    assert.ok(!('requests' in done));
+    // Consents given under the earlier version keep their own version and time.
+    assert.deepEqual(done.consents, before.consents);
+    assert.equal(done.phone, before.phone);
+  }
+  // Acknowledging without answering leaves the question open (it is required).
+  const skipped = applyChanges(readBefore('1.4'), { acknowledge: true }, T2);
+  assert.equal(whatToAsk(skipped).programme, true);
 });
 
 test('v1.2 widened the phone purpose: a yes from v1.0 is asked again, a no is not', () => {

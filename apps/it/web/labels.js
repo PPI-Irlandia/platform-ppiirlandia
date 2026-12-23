@@ -49,7 +49,7 @@ export const EMPTY = Object.freeze({
 
 export const COLUMNS = Object.freeze({
   pending: ['Nama', 'Email', 'Mendaftar', 'Batas verifikasi'],
-  members: ['Nama', 'Email masuk', 'Peran', 'Universitas', 'Jenjang', 'Perkiraan lulus', 'Jenis keanggotaan', 'Status'],
+  members: ['Nama', 'Email masuk', 'Peran', 'Universitas', 'Jenjang', 'Perkiraan lulus', 'Lama program studi', 'Jenis keanggotaan', 'Status'],
   corrections: ['Nama', 'Data', 'Sekarang', 'Diminta', 'Tanggal permintaan'],
   changes: ['Waktu', 'Oleh', 'Tindakan', 'Anggota', 'Data', 'Sebelumnya', 'Sesudahnya'],
 });
@@ -97,6 +97,13 @@ export const LEVEL_LABELS = Object.freeze({
   other: 'Lainnya',
 });
 
+/** Lama program studi: the two choices, word for word from privacy notice
+ * v1.5 (B1). */
+export const PROGRAMME_LABELS = Object.freeze({
+  under_1_year: 'Kurang dari 1 tahun akademik',
+  '1_year_or_more': '1 tahun akademik atau lebih',
+});
+
 export const TYPE_LABELS = Object.freeze({ biasa: 'Anggota Biasa', luar_biasa: 'Anggota Luar Biasa' });
 export const NO_TYPE = 'Belum ditentukan';
 
@@ -110,7 +117,7 @@ export const STATUS_LABELS = Object.freeze({
 export const FIELD_LABELS = Object.freeze({
   study_level: 'Jenjang studi',
   expected_graduation: 'Perkiraan lulus',
-  programme_months: 'Lama program (bulan)',
+  programme_length: 'Lama program studi',
   university: 'Universitas',
   campus_email: 'Email kampus',
   role: 'Peran',
@@ -166,6 +173,7 @@ export function rolesText(roles) {
 export const typeLabel = (type) => (type ? TYPE_LABELS[type] ?? String(type) : NO_TYPE);
 export const statusLabel = (status) => STATUS_LABELS[status] ?? String(status ?? DASH);
 export const levelLabel = (level) => (level ? LEVEL_LABELS[level] ?? String(level) : DASH);
+export const programmeLabel = (length) => (length ? PROGRAMME_LABELS[length] ?? String(length) : DASH);
 export const fieldLabel = (field) => FIELD_LABELS[field] ?? String(field ?? DASH);
 export const actionLabel = (action) => ACTION_LABELS[action] ?? String(action);
 
@@ -177,6 +185,7 @@ export function valueText(field, value) {
     case 'membership_type': return typeLabel(value);
     case 'study_level': return levelLabel(value);
     case 'expected_graduation': return formatMonth(value);
+    case 'programme_length': return programmeLabel(value);
     default: return String(value);
   }
 }

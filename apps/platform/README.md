@@ -24,9 +24,9 @@ browser ──sign in (PKCE, scopes custom_data email roles)──> sso.ppiirlan
   county (never pre-filled) and the acknowledgement; a later version shows
   only what is new. "Tidak sekarang" signs out. Pengaturan
   (`/akun/pengaturan`) changes all of it, and switches the sign-in email
-  (part D). A later graduation or a different study level waits for IT
-  (MEM-02). The information bar (part C) shows once per browser. Wording: the
-  approved notice v1.4, word for word (`tests/unit/wording.test.js`). Data
+  (part D). A later graduation, a different study level or a different
+  programme length (notice v1.5) waits for IT (MEM-02). The information bar (part C) shows once per browser. Wording: the
+  approved notice v1.5, word for word (`tests/unit/wording.test.js`). Data
   model: [member-data.md](../sso/docs/member-data.md).
 - **No database, no secrets, no cookies.** Who sees what lives in Logto:
   roles and their permissions ([docs/access-rules.md](docs/access-rules.md)).

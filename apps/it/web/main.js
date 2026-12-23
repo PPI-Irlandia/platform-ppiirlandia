@@ -14,7 +14,7 @@ import {
   ACCEPT_CONFIRM, ALL, BUTTONS, COLUMNS, EMPTY, HEADINGS, INTROS, MANUAL_BADGE, MAX_CHANGES, MESSAGES, OUTSIDE_LIST,
   PANEL_ROLES, REFUSE_CONFIRM, TABS, TYPE_LABELS,
   actionLabel, approveConfirm, bulkRoleText, failureText, fieldLabel, formatDate, formatDateTime, formatMonth,
-  levelLabel, resultText, roleLabel, rolesText, selectedText, statusLabel, tabText, typeLabel, valueText,
+  levelLabel, programmeLabel, resultText, roleLabel, rolesText, selectedText, statusLabel, tabText, typeLabel, valueText,
 } from './labels.js';
 
 const ACR_MFA = 'urn:logto:acr:mfa';
@@ -358,6 +358,7 @@ function renderMembers() {
     h('td', {}, m.university ?? '—'),
     h('td', {}, levelLabel(m.studyLevel)),
     h('td', {}, formatMonth(m.expectedGraduation)),
+    h('td', {}, programmeLabel(m.programmeLength)),
     h('td', {}, typeLabel(m.membershipType), m.override ? h('span', { class: 'badge' }, MANUAL_BADGE) : null),
     h('td', {}, statusLabel(m.status)))), { select: true }));
   const open = state.members.find((m) => m.userId === state.openMember);

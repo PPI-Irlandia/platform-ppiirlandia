@@ -490,20 +490,23 @@ class PlatformTests(unittest.TestCase):
         self.assertIn("name", me, "the member sees and changes their own name (MEM-02)")
 
         device = "2026-12-21T10:00:00.000Z"
-        # The pendataan form (B1, notice v1.2): name, display copy, a later
-        # graduation waiting for IT, the alternative email, phone and county,
-        # all in one save (apps/sso/docs/member-data.md, sections 1b and 2).
+        # The pendataan form (B1, notice v1.5): name, display copy with the
+        # programme length, a later graduation and a different programme
+        # length waiting for IT, the alternative email, phone and county, all
+        # in one save (apps/sso/docs/member-data.md, sections 1b and 2).
         given = {
             "schema": 1,
-            "noticeRead": {"version": "1.2", "at": device},
-            "consents": {"phone": {"given": True, "version": "1.2", "at": device},
-                         "county": {"given": True, "version": "1.2", "at": device}},
+            "noticeRead": {"version": "1.5", "at": device},
+            "consents": {"phone": {"given": True, "version": "1.5", "at": device},
+                         "county": {"given": True, "version": "1.5", "at": device}},
             "phone": "+353870000000",
             "county": "Cork",
             "alternativeEmail": {"address": "fake.student@example.test", "at": device},
             "display": {"campusEmail": "fake.student@example.test", "university": "Fake University Dublin",
-                        "studyLevel": "master", "expectedGraduation": "2027-09", "at": device},
-            "requests": {"expectedGraduation": {"value": "2028-06", "at": device}},
+                        "studyLevel": "master", "expectedGraduation": "2027-09",
+                        "programmeLength": "1_year_or_more", "at": device},
+            "requests": {"expectedGraduation": {"value": "2028-06", "at": device},
+                         "programmeLength": {"value": "under_1_year", "at": device}},
         }
         before_ms = time.time() * 1000
         status, _, saved = my_account(token, "PATCH", {"customData": given, "name": "Fake Student Renamed"}, origin=PUBLIC_URL)
@@ -519,7 +522,7 @@ class PlatformTests(unittest.TestCase):
 
         withdrawn = json.loads(json.dumps(given))
         del withdrawn["phone"]
-        withdrawn["consents"]["phone"] = {"given": False, "version": "1.2", "at": "2026-12-22T10:00:00.000Z"}
+        withdrawn["consents"]["phone"] = {"given": False, "version": "1.5", "at": "2026-12-22T10:00:00.000Z"}
         status, _, saved = my_account(token, "PATCH", {"customData": withdrawn})
         self.assertEqual(status, 200, saved)
         user = mgmt("GET", f"/users/{S.users['fake-student']}")

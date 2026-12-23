@@ -12,7 +12,7 @@ export class CommitError extends Error {}
  * those live in Logto and the panel never reads them). */
 const MEMBER_COLUMNS = `m.user_id, m.source, m.verified_at, m.eligible, m.membership_type, m.status_override,
   m.university, m.study_level, to_char(m.expected_graduation, 'YYYY-MM') as expected_graduation,
-  m.programme_months, m.status, m.delete_after, m.created_at, m.updated_at`;
+  m.programme_length, m.status, m.delete_after, m.created_at, m.updated_at`;
 
 function member(row) {
   return row && {
@@ -25,7 +25,7 @@ function member(row) {
     university: row.university,
     studyLevel: row.study_level,
     expectedGraduation: row.expected_graduation,
-    programmeMonths: row.programme_months,
+    programmeLength: row.programme_length,
     status: row.status,
     deleteAfter: row.delete_after,
     createdAt: row.created_at,
@@ -41,7 +41,7 @@ const CORRECTION_COLUMNS = Object.freeze({
   university: 'university = $2',
   study_level: 'study_level = $2',
   expected_graduation: "expected_graduation = ($2 || '-01')::date",
-  programme_months: 'programme_months = $2::smallint',
+  programme_length: 'programme_length = $2',
 });
 
 function transactionApi(client) {
@@ -133,7 +133,7 @@ export function createStore(database, { Pool = pg.Pool } = {}) {
           case c.field when 'university' then m.university
                        when 'study_level' then m.study_level
                        when 'expected_graduation' then to_char(m.expected_graduation, 'YYYY-MM')
-                       when 'programme_months' then m.programme_months::text
+                       when 'programme_length' then m.programme_length
                        when 'campus_email' then (select e.email from ppi.member_emails e where e.user_id = c.user_id and e.kind = 'campus')
           end as current
         from ppi.member_corrections c join ppi.members m using (user_id)

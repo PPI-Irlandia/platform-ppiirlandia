@@ -18,6 +18,8 @@ export const MAX_CHANGES = 10;
 /** Unverified self sign-ups are deleted 3 months after sign-up (lifecycle job). */
 export const UNVERIFIED_MONTHS = 3;
 export const LEVELS = Object.freeze(['foundation', 'bachelor', 'master', 'phd', 'other']);
+/** Lama program studi (privacy notice v1.5): a category, never months. */
+export const PROGRAMME_LENGTHS = Object.freeze(['under_1_year', '1_year_or_more']);
 export const TYPES = Object.freeze(['biasa', 'luar_biasa']);
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const USER_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -77,7 +79,7 @@ export function correctionValue(field, proposed) {
   switch (field) {
     case 'study_level': return LEVELS.includes(proposed) ? proposed : null;
     case 'expected_graduation': return MONTH.test(proposed) ? proposed : null;
-    case 'programme_months': return /^[1-9][0-9]{0,2}$/.test(proposed) && Number(proposed) <= 120 ? proposed : null;
+    case 'programme_length': return PROGRAMME_LENGTHS.includes(proposed) ? proposed : null;
     case 'university': return proposed.trim() === proposed && proposed.length >= 1 && proposed.length <= 200 && !CONTROL.test(proposed) ? proposed : null;
     default: return null; // campus_email: SQL in the admin session (docs/corrections.md)
   }
@@ -203,7 +205,7 @@ export function createPanel({ verify, logto, store, domains, log }) {
           university: m.university,
           studyLevel: m.studyLevel,
           expectedGraduation: m.expectedGraduation,
-          programmeMonths: m.programmeMonths,
+          programmeLength: m.programmeLength,
           membershipType: m.membershipType,
           override: m.override,
           status: m.status,
@@ -365,7 +367,7 @@ export function createPanel({ verify, logto, store, domains, log }) {
             const old = c.field === 'university' ? m.university
               : c.field === 'study_level' ? m.studyLevel
                 : c.field === 'expected_graduation' ? m.expectedGraduation
-                  : m.programmeMonths === null ? null : String(m.programmeMonths);
+                  : m.programmeLength;
             if (accept) {
               const value = correctionValue(c.field, c.proposed);
               if (value === null) throw new PanelError(409, 'invalid_value');

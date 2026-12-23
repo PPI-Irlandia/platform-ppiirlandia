@@ -13,7 +13,7 @@ Controller: PPI Irlandia. Contact for data questions: ppi.irlandia@ppi.id
 
 Member data model and lawful basis: [member-data.md](../../sso/docs/member-data.md)
 (this service follows it; it has no data model of its own).
-Wording shown to members: [privacy notice v1.4](../../sso/docs/privacy-notice/v1.4.md),
+Wording shown to members: [privacy notice v1.5](../../sso/docs/privacy-notice/v1.5.md),
 parts B1, B3, C, D and E, word for word (guardrail MEM-01).
 
 ## Personal data held by this service: none
@@ -65,8 +65,8 @@ All in Logto, for the signed-in member only. Shape and rules:
 | --- | --- | --- | --- | --- |
 | Name | `name` | Art. 6(1)(f), membership administration (notice section 2) | The member, straight away (MEM-02) | Required. Pre-filled |
 | Sign-in email | `primaryEmail` | Art. 6(1)(f) | The member, with the switcher (part D): a code to the current address, then a code to the new one | Read to show it and to choose the reminder. Never written to `customData` |
-| Study details for display: campus email, university, study level, expected graduation | `customData.display` | Art. 6(1)(f) | The import tool (from verification data), the member (straight away, see the next row), the lifecycle job | **Not official**: Neon is. Pre-fills B1 and Pengaturan. Programme length and the campus email are not editable here |
-| Changes that wait for IT: a later expected graduation, a different study level | `customData.requests` | Art. 6(1)(f) | The member asks; the lifecycle job queues them, IT decides | MEM-02, notice v1.2 section 4. The page shows "Menunggu pemeriksaan tim IT" and what applies now |
+| Study details for display: campus email, university, study level, expected graduation, programme length (notice v1.5) | `customData.display` | Art. 6(1)(f) | The import tool (from verification data), the member (straight away, see the next row), the lifecycle job | **Not official**: Neon is. Pre-fills B1 and Pengaturan. The campus email is not editable here |
+| Changes that wait for IT: a later expected graduation, a different study level, a different programme length | `customData.requests` | Art. 6(1)(f) | The member asks; the lifecycle job queues them, IT decides | MEM-02, notice v1.2 section 4 (programme length since v1.5). The page shows "Menunggu pemeriksaan tim IT" and what applies now |
 | Alternative email | `customData.alternativeEmail` | Art. 6(1)(f), optional | The member, after typing the code Logto sent to it | Not proof (anyone can write their own `customData`). It can become the sign-in email only after the campus email is verified (the account has a role). The page cannot see other accounts: when another account signs in with the address, Logto refuses the switch and the page says so; duplicates with other accounts' alternative emails are the lifecycle job's check ([member-data.md](../../sso/docs/member-data.md), "Emails are unique across accounts") |
 | `noticeRead` (notice version, device time) | `customData` | Art. 6(1)(f), record that the notice was shown | The member, by ticking "Saya telah membaca…" | An acknowledgement, not consent (MEM-02) |
 | `consents.phone`, `consents.county` (given yes/no, notice version, device time) | `customData` | Art. 7(1), proof of consent | The member | Kept with the account. v1.2 widened the phone purpose ("... dan verifikasi akun"), so a phone consent given before v1.2 is asked again; not ticked means withdrawn |
@@ -90,9 +90,11 @@ Logto's userinfo endpoint, in memory only).
 the expected graduation in the display copy, while the campus email is the
 sign-in email; without a date, whenever it is.
 
-Programme length and the campus email are corrected by IT: "Periksa dan
-perbaiki data saya" in Pengaturan opens an email to ppi.irlandia@ppi.id with a
-fixed subject and an empty form; the page puts no personal data in the link.
+The campus email is corrected by IT: "Periksa dan perbaiki data saya" in
+Pengaturan opens an email to ppi.irlandia@ppi.id with a fixed subject and an
+empty form; the page puts no personal data in the link. The programme length is a required question in B1 and
+Pengaturan since notice v1.5: a first answer applies, a different one waits
+for IT like the rows above.
 
 **University.** Chosen from the list of higher-education institutions in
 Ireland, [institutions.json](../../sso/docs/institutions.json) (official
@@ -160,8 +162,9 @@ account page is open; it is never written to browser storage.
   (`/akun/pengaturan`), as easily as giving it. Withdrawing deletes the value
   in the same save (MEM-10).
 - **Rectification:** name, university, study level, expected graduation,
-  alternative email and sign-in email in Pengaturan; a later graduation or a
-  different study level waits for IT (MEM-02).
+  alternative email and sign-in email in Pengaturan; a later graduation, a
+  different study level or a different programme length waits for IT
+  (MEM-02).
 - **Access, correction of IT-held data, erasure:** "Periksa dan perbaiki data
   saya" (email to ppi.irlandia@ppi.id), handled in the SSO process
   ([SSO data map](../../sso/docs/data-map.md)).

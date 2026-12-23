@@ -59,18 +59,30 @@ test('readStudy checks the display copy and the requests again (SEC-03)', () => 
       university: 'Fake University Dublin',
       studyLevel: 'master',
       expectedGraduation: '2027-09',
+      programmeLength: null,
     },
     requests: {},
   });
   const odd = readStudy({
-    display: { campusEmail: 'Fake@TCD.ie', university: '', studyLevel: 'professor', expectedGraduation: '2027-9' },
+    display: { campusEmail: 'Fake@TCD.ie', university: '', studyLevel: 'professor', expectedGraduation: '2027-9', programmeLength: 12 },
     requests: {
       studyLevel: { value: 'phd', at: T1 },
       expectedGraduation: { value: 'soon', at: T1 },
+      programmeLength: { value: '1_year_or_more', at: T1 },
     },
   }, TODAY);
-  assert.deepEqual(odd.display, { campusEmail: null, university: null, studyLevel: null, expectedGraduation: null });
-  assert.deepEqual(odd.requests, { studyLevel: 'phd' });
+  assert.deepEqual(odd.display, {
+    campusEmail: null, university: null, studyLevel: null, expectedGraduation: null, programmeLength: null,
+  });
+  assert.deepEqual(odd.requests, { studyLevel: 'phd', programmeLength: '1_year_or_more' });
+  // Months are never a programme length; the same length is not a request.
+  const months = readStudy({
+    display: { programmeLength: '1_year_or_more' },
+    requests: { programmeLength: { value: '1_year_or_more', at: T1 } },
+  }, TODAY);
+  assert.equal(months.display.programmeLength, '1_year_or_more');
+  assert.deepEqual(months.requests, {});
+  assert.equal(readStudy({ display: { programmeLength: '9' } }, TODAY).display.programmeLength, null);
   // An "earlier" graduation is never a request; the same level is not either.
   const notRequests = readStudy({
     ...imported,
@@ -106,6 +118,47 @@ test('MEM-02: which changes wait for IT', () => {
     direct: { university: 'Fake University Dublin', studyLevel: 'master', expectedGraduation: '2027-09' },
     requests: {},
   });
+});
+
+test('MEM-02, notice v1.5: a first programme length applies, a different one waits for IT', () => {
+  const shown = readStudy(imported, TODAY).display;
+  assert.deepEqual(splitStudyChange(shown, study({ programmeLength: 'under_1_year' })), {
+    direct: { programmeLength: 'under_1_year' },
+    requests: {},
+  });
+  const withLength = { ...shown, programmeLength: 'under_1_year' };
+  assert.deepEqual(splitStudyChange(withLength, study({ programmeLength: 'under_1_year' })), { direct: {}, requests: {} });
+  // Either way (longer or shorter) waits: it decides Biasa or Luar Biasa.
+  assert.deepEqual(splitStudyChange(withLength, study({ programmeLength: '1_year_or_more' })), {
+    direct: {},
+    requests: { programmeLength: '1_year_or_more' },
+  });
+  assert.deepEqual(
+    splitStudyChange({ ...shown, programmeLength: '1_year_or_more' }, { programmeLength: 'under_1_year' }).requests,
+    { programmeLength: 'under_1_year' },
+  );
+  // Only the programme length on the form (a v1.4 reader): nothing else moves.
+  assert.deepEqual(splitStudyChange(shown, { programmeLength: '1_year_or_more' }), {
+    direct: { programmeLength: '1_year_or_more' },
+    requests: {},
+  });
+});
+
+test('saving the programme length: display first, then a request; other open requests stay', () => {
+  const first = applyChanges(imported, { study: { programmeLength: '1_year_or_more' } }, T2);
+  assert.deepEqual(first.display, { ...imported.display, programmeLength: '1_year_or_more', at: T2 });
+  assert.ok(!('requests' in first));
+  const waiting = applyChanges(first, { study: study({ expectedGraduation: '2028-06', programmeLength: 'under_1_year' }) }, T2);
+  assert.equal(waiting.display.programmeLength, '1_year_or_more');
+  assert.deepEqual(waiting.requests, {
+    expectedGraduation: { value: '2028-06', at: T2 },
+    programmeLength: { value: 'under_1_year', at: T2 },
+  });
+  // Answering only the programme length keeps the open graduation request.
+  const back = applyChanges(waiting, { study: { programmeLength: '1_year_or_more' } }, '2027-01-05T00:00:00.000Z');
+  assert.deepEqual(back.requests, { expectedGraduation: { value: '2028-06', at: T2 } });
+  assert.throws(() => applyChanges({}, { study: { programmeLength: 12 } }, T1), /programmeLength/);
+  assert.throws(() => applyChanges({}, { study: { programmeLength: 'satu tahun' } }, T1), /programmeLength/);
 });
 
 test('saving: direct changes go into display, the rest into requests', () => {

@@ -7,7 +7,7 @@ import test from 'node:test';
 
 import {
   MAX_CHANGES, MESSAGES, approveConfirm, failureText, formatDate, formatDateTime, formatMonth, resultText,
-  rolesText, selectedText, statusLabel, tabText, typeLabel, valueText,
+  programmeLabel, rolesText, selectedText, statusLabel, tabText, typeLabel, valueText,
 } from '../../web/labels.js';
 import { MAX_CHANGES as SERVER_MAX } from '../../server/panel.js';
 
@@ -38,7 +38,9 @@ test('roles, types, status and values in words', () => {
   assert.equal(valueText('role', 'student'), 'Pelajar');
   assert.equal(valueText('study_level', 'master'), 'Magister (S2)');
   assert.equal(valueText('expected_graduation', '2027-06'), 'Jun 2027');
-  assert.equal(valueText('programme_months', '12'), '12');
+  assert.equal(valueText('programme_length', 'under_1_year'), 'Kurang dari 1 tahun akademik');
+  assert.equal(valueText('programme_length', '1_year_or_more'), '1 tahun akademik atau lebih');
+  assert.equal(programmeLabel(null), '—');
   assert.equal(valueText('university', null), '—');
   assert.equal(tabText('Koreksi', 2), 'Koreksi (2)');
 });

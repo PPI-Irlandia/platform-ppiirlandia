@@ -109,7 +109,7 @@ export class FakeStore {
       university: 'Trinity College Dublin',
       studyLevel: 'master',
       expectedGraduation: '2027-09',
-      programmeMonths: 12,
+      programmeLength: '1_year_or_more',
       status: 'active',
       deleteAfter: null,
       createdAt: '2026-11-01T00:00:00.000Z',
@@ -177,8 +177,8 @@ export class FakeStore {
       },
       applyCorrection: async (id, field, value) => {
         const m = copy.members.get(id);
-        const key = { university: 'university', study_level: 'studyLevel', expected_graduation: 'expectedGraduation', programme_months: 'programmeMonths' }[field];
-        m[key] = field === 'programme_months' ? Number(value) : value;
+        const key = { university: 'university', study_level: 'studyLevel', expected_graduation: 'expectedGraduation', programme_length: 'programmeLength' }[field];
+        m[key] = value;
         touch(m);
         return 1;
       },

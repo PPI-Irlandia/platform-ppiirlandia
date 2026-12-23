@@ -26,8 +26,8 @@ import {
   MESSAGES, byId, fetchWhileWaking, loadConfig, setStatus, showInfoBar, wakingUpWhile,
 } from './common.js';
 import {
-  ACCOUNT_SCOPES_KEY, COUNTIES, NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY, STUDY_LEVELS,
-  applyChanges, campusEmailOf, canSwitchSignIn, forgetApp, isCounty, isMonth, isStudyLevel,
+  ACCOUNT_SCOPES_KEY, COUNTIES, NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY, PROGRAMME_LENGTHS, STUDY_LEVELS,
+  applyChanges, campusEmailOf, canSwitchSignIn, forgetApp, isCounty, isMonth, isProgrammeLength, isStudyLevel,
   normalizeEmail, normalizeName, normalizePhone, readAlternativeEmail,
   readChoices, readStudy, showGraduationReminder, whatToAsk,
 } from './notice.js';
@@ -49,6 +49,7 @@ const ERRORS = {
   university: CAMPUS_TEXTS.error,
   studyLevel: 'Pilih jenjang studi Anda.',
   expectedGraduation: 'Pilih bulan dan tahun perkiraan lulus.',
+  programmeLength: 'Pilih lama program studi Anda.',
   phone: 'Tulis nomor HP dalam format internasional, misalnya +353 87 000 0000.',
   county: 'Pilih county Anda.',
   email: 'Tulis alamat email yang benar.',
@@ -168,6 +169,7 @@ function showError(element, message, focus) {
 }
 
 const levelLabel = (value) => STUDY_LEVELS.find((level) => level.value === value)?.label ?? value;
+const lengthLabel = (value) => PROGRAMME_LENGTHS.find((length) => length.value === value)?.label ?? value;
 
 function monthLabel(month) {
   const [year, m] = month.split('-').map(Number);
@@ -184,7 +186,11 @@ function fillDetails(form, prefix, { name, signInEmail, customData }) {
   campusOf(form).set(display.university);
   form.elements.level.value = requests.studyLevel ?? display.studyLevel ?? '';
   form.elements.graduation.value = requests.expectedGraduation ?? display.expectedGraduation ?? '';
-  for (const [field, label] of [['studyLevel', levelLabel], ['expectedGraduation', monthLabel]]) {
+  // A RadioNodeList: value '' ticks none.
+  form.elements.programme.value = requests.programmeLength ?? display.programmeLength ?? '';
+  for (const [field, label] of [
+    ['studyLevel', levelLabel], ['expectedGraduation', monthLabel], ['programmeLength', lengthLabel],
+  ]) {
     const note = form.querySelector(`[data-pending="${field}"]`);
     note.textContent = field in requests
       ? `Menunggu pemeriksaan tim IT. Yang berlaku saat ini: ${display[field] ? label(display[field]) : '-'}.`
@@ -198,6 +204,16 @@ const campuses = new Map();
 function campusOf(form) {
   if (!campuses.has(form)) campuses.set(form, campusField(form.querySelector('[data-campus]')));
   return campuses.get(form);
+}
+
+/** The programme length of a form, checked: {programmeLength} or
+ * {error, field}. Required (notice v1.5, B1). */
+function readProgramme(form) {
+  const programmeLength = form.elements.programme.value;
+  if (!isProgrammeLength(programmeLength)) {
+    return { error: ERRORS.programmeLength, field: form.querySelector('input[name="programme"]') };
+  }
+  return { programmeLength };
 }
 
 /** The name and study details of a form, checked: {name, study} or
@@ -217,7 +233,9 @@ function readDetails(form) {
   if (!isStudyLevel(studyLevel)) return { error: ERRORS.studyLevel, field: form.elements.level };
   const expectedGraduation = form.elements.graduation.value.trim();
   if (!isMonth(expectedGraduation)) return { error: ERRORS.expectedGraduation, field: form.elements.graduation };
-  return { name, study: { university, studyLevel, expectedGraduation } };
+  const programme = readProgramme(form);
+  if (programme.error) return programme;
+  return { name, study: { university, studyLevel, expectedGraduation, programmeLength: programme.programmeLength } };
 }
 
 function showVerification(scope, roles) {
@@ -506,7 +524,7 @@ async function main() {
   }
 
   const ask = whatToAsk(profile.customData);
-  const needsScreen = ask.acknowledge || ask.items.length > 0;
+  const needsScreen = ask.acknowledge || ask.programme || ask.items.length > 0;
   if (!needsScreen) rememberNotice(profile.id);
   if (!needsScreen && page === B1_PATH) {
     window.location.replace('/');
@@ -570,7 +588,11 @@ async function main() {
       profile.primaryEmail,
     );
     showVerification(byId('b1'), roles);
-    byId('b1-details').hidden = !ask.details;
+    // A v1.2 to v1.4 reader: only the programme length (v1.5) of the
+    // details, with the note on changes.
+    byId('b1-details').hidden = !(ask.details || ask.programme);
+    for (const field of b1.querySelectorAll('[data-detail]')) field.hidden = !ask.details;
+    b1.querySelector('[data-programme]').hidden = !ask.programme;
     byId('b1-alt').hidden = !ask.details;
     // Phone and county are never pre-filled (never imported); a phone
     // number given for the narrower purpose of an earlier version is asked
@@ -604,6 +626,13 @@ async function main() {
           showError(error, altError.message, b1.elements['alt-email']);
           return;
         }
+      } else if (ask.programme) {
+        const programme = readProgramme(b1);
+        if (programme.error) {
+          showError(error, programme.error, programme.field);
+          return;
+        }
+        details = { study: { programmeLength: programme.programmeLength } };
       }
       const choices = {};
       for (const key of ask.items) {
@@ -632,13 +661,14 @@ async function main() {
             campusEmail: campusEmailOf(fresh.customData, fresh.primaryEmail) ?? undefined,
             alternativeEmail: alternative,
           } : {}),
+          ...(!ask.details && ask.programme ? { study: details.study } : {}),
         }, new Date().toISOString());
         const saved = await api.save({
           customData,
           ...(ask.details && details.name !== fresh.name ? { name: details.name } : {}),
         });
         const left = whatToAsk(saved.customData);
-        if (left.acknowledge || left.items.length > 0) throw new Unavailable();
+        if (left.acknowledge || left.programme || left.items.length > 0) throw new Unavailable();
         rememberNotice(saved.id);
         if (page === SETTINGS_PATH) {
           showSettings(saved);

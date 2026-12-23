@@ -2,7 +2,7 @@
 
 The one shape every PPI app uses for member data. Rules: guardrail
 `03-ppi-membership.md` (MEM-01 to MEM-15). Wording shown to members: the
-approved privacy notice, now [v1.4](privacy-notice/v1.4.md) (all versions:
+approved privacy notice, now [v1.5](privacy-notice/v1.5.md) (all versions:
 [privacy-notice/](privacy-notice/)). Where it is held and
 for how long: [data-map.md](data-map.md).
 
@@ -135,12 +135,13 @@ sees and edits **their own copy for display** in `customData.display`
 | University; an earlier or the same expected graduation | Straight into `display` | Applies it to `ppi.members` |
 | A **later** expected graduation | `requests.expectedGraduation`; `display` keeps the old value | Queues it in `ppi.member_corrections`; IT decides |
 | A **different study level** | `requests.studyLevel`; `display` keeps the old value | Queues it; IT decides |
-| A **different programme length** | Not on the pages (not in B1); the member writes to ppi.irlandia@ppi.id | IT adds it as a correction |
+| A **different programme length** (notice v1.5) | `requests.programmeLength`; `display` keeps the old value | Queues it; IT decides |
 | Campus email | Not editable (it is how the account was verified); by email to IT | IT corrects it |
 
-These three wait because they decide membership type (AD Pasal 18, MEM-02,
-notice v1.2 section 4). A first value (nothing in Neon yet, for example a
-self sign-up's first B1) is not a change: the job records it, and the account
+These wait because they decide membership type (AD Pasal 18, MEM-02,
+notice v1.2 section 4; programme length since v1.5). A first value (nothing
+in Neon yet, for example a self sign-up's first B1, or the programme length
+of a member who answers it for the first time after v1.5) is not a change: the job records it, and the account
 stays unverified until IT verifies it face to face.
 
 **Who writes `display`:** the import tool (from verification data), the page
@@ -150,8 +151,8 @@ applied a change or IT decided a request, it writes Neon's values back).
 
 **The job checks again (SEC-03).** Anyone can write their own `customData`,
 so the job never trusts the page's split: it compares `display` and
-`requests` with Neon itself. A later graduation or a different study level in
-`display` is treated as a request (queued, and `display` gets Neon's value
+`requests` with Neon itself. A later graduation, a different study level or
+a different programme length in `display` is treated as a request (queued, and `display` gets Neon's value
 back). Values that fail the checks in section 2 are ignored and listed for IT
 as counts only.
 
@@ -183,6 +184,7 @@ campus email signs in.
     "university": "Fake University Dublin",
     "studyLevel": "master",
     "expectedGraduation": "2027-09",
+    "programmeLength": "1_year_or_more",
     "at": "2027-01-10T09:00:00Z"
   },
   "requests": {
@@ -199,8 +201,8 @@ campus email signs in.
 | `phone` | E.164 text, like `+353870000000` | Only while `consents.phone.given` is true |
 | `county` | One of the 26 counties: Carlow, Cavan, Clare, Cork, Donegal, Dublin, Galway, Kerry, Kildare, Kilkenny, Laois, Leitrim, Limerick, Longford, Louth, Mayo, Meath, Monaghan, Offaly, Roscommon, Sligo, Tipperary, Waterford, Westmeath, Wexford, Wicklow | Only while `consents.county.given` is true |
 | `alternativeEmail` | `{address, at}`, address lowercased, at most 254 characters | Optional (legitimate interest, notice section 2). Saved by the page after the member typed the code sent to it. Not proof (section 1a). Removing it deletes it in the same save |
-| `display` | `{campusEmail, university, studyLevel, expectedGraduation, at}`; `university` an official name from [institutions.json](institutions.json) or absent (the pages show a value not on the list as empty; nothing else is trusted from this copy, SEC-03), `studyLevel` one of `foundation`, `bachelor`, `master`, `phd`, `other`, `expectedGraduation` `YYYY-MM` | The member's **copy for display** of the study details (section 1b). Written by the import tool, the page and the lifecycle job. Never phone or county. Neon is the official record |
-| `requests.<field>` | `{value, at}`; field `expectedGraduation` (`YYYY-MM`, later than `display`) or `studyLevel` | Changes that wait for IT (section 1b). The job queues them and removes them once IT decided. The member can take one back before then |
+| `display` | `{campusEmail, university, studyLevel, expectedGraduation, programmeLength, at}`; `university` an official name from [institutions.json](institutions.json) or absent (the pages show a value not on the list as empty; nothing else is trusted from this copy, SEC-03), `studyLevel` one of `foundation`, `bachelor`, `master`, `phd`, `other`, `expectedGraduation` `YYYY-MM`, `programmeLength` `under_1_year` ("Kurang dari 1 tahun akademik") or `1_year_or_more` ("1 tahun akademik atau lebih"), notice v1.5 | The member's **copy for display** of the study details (section 1b). Written by the import tool, the page and the lifecycle job. Never phone or county. Neon is the official record |
+| `requests.<field>` | `{value, at}`; field `expectedGraduation` (`YYYY-MM`, later than `display`), `studyLevel` or `programmeLength` | Changes that wait for IT (section 1b). The job queues them and removes them once IT decided. The member can take one back before then |
 
 Rules for every app:
 
@@ -294,7 +296,7 @@ agents have no database access). No other Neon project, $0.
 | `university` | text, up to 200 characters: an official name from [institutions.json](institutions.json), so statistics group correctly; null when not known | Import tool (a KPU name not on the list is left empty, an existing value kept), IT; the member's change (job applies it, only a name on the list) |
 | `study_level` | `foundation` / `bachelor` / `master` / `phd` / `other` | Import tool, IT; a different level waits for IT |
 | `expected_graduation` | date (month) | Import tool, IT; an earlier or same date from the member (job applies it), a later one waits for IT |
-| `programme_start`, `programme_months` | date, whole months | IT; a different length waits for IT |
+| `programme_length` | `under_1_year` / `1_year_or_more` (notice v1.5: a category, never months) | The member's first answer in B1 (job applies it), IT; a different one waits for IT |
 | `status` | `active` / `ended` / `alumni_network` / `deleting` | Lifecycle job |
 | `ireland_confirmed_at` | timestamp | Yearly "still in Ireland?" (MEM-07) |
 | `status_override` | boolean | IT manual override (MEM-07): the job leaves this row alone |
@@ -314,11 +316,11 @@ agents have no database access). No other Neon project, $0.
 Which address signs in is not stored here: it is Logto's `primaryEmail`.
 
 **`ppi.member_corrections`**: changes that wait for IT (section 1b): from
-the pages, a later expected graduation or a different study level (queued by
-the lifecycle job); from IT, a programme length or campus email the member
-asked for by email. Other study changes do not wait: the job applies them to
+the pages, a later expected graduation, a different study level or a
+different programme length (queued by the lifecycle job); from IT, a campus
+email the member asked for by email. Other study changes do not wait: the job applies them to
 `ppi.members`. Columns: `user_id`, `field` (`university`, `study_level`,
-`expected_graduation`, `programme_months`, `campus_email`), `proposed`,
+`expected_graduation`, `programme_length`, `campus_email`), `proposed`,
 `requested_at`, `decided_at`, `accepted`. Deleted 30 days after IT decides,
 and with the account.
 
@@ -352,7 +354,7 @@ changed. Kept with the account (Art. 7(1)); deleted with it.
   IT panel only (MEM-15): reads `members`, `member_emails`,
   `member_corrections`, the consents (not their version); changes only
   `members.verified_at`, `eligible`, `membership_type`, `status_override`,
-  `university`, `study_level`, `expected_graduation`, `programme_months`,
+  `university`, `study_level`, `expected_graduation`, `programme_length`,
   `updated_at`, and `member_corrections.decided_at`, `accepted`; adds rows
   to `it_changes` (never changes or deletes them, cannot set their time).
   Never deletes, never changes `members.status` (the lifecycle job's). At
@@ -370,6 +372,21 @@ ID), for whom (`user_id`), what (`action`, `field`, `old_value`,
 lifecycle job deletes it. When the member's account is deleted the row stays
 but the member is taken out: `user_id`, `old_value` and `new_value` become
 empty; who, action, field and when stay.
+
+**Programme length migration (notice v1.5).** `programme_start` and
+`programme_months` were never filled; `programme_length` replaces them. Two
+steps in the admin session, as `logto`:
+
+1. **Before the merge:**
+   [`sql/programme-length-step1.sql`](../sql/programme-length-step1.sql).
+   Adds `programme_length`, lets both field names into the corrections and
+   the change log, and lets the IT panel change it. Both the old and the new
+   code work after it. It stops and changes nothing if an old column or a
+   `programme_months` correction or log row holds a value.
+2. **After the deploy:** run `ppi-members.sql`, then `it-panel.sql`, then
+   `lifecycle-role.sql` from `main`. They drop the two old columns and allow
+   only `programme_length`, with the same stops. Running step 1 again then
+   says "Nothing to do".
 
 Phone and county stay member-editable in `customData`; they are not copied to
 `ppi.members`.
@@ -403,13 +420,13 @@ flowchart LR
 
 | Job | Rule |
 | --- | --- |
-| Membership type | Sets `biasa` / `luar_biasa` from programme length and graduation, AD Pasal 18 (MEM-07) |
+| Membership type | Sets `biasa` (`1_year_or_more`) / `luar_biasa` (`under_1_year`) from programme length, while the graduation has not passed, AD Pasal 18 (MEM-07); without a length or a graduation month it stays unknown |
 | Still in Ireland? | Yearly email; no answer is not proof of leaving, IT decides (MEM-07) |
 | End of membership | 5 years after graduation, leaving Ireland, or ART Pasal 6: B2 screen at next sign-in, 3 months to answer (MEM-08) |
 | Inactivity | No sign-in for 3 years: email 30 days before deleting; a sign-in resets it (MEM-09) |
 | Deletion | Within 3 months; Logto user, `ppi.members` row and corrections together; backups age out in 30 days (MEM-10) |
 | Optional data | Removes `phone` / `county` without a current consent (MEM-10) |
-| Study details | Applies the member's direct changes from `display` to `ppi.members`; queues a later graduation or a different study level (from `requests`, or found in `display`) in `ppi.member_corrections`; writes Neon's values back to `display` (section 1b) |
+| Study details | Applies the member's direct changes from `display` to `ppi.members`; queues a later graduation, a different study level or a different programme length (from `requests`, or found in `display`) in `ppi.member_corrections`; writes Neon's values back to `display` (section 1b) |
 | New accounts | A Logto user without a `ppi.members` row: adds one, `source = self_signup`, not verified, and its sign-in email as campus email (MEM-14) |
 | Verification | A waiting self sign-up that IT gave a role: sets `verified_at` |
 | Unverified self sign-ups | Still no role 3 months after sign-up: deleted (notice section 6; counts towards the brake) |
