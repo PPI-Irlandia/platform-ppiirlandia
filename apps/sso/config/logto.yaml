@@ -95,8 +95,8 @@ customPhrases:
   # is shown only on that page, right above the email field (and is the
   # browser tab title there). So the title gets a second line with the hint,
   # and customCss above shows that line small and grey under the title. Not
-  # on the sign-in page. The title stays in English in both languages (Logto
-  # has no Indonesian pages). Hint wording approved by the IT lead
+  # on the sign-in page. In id-ID the title itself is Indonesian too ("Buat
+  # akun"). Hint wording and the id-ID title approved by the IT lead
   # (#platform, 2026-12-23).
   en:
     description:
@@ -107,7 +107,7 @@ customPhrases:
       enter_verification_code_description: "This panel holds sensitive member data, so additional verification is required for security. Enter the code sent to {{identifier}}. If you have not set up an authenticator app yet (for example Google Authenticator), you will be asked to set one up next (only once)."
   id-ID:
     description:
-      create_your_account: "Create your account\nUntuk mahasiswa aktif, gunakan email kampus."
+      create_your_account: "Buat akun\nUntuk mahasiswa aktif, gunakan email kampus."
       enter_passcode: "Kode verifikasi telah dikirim ke {{address}} {{target}}. Email universitas bisa terlambat hingga 5 menit. Periksa juga folder Spam. Contoh email universitas: nama@tcd.ie"
     step_up:
       verify_your_identity: "Verifikasi tambahan diperlukan"

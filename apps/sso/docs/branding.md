@@ -57,9 +57,10 @@ under the title. The sign-in page has another title and no hint. The hint is
 real page text, so it is translated, read by screen readers and kept when a
 member zooms in.
 
-Side effects: the browser tab of the register page also shows the hint
-after the title, and the title "Create your account" stays in English for
-`id-ID` too (Logto has no Indonesian pages). `sync.mjs` allows line breaks in
+In `id-ID` the title itself is Indonesian too: "Buat akun", with the hint
+below it ("Create your account" in `en`). Side effect (accepted by the IT
+lead): the browser tab of the register page also shows the hint after the
+title. `sync.mjs` allows line breaks in
 `customPhrases` texts for this (no empty lines, no other control
 characters).
 

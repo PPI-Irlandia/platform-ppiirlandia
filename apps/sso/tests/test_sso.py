@@ -1243,6 +1243,7 @@ class SsoTests(unittest.TestCase):
         print(f"\n  screenshots: {shots}", file=sys.stderr)
 
         hints = {"en": "Active students: please use your active university email.", "id-ID": "Untuk mahasiswa aktif, gunakan email kampus."}
+        register_titles = {"en": "Create your account", "id-ID": "Buat akun"}
         centre = lambda r: r["x"] + r["width"] / 2
         for page in RENDER_PAGES:
             name, o, b = page["name"], ours[page["name"]], base[page["name"]]
@@ -1275,7 +1276,7 @@ class SsoTests(unittest.TestCase):
                         self.assertNotIn(hint, o["bodyText"], "no hint on the sign-in page")
                 else:
                     self.assertEqual(o["inputName"], b["inputName"])
-                    self.assertEqual(o["headlineText"], f"Create your account\n{hints[page['language']]}")
+                    self.assertEqual(o["headlineText"], f"{register_titles[page['language']]}\n{hints[page['language']]}")
                     self.assertGreater(o["headline"]["height"], b["headline"]["height"], "the hint takes its own line")
                     self.assertLess(o["headline"]["bottom"], o["input"]["y"], "the hint is above the email field")
 

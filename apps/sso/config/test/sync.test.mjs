@@ -151,7 +151,7 @@ describe('the repo file', () => {
     const { customPhrases } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
     // Wording approved by the IT lead (#platform, 2026-12-23). Logto 1.47 shows
     // description.create_your_account only on /register (and as /identifier-register's tab title).
-    assert.equal(customPhrases['id-ID'].description.create_your_account, 'Create your account\nUntuk mahasiswa aktif, gunakan email kampus.');
+    assert.equal(customPhrases['id-ID'].description.create_your_account, 'Buat akun\nUntuk mahasiswa aktif, gunakan email kampus.');
     assert.equal(customPhrases.en.description.create_your_account, 'Create your account\nActive students: please use your active university email.');
     // Not on the sign-in page.
     for (const tag of ['en', 'id-ID']) assert.equal(customPhrases[tag].description.sign_in_to_your_account, undefined, tag);
