@@ -49,8 +49,9 @@ customPhrases:
 accountCenter:
   # Logto's Account API: what signed-in members may read or change about
   # themselves (../docs/member-data.md). Every field not listed is Off; the
-  # script refuses anything but customData, email and name. Members only ever
-  # reach their own account, through a first-party app ("PPI Akun" below).
+  # script refuses anything but customData, email, name and mfa. Members only
+  # ever reach their own account, through a first-party app ("PPI Akun" and
+  # "PPI IT" below).
   #   customData: their own consents, phone, county, alternative email, the
   #     display copy of their study details and their requests (scope
   #     custom_data). The official study details live in Neon, never here.
@@ -59,11 +60,16 @@ accountCenter:
   #     Logto asks for a code sent to the current email and one sent to the
   #     new email, and refuses an email another account signs in with.
   #     Removing the only email is refused by Logto.
+  #   mfa: their own authenticator app (TOTP). The IT panel's setup page uses
+  #     it, because the panel refuses IT accounts without one (guardrail
+  #     MEM-15). Logto asks for a fresh email code before it adds one. Any
+  #     member may add one to their own account; nobody can change another's.
   enabled: true
   fields:
     customData: Edit
     email: Edit
     name: Edit
+    mfa: Edit
 
 resources:
   # Decides which apps a member sees on platform.ppiirlandia.com
@@ -75,6 +81,18 @@ resources:
     permissions:
       - name: "app:2fauth"
         description: Show 2FAuth on the dashboard
+      - name: "app:it"
+        description: Show the IT panel on the dashboard (role it only, MEM-15)
+  # The IT panel's API at it.ppiirlandia.com (apps/it). Its server also checks
+  # the role it, the authenticator app and that it was used at sign-in, on
+  # every request. Short tokens: a removed role stops working within
+  # 10 minutes even before the server's own check.
+  - name: PPI IT panel
+    indicator: https://it.ppiirlandia.com/api
+    accessTokenTtl: 600
+    permissions:
+      - name: "it:panel"
+        description: Use the IT panel (role it only, MEM-15)
 
 roles:
   # User roles, never default roles (the script enforces both).
@@ -95,8 +113,19 @@ roles:
       # Empty on purpose: removes any tick made in the console. Add an alumni
       # app here only after IT approves it (guardrail MEM-08).
       https://platform.ppiirlandia.com/apps: []
+      https://it.ppiirlandia.com/api: []
   - name: board
     description: PPI Irlandia board
+  # Given and removed only in the Logto console, by the IT lead (guardrail
+  # MEM-15); the IT panel can never change the roles it or board. The script
+  # refuses the IT panel's permissions on any other role, here or in Logto.
+  # To show IT another app, add it below in a pull request: the script
+  # removes console ticks on these two resources for this role.
+  - name: it
+    description: PPI IT team (IT panel)
+    permissions:
+      https://platform.ppiirlandia.com/apps: ["app:it"]
+      https://it.ppiirlandia.com/api: ["it:panel"]
 
 applications:
   - name: PPI Platform
@@ -120,6 +149,17 @@ applications:
       - https://platform.ppiirlandia.com/akun/callback
     postLogoutRedirectUris:
       - https://platform.ppiirlandia.com/
+    allowTokenExchange: false
+  - name: PPI IT
+    type: SPA
+    description: IT panel at it.ppiirlandia.com (role it only)
+    # Asks for tokens of the PPI IT panel API, and for the Account API's
+    # authenticator setup (mfa field above) on its setup page. Its app ID
+    # goes into the GitHub variable IT_APP_ID.
+    redirectUris:
+      - https://it.ppiirlandia.com/callback
+    postLogoutRedirectUris:
+      - https://it.ppiirlandia.com/
     allowTokenExchange: false
 
 # remove:

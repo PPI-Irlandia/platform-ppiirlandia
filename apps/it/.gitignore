@@ -1,0 +1,6 @@
+# Installed packages and the built page script (made by npm / the Dockerfile).
+node_modules/
+dist/
+# Copied from apps/sso/docs/institutions.json for a local run.
+config/
+__pycache__/

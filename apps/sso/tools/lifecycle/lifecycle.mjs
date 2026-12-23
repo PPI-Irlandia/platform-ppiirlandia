@@ -60,6 +60,8 @@ function report(c, log) {
   line('Requests IT answered (removed from customData)', c.requestsAnswered);
   line('Corrections waiting for IT', c.correctionsWaiting);
   line('Decided corrections deleted (after 30 days)', c.correctionsCleaned);
+  log('IT change log');
+  line('Rows deleted (older than 1 year)', c.changesCleaned ?? 'table not set up yet (sql/it-panel.sql)');
   log('Membership type');
   line('Set or changed', c.typeSet);
   line('Unknown: no programme length or graduation (for IT)', c.typeUnknown);

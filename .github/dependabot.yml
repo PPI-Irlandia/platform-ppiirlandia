@@ -32,6 +32,23 @@ updates:
       interval: "weekly"
     labels:
       - "dependencies"
+  # apps/it: the IT panel (same Node base image as apps/platform; jose and pg
+  # for the server, the Logto browser SDK and esbuild for the page script).
+  - package-ecosystem: "docker"
+    directory: "/apps/it"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+    ignore:
+      - dependency-name: "library/node"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: "npm"
+    directory: "/apps/it"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

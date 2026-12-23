@@ -1,0 +1,193 @@
+# Setup (admin, one time)
+
+What the admin session prepares for the IT panel, `ppi-ie-it`
+(`it.ppiirlandia.com`, guardrail MEM-15). Agents have no cloud or database
+access; every step here is done by a human. $0: Cloud Run with no minimum
+instance, the existing Neon database, the existing Logto.
+
+The service has **exactly one secret**, `ppi-ie-it-panel` (Secret Manager is
+then at 6 of 6; never add a 7th). The deploy workflow never creates the
+service or the secret and never changes who may call the service.
+
+Order: 1 to 3 any time; 4 needs 2 and 3; 5 needs 3; 6 to 9 after the merge.
+
+## 1. Cloud Run service and accounts
+
+```sh
+P=PROJECT
+R=europe-west1
+RUN=ppi-ie-it@$P.iam.gserviceaccount.com
+DEPLOY=ppi-ie-it-deploy@$P.iam.gserviceaccount.com
+
+# Runtime account: no project roles (it calls nothing in Google Cloud except
+# reading its one secret, step 4).
+gcloud iam service-accounts create ppi-ie-it --project=$P --display-name="PPI IT panel"
+# Deploy account, keyless (same Workload Identity Federation as SSO).
+gcloud iam service-accounts create ppi-ie-it-deploy --project=$P --display-name="PPI IT panel deploy"
+
+# A private placeholder service, so the workflow has something to update.
+gcloud run deploy ppi-ie-it --project=$P --region=$R \
+  --image=us-docker.pkg.dev/cloudrun/container/hello \
+  --service-account=$RUN --no-allow-unauthenticated \
+  --min-instances=0 --max-instances=1
+
+# What the deploy account needs, and nothing more:
+gcloud run services add-iam-policy-binding ppi-ie-it --project=$P --region=$R \
+  --member="serviceAccount:$DEPLOY" --role=roles/run.developer
+gcloud artifacts repositories add-iam-policy-binding ppi-ie-apps --project=$P \
+  --location=$R --member="serviceAccount:$DEPLOY" --role=roles/artifactregistry.writer
+gcloud artifacts repositories add-iam-policy-binding ppi-ie-dockerhub --project=$P \
+  --location=$R --member="serviceAccount:$DEPLOY" --role=roles/artifactregistry.reader
+gcloud iam service-accounts add-iam-policy-binding $RUN --project=$P \
+  --member="serviceAccount:$DEPLOY" --role=roles/iam.serviceAccountUser
+```
+
+Let this repository's `production` environment use `ppi-ie-it-deploy`
+through Workload Identity Federation, the same way it does for
+`ppi-ie-platform-deploy`.
+
+Domain: map `it.ppiirlandia.com` to `ppi-ie-it` and add the DNS record, as
+for `platform.ppiirlandia.com`.
+
+## 2. Neon: the change log and the panel's role
+
+As `logto`, with `psql` (not the Neon SQL editor: roles made there get
+`neon_superuser` powers), after `ppi-members.sql`
+([SSO setup](../../sso/docs/setup.md) step 8a):
+
+```sh
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/it-panel.sql
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/lifecycle-role.sql
+```
+
+The first must end with its `Done:` line; the second runs again so the
+lifecycle job may delete change-log rows older than 1 year. Both are safe to
+run again; an existing role keeps its password.
+
+Then reset the password in Neon (Roles > `ppi_it_panel` > Reset password)
+and copy it straight into step 4, nowhere else.
+
+## 3. Logto (console at `super-sso.ppiirlandia.com`)
+
+1. **Multi-factor auth**: factors: only **Authenticator app (TOTP)**
+   (backup codes, passkeys, email and SMS codes off). Policy: **do not ask
+   users to set up MFA** (`NoPrompt`), so ordinary members are never asked.
+   Without the TOTP factor, the panel's sign-in (it asks Logto for
+   `acr_values=urn:logto:acr:mfa`) cannot finish for anyone. With it, an IT
+   member without an authenticator is offered to set one up during that
+   sign-in. Anyone who has set one up is asked for its code at every
+   sign-in, on any PPI app.
+2. **Applications** > **Create application** > **Machine-to-machine**, name
+   `ppi-it-panel`, and give it the role **Logto Management API access** (the
+   whole Management API: Logto 1.47 needs scope `all` to give a role; risk
+   accepted by the IT lead. The panel's code allows only the calls listed in
+   [`server/logto.js`](../server/logto.js)). Copy its App ID and App secret
+   straight into step 4.
+
+The rest of Logto comes from [`apps/sso/config/logto.yaml`](../../sso/config/logto.yaml)
+(step 6): API resource "PPI IT panel", permission `app:it`, role `it`, the
+Single page app "PPI IT" and the Account API field `mfa`.
+
+## 4. The one secret
+
+On your own computer, write the JSON into a file only you can read, create
+the secret from it, then delete the file:
+
+```sh
+umask 077
+cat > it-panel.json   # paste, then Ctrl-D:
+# {"logtoAppId":"APP_ID_FROM_3.2",
+#  "logtoAppSecret":"APP_SECRET_FROM_3.2",
+#  "databaseUrl":"postgresql://ppi_it_panel:PASSWORD_FROM_2@DIRECT_HOST/logto"}
+gcloud secrets create ppi-ie-it-panel --project=$P \
+  --replication-policy=user-managed --locations=$R --data-file=it-panel.json
+shred -u it-panel.json   # or rm on macOS
+
+gcloud secrets add-iam-policy-binding ppi-ie-it-panel --project=$P \
+  --member="serviceAccount:$RUN" --role=roles/secretmanager.secretAccessor
+```
+
+Use the Neon **direct** host, as for Logto. The server always uses TLS with a
+certificate check, accepts only the role `ppi_it_panel` and only these three
+keys, and refuses to start otherwise (the error names the key, never the
+value). Nobody else gets access to this secret; the deploy account does not
+need it.
+
+## 5. GitHub variables (repository, not secrets)
+
+| Variable | Value |
+| --- | --- |
+| `IT_DEPLOY_SA` | `ppi-ie-it-deploy@PROJECT.iam.gserviceaccount.com` |
+| `IT_APP_ID` | The App ID of "PPI IT" (step 6.2; public, not a secret) |
+
+`GCP_PROJECT_ID` and `GCP_WIF_PROVIDER` are already set. The deploy stops
+with a clear message if one is missing.
+
+## 6. After the merge: Logto settings, then the deploy
+
+1. Approve the **`sso-config`** run in `production`. Its plan must show only
+   the IT panel's lines: the API resource "PPI IT panel" (`it:panel`), the
+   permission `app:it`, the role `it`, the application "PPI IT" (SPA) and
+   the Account API field `mfa`.
+2. Logto console > **Applications** > **PPI IT**: copy the **App ID** into
+   `IT_APP_ID`. Check: redirect URI `https://it.ppiirlandia.com/callback`,
+   post sign-out URI `https://it.ppiirlandia.com/`, token exchange off.
+3. The IT lead gives the role `it` in the console (Users > account > Roles),
+   only to IT accounts. The panel can never give or remove `it` or `board`.
+4. Approve the **`it-deploy`** run in `production`. Without the variables it
+   stops and changes nothing; set them, then re-run it.
+
+## 7. Request-log exclusion (GDPR-07)
+
+Cloud Run request logs would keep every visitor's IP address, browser and
+the sign-in callback URL. Exclude them **before the service is public**:
+
+```sh
+gcloud logging sinks update _Default --project=PROJECT \
+  '--add-exclusion=name=ppi-ie-it-requests,description=IT panel request logs hold IPs and sign-in URLs (GDPR-07),filter=resource.type="cloud_run_revision" AND resource.labels.service_name="ppi-ie-it" AND log_id("run.googleapis.com/requests")'
+```
+
+Check it as for the platform: listed and not disabled in
+`gcloud logging sinks describe _Default --project=PROJECT --format='yaml(exclusions)'`,
+and no request log after a visit.
+
+## 8. First check (still private)
+
+```sh
+gcloud run services proxy ppi-ie-it --project=PROJECT --region=europe-west1 --port=8081
+# in a second terminal:
+curl -s http://localhost:8081/config.json      # endpoint, appId, resource, scopes
+curl -si http://localhost:8081/api/session     # 401 {"error":"sign_in_required"}
+```
+
+The service log must show one line `{"severity":"NOTICE","event":"ready",...}`.
+If it shows an error instead, it names the setting that is wrong.
+
+## 9. Make it public and try it
+
+```sh
+gcloud run services add-iam-policy-binding ppi-ie-it --project=PROJECT \
+  --region=europe-west1 --member=allUsers --role=roles/run.invoker
+```
+
+Then, with **fake or IT test accounts only**:
+
+- An IT account without an authenticator app: the panel refuses it
+  ("Verifikasi dua langkah diperlukan") until one is set up.
+- An account without the role `it`: "Akses ditolak", and no "Panel IT" tile
+  on the dashboard.
+- An IT account with an authenticator app: the lists open; a change shows
+  up in "Catatan perubahan".
+
+Privacy notice v1.4 (the IT change log) goes live with the panel: check its
+date ([SSO README](../../sso/README.md#privacy-notice-versions)).
+
+## Lost phone or new IT member
+
+- Lost authenticator: the IT lead removes the account's authenticator in the
+  Logto console (Users > account > Multi-factor). At the next panel sign-in
+  the member sets up a new one.
+- Someone leaves IT: the IT lead removes the role `it` in the console. Their
+  panel access ends at once (the server checks the role on every request).
+- Secret rotation: add a new version to `ppi-ie-it-panel` (same JSON shape),
+  then re-run `it-deploy` or deploy a new revision.

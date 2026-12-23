@@ -593,6 +593,187 @@ class SsoTests(unittest.TestCase):
             psql("revoke select on public.logs from public;", user="logto")
         psql(sql_file("lifecycle-role.sql"), user="logto")
 
+    # --------------------------------- IT panel: change log and its role --
+    def test_44a_it_panel_role(self) -> None:
+        # Before it-panel.sql the lifecycle role has no right on the log.
+        self.assertEqual(query("select to_regclass('ppi.it_changes') is null"), "t")
+        for _ in range(2):  # safe to run again
+            res = psql(sql_file("it-panel.sql"), user="logto")
+            self.assertIn("Done: ppi.it_changes ready; ppi_it_panel can use", res.stdout)
+            self.assertIn("Now run lifecycle-role.sql again", res.stderr)
+        psql(sql_file("lifecycle-role.sql"), user="logto")
+        res = psql(sql_file("it-panel.sql"), user="logto")
+        self.assertNotIn("Now run lifecycle-role.sql again", res.stderr)
+        self.assertEqual(
+            query(
+                "select rolcanlogin::text || rolsuper::text || rolinherit::text || rolcreaterole::text"
+                " || rolbypassrls::text || rolconnlimit from pg_roles where rolname = 'ppi_it_panel'"
+            ),
+            "truefalsefalsefalsefalse3",
+        )
+        # Reruns of the other role files keep every role's rights.
+        psql(sql_file("ppi-members.sql"), user="logto")
+        psql(sql_file("lifecycle-role.sql"), user="logto")
+        self.assertEqual(
+            query(
+                "select string_agg(grantee || ' ' || table_name || '.' || column_name || ' ' || privilege_type, ','"
+                " order by grantee, column_name, privilege_type) from information_schema.column_privileges"
+                " where table_schema = 'ppi' and table_name = 'it_changes' and grantee in ('ppi_it_panel', 'ppi_lifecycle', 'ppi_member_data')"
+                " and privilege_type <> 'SELECT' or (table_name = 'it_changes' and grantee = 'ppi_lifecycle')"
+            ),
+            "ppi_it_panel it_changes.action INSERT,ppi_it_panel it_changes.actor_id INSERT,ppi_it_panel it_changes.field INSERT,"
+            "ppi_it_panel it_changes.new_value INSERT,ppi_it_panel it_changes.old_value INSERT,ppi_it_panel it_changes.user_id INSERT,"
+            "ppi_lifecycle it_changes.at SELECT,ppi_lifecycle it_changes.id SELECT",
+        )
+        self.assertEqual(
+            query("select string_agg(grantee || ' ' || privilege_type, ',' order by grantee, privilege_type) from information_schema.role_table_grants"
+                  " where table_schema = 'ppi' and table_name = 'it_changes' and grantee in ('ppi_it_panel', 'ppi_lifecycle', 'ppi_member_data', 'PUBLIC')"),
+            "ppi_it_panel SELECT,ppi_lifecycle DELETE",
+        )
+        query(
+            "insert into users (tenant_id, id, primary_email) values ('default', 'fake-it-a', 'fake-it-a@example.com');"
+            "insert into ppi.members (user_id, source) values ('fake-it-a', 'self_signup');"
+            "insert into ppi.member_corrections (user_id, field, proposed) values ('fake-it-a', 'university', 'Fake University');"
+            "insert into ppi.member_consents (user_id, choice, given, version, recorded_at) values ('fake-it-a', 'notice', true, '1.4', now());",
+            user="logto",
+        )
+        # What the panel does: read, change the allowed columns, log it.
+        for sql in (
+            "select count(*) from ppi.members",
+            "select count(*) from ppi.member_emails",
+            "select count(*) from ppi.member_corrections",
+            "select count(*) from ppi.it_changes",
+            "select id, user_id, choice, given, recorded_at from ppi.member_consents",
+            "update ppi.members set verified_at = now(), eligible = true, membership_type = 'biasa', status_override = true,"
+            " university = 'Fake University', study_level = 'master', expected_graduation = '2030-09-01', programme_months = 12,"
+            " updated_at = now() where user_id = 'fake-it-a'",
+            "update ppi.member_corrections set decided_at = now(), accepted = true where user_id = 'fake-it-a'",
+            "insert into ppi.it_changes (actor_id, user_id, action, field, old_value, new_value)"
+            " values ('fake-it-lead', 'fake-it-a', 'set_membership_type', 'membership_type', null, 'biasa')",
+        ):
+            psql(sql, user="ppi_it_panel")
+        self.assertEqual(query("select eligible::text || ' ' || membership_type from ppi.members where user_id = 'fake-it-a'"), "true biasa")
+        for sql in (
+            # No delete anywhere, no changing the log.
+            "delete from ppi.it_changes",
+            "delete from ppi.members",
+            "delete from ppi.member_emails",
+            "delete from ppi.member_corrections",
+            "delete from ppi.member_consents",
+            "update ppi.it_changes set new_value = 'x'",
+            "truncate ppi.it_changes",
+            "insert into ppi.it_changes (at, actor_id, action) values (now() - interval '2 years', 'fake-it-lead', 'set_role')",
+            "insert into ppi.it_changes (id, actor_id, action) overriding system value values (99999, 'fake-it-lead', 'set_role')",
+            # No statistics, no consents written, only the listed consent columns.
+            "select count(*) from ppi.member_stats",
+            "insert into ppi.member_stats default values",
+            "insert into ppi.member_consents (user_id, choice, given, version, recorded_at) values ('fake-it-a', 'notice', false, '1.4', now())",
+            "update ppi.member_consents set given = false",
+            "select version from ppi.member_consents",
+            "select device_at from ppi.member_consents",
+            # Only the listed columns change.
+            "update ppi.members set status = 'ended'",
+            "update ppi.members set source = 'imported'",
+            "update ppi.members set delete_after = now()",
+            "update ppi.member_corrections set proposed = 'x'",
+            "update ppi.member_emails set kind = 'campus'",
+            "insert into ppi.members (user_id, source) values ('fake-it-b', 'self_signup')",
+            "insert into ppi.member_emails (email, user_id, kind, source) values ('fake-it-x@example.com', 'fake-it-a', 'alternative', 'member')",
+            # Never Logto's tables, functions or roles.
+            "select count(*) from public.users",
+            "update public.users set name = 'x'",
+            "delete from public.logs",
+            "select ppi.it_changes_strip()",
+            "select * from ppi.purge_expired()",
+            "select ppi.import_lookup('{}')",
+            "create table ppi.x (id int)",
+            "set role logto",
+        ):
+            res = psql(sql, user="ppi_it_panel", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn("permission denied", res.stderr, sql)
+        for sql in ("select count(*) from ppi.it_changes", "delete from ppi.it_changes"):
+            res = psql(sql, user="ppi_member_data", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn("permission denied", res.stderr, sql)
+        # A value without a member, and an unknown action, are refused.
+        for sql, check in (
+            ("insert into ppi.it_changes (actor_id, action, old_value) values ('fake-it-lead', 'set_role', 'x')", "it_changes_check"),
+            ("insert into ppi.it_changes (actor_id, user_id, action) values ('fake-it-lead', 'fake-it-a', 'delete_account')", "it_changes_action_check"),
+        ):
+            res = psql(sql, user="ppi_it_panel", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn(check, res.stderr, sql)
+        # The file's own checks stop it when the role could do more.
+        for widen, message in (
+            ("grant select on public.logs to public;", "can reach Logto tables directly"),
+            ("grant delete on ppi.member_stats to public;", "can delete or write where it must not: member_stats"),
+            ("grant select (version) on ppi.member_consents to public;", "can use a column it must not: member_consents.version SELECT"),
+            ("grant update (status) on ppi.members to public;", "can use a column it must not: members.status UPDATE"),
+        ):
+            psql(widen, user="logto")
+            try:
+                res = psql(sql_file("it-panel.sql"), user="logto", check=False)
+                self.assertNotEqual(res.returncode, 0, widen)
+                self.assertIn(message, res.stderr, widen)
+            finally:
+                psql(widen.replace("grant", "revoke", 1).replace(" to public", " from public"), user="logto")
+        psql("grant select (actor_id) on ppi.it_changes to public;", user="logto")
+        try:
+            res = psql(sql_file("lifecycle-role.sql"), user="logto", check=False)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("ppi_lifecycle may only read id and at of ppi.it_changes", res.stderr)
+        finally:
+            psql("revoke select (actor_id) on ppi.it_changes from public;", user="logto")
+        psql(sql_file("it-panel.sql"), user="logto")
+        psql(sql_file("lifecycle-role.sql"), user="logto")
+
+    def test_44b_it_changes_strip_and_clean_up(self) -> None:
+        query(
+            "insert into ppi.it_changes (actor_id, user_id, action, field, old_value, new_value) values"
+            " ('fake-it-lead', 'fake-it-a', 'accept_correction', 'university', 'Old Fake University', 'Fake University'),"
+            " ('fake-it-lead', 'fake-it-a', 'approve_signup', null, null, null);",
+            user="ppi_it_panel",
+        )
+        # Deleting the Logto account (cascade, as Logto does it) keeps the log
+        # rows but takes the member out: no member ID, no old or new value.
+        query("delete from users where id = 'fake-it-a'", user="logto")
+        self.assertEqual(query("select count(*) from ppi.members where user_id = 'fake-it-a'"), "0")
+        self.assertEqual(
+            query(
+                "select string_agg(coalesce(user_id, '-') || ' ' || actor_id || ' ' || action || ' ' || coalesce(field, '-')"
+                " || ' ' || coalesce(old_value, '-') || ' ' || coalesce(new_value, '-') || ' ' || (at is not null), '|' order by id)"
+                " from ppi.it_changes"
+            ),
+            "- fake-it-lead set_membership_type membership_type - - true"
+            "|- fake-it-lead accept_correction university - - true"
+            "|- fake-it-lead approve_signup - - - true",
+        )
+        # The lifecycle role deletes rows older than 1 year (the job's
+        # statement) and can do nothing else with the log.
+        query("update ppi.it_changes set at = now() - interval '13 months' where action = 'approve_signup'")
+        self.assertEqual(
+            query(
+                "with done as (delete from ppi.it_changes where at < now() - interval '1 year' returning 1)"
+                " select 'changes_purged=' || count(*) from done",
+                user="ppi_lifecycle",
+            ),
+            "changes_purged=1",
+        )
+        self.assertEqual(query("select count(*) from ppi.it_changes"), "2")
+        for sql in (
+            "select actor_id from ppi.it_changes",
+            "select * from ppi.it_changes",
+            "insert into ppi.it_changes (actor_id, action) values ('fake-it-lead', 'set_role')",
+            "update ppi.it_changes set at = now()",
+            "truncate ppi.it_changes",
+        ):
+            res = psql(sql, user="ppi_lifecycle", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn("permission denied", res.stderr, sql)
+        # Leaves no log rows for the lifecycle job tests (85+).
+        query("delete from ppi.it_changes")
+
     def test_45_backup_role(self) -> None:
         for _ in range(2):  # safe to run again
             res = psql(sql_file("backup-role.sql"), user="logto")

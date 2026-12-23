@@ -11,8 +11,8 @@ data may be imported until the blockers below are cleared.
 
 ## Blockers before any real member data
 
-1. ~~**Lawful basis**~~: decided in the approved privacy notice (now v1.3),
-   written into [docs/data-map.md](docs/data-map.md#lawful-basis-privacy-notice-v13-3).
+1. ~~**Lawful basis**~~: decided in the approved privacy notice (now v1.4),
+   written into [docs/data-map.md](docs/data-map.md#lawful-basis-privacy-notice-v14-3).
 2. ~~**Privacy notice**~~: the newest version at
    `https://sso.ppiirlandia.com/ppi/privacy`, every version at
    `/ppi/privacy/v<version>` (see [Privacy notice versions](#privacy-notice-versions)).
@@ -77,6 +77,7 @@ admin ──IAP──────> ppi-ie-sso-admin (super-sso.ppiirlandia.com) 
 | `sql/backup-role.sql` | Read-only role `ppi_sso_backup` for the daily backup (reads every table, changes nothing) |
 | `backup/` | Backup image (`pg_dump` 17 + age 1.4.0), `backup.sh` (dump and encrypt) and `restore.sh` (restore into a new, empty database) ([backup-restore.md](docs/backup-restore.md)) |
 | `sql/ppi-members.sql` | Member tables in schema `ppi` (IT-held data, consents, statistics) and their one limited role `ppi_member_data` ([member-data.md](docs/member-data.md#3-neon-schema-ppi-it-held-data)) |
+| `sql/it-panel.sql` | The IT change log `ppi.it_changes` (kept 1 year) and the IT panel's limited role `ppi_it_panel` ([apps/it](../it/README.md), MEM-15); run after `ppi-members.sql`, then `lifecycle-role.sql` again |
 | `tools/import/` | KPU import tool, run only by the IT lead on their own computer (MEM-13, [README](tools/import/README.md)) |
 | `config/logto.yaml` | Logto apps, API resources, roles, sign-in page, sign-in page texts and Account API settings, as code ([settings-as-code.md](docs/settings-as-code.md)) |
 | `docs/institutions.json` | The one list of higher-education institutions in Ireland: official names (the university field offers only these; the import tool maps KPU names to them) and email domains (self sign-ups outside them are flagged for IT; the list never verifies anyone, MEM-14). Official sources inside; changes by pull request, approved by the IT lead |
@@ -102,7 +103,7 @@ approval), `sso-log-purge.yml` (daily), `sso-lifecycle.yml` (daily),
 8. [settings-as-code.md](docs/settings-as-code.md): changing Logto apps, roles and settings through `config/logto.yaml`.
 9. [member-data.md](docs/member-data.md): member data model for all apps, Neon tables and lifecycle jobs (phase 1 built, in dry run: [tools/lifecycle/](tools/lifecycle/README.md)).
 10. [corrections.md](docs/corrections.md): how IT reviews the study corrections members asked for (SQL in the admin session).
-11. [privacy-notice/](docs/privacy-notice/): the approved notices (current: [v1.3.md](docs/privacy-notice/v1.3.md)), consent screens, information bar and dashboard messages.
+11. [privacy-notice/](docs/privacy-notice/): the approved notices (current: [v1.4.md](docs/privacy-notice/v1.4.md)), consent screens, information bar and dashboard messages.
 
 ## Privacy notice versions
 
@@ -111,7 +112,7 @@ approval), `sso-log-purge.yml` (daily), `sso-lifecycle.yml` (daily),
 | Address | Shows |
 | --- | --- |
 | `/ppi/privacy` | The newest version (the Logto sign-in page links here) |
-| `/ppi/privacy/v1.3`, `/ppi/privacy/v1.2`, `/ppi/privacy/v1.1`, `/ppi/privacy/v1.0`, … | That version exactly as published; older ones with the banner "Ini versi lama Pemberitahuan Privasi. Lihat versi terbaru" |
+| `/ppi/privacy/v1.4`, `/ppi/privacy/v1.3`, `/ppi/privacy/v1.2`, `/ppi/privacy/v1.1`, `/ppi/privacy/v1.0`, … | That version exactly as published; older ones with the banner "Ini versi lama Pemberitahuan Privasi. Lihat versi terbaru" |
 | Any other `/ppi/privacy/…` | 404 |
 
 The banner is added when the page is served, so published files never
@@ -128,6 +129,16 @@ Publishing a new version (after the IT lead approves the wording, MEM-01):
    (`sha256sum`).
 3. Never edit or delete an older version's files or entry: tests and
    `scripts/check_privacy_versions.sh` fail.
+
+v1.4 (IT change log) goes live with the IT panel, so its date is a
+placeholder, **24 Desember 2026**. Before merge, if go-live is another day,
+change it in three places on the branch: `effective` and the
+`[tanggal berlaku]` value in the v1.4 entry of `versions.json`, and the v1.4
+row of the "Riwayat versi" table in `runtime/privacy/v1.4.html`. Then put
+the new `sha256sum apps/sso/runtime/privacy/v1.4.html` in `page_sha256` and
+run `node apps/sso/tests/test_privacy.js`. `v1.4.md` keeps
+"[tanggal berlaku]", so its sum does not change. Once merged, the date is
+final.
 
 ## Tests
 

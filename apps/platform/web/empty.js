@@ -1,4 +1,4 @@
-// Which dashboard message a member with no apps sees (privacy notice v1.3,
+// Which dashboard message a member with no apps sees (privacy notice v1.4,
 // part E). Only the member's role names decide it (guardrail MEM-06):
 //   no role yet          -> "e1": the account waits for IT (MEM-14)
 //   a role, but no apps  -> "e2"

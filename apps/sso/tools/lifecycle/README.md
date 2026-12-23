@@ -32,7 +32,12 @@ no packages; `psql` for Neon.
      no override): one anonymous `ppi.member_stats` row (graduation year,
      empty when unknown; university, study level, county only with consent),
      then marked `deleting`;
-   - corrections IT decided more than 30 days ago are deleted.
+   - corrections IT decided more than 30 days ago are deleted;
+   - IT change log rows (`ppi.it_changes`, the IT panel's log) older than 1
+     year are deleted (privacy notice v1.4, section 6). Only counted: the
+     job reads no value from the log, only `id` and `at`. Until the admin
+     session has run [`sql/it-panel.sql`](../../sql/it-panel.sql) the step
+     is skipped and the summary says "table not set up yet".
 4. Logto `customData`, read again just before each write: removes keys not in
    member-data.md section 2, phone or county without a given consent, and the
    requests IT answered or the job applied; writes Neon's values back to the
@@ -77,7 +82,10 @@ exactly that number. The dry run prints the same warning and goes on.
 | `PPI_PSQL` | tests only | Path of `psql` |
 
 Setup: [setup.md](../../docs/setup.md) step 8b. The role:
-[`sql/lifecycle-role.sql`](../../sql/lifecycle-role.sql).
+[`sql/lifecycle-role.sql`](../../sql/lifecycle-role.sql). After
+[`sql/it-panel.sql`](../../sql/it-panel.sql), run `lifecycle-role.sql` once
+more: it gives the role its right on the change log (otherwise the job stops
+with "permission denied for table it_changes" and changes nothing).
 
 ## Exit codes
 
@@ -104,4 +112,4 @@ node --test apps/sso/tools/lifecycle/test/
 ```
 
 End to end against a real Logto and Postgres: `apps/sso/tests/test_sso.py`,
-tests 44 and 85 to 89 (CI).
+tests 44, 44a, 44b and 85 to 89 (CI).

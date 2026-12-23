@@ -1,0 +1,6 @@
+/* IT panel styles. Screens follow once the wording is approved. */
+body { font-family: system-ui, sans-serif; margin: 0; color: #1b1b1b; background: #fafafa; }
+header { display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1rem; background: #0b6e3d; color: #fff; }
+header h1 { font-size: 1.2rem; margin: 0; }
+main { max-width: 72rem; margin: 0 auto; padding: 1rem; }
+button { font: inherit; padding: 0.4rem 0.9rem; cursor: pointer; }

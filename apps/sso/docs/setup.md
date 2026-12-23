@@ -370,6 +370,20 @@ by the admin session.
 
 Until the secret and the variable exist, the daily run only prints a warning.
 
+### 8d. IT panel (after 8b)
+
+The change log and the IT panel's own role, then the panel's service:
+[apps/it/docs/setup.md](../../it/docs/setup.md). In short, as `logto` with
+`psql`:
+
+```sh
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/it-panel.sql
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/lifecycle-role.sql   # again: deletes old log rows
+```
+
+Then reset the password of `ppi_it_panel` in Neon and copy it only into the
+secret `ppi-ie-it-panel`.
+
 ## 9. Email and branding
 
 - [email.md](email.md): connect Brevo and switch sign-in to email codes.

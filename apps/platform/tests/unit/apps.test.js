@@ -16,6 +16,10 @@ test('the committed apps.json and icons are valid', () => {
   const twofa = apps.find((a) => a.id === '2fauth');
   assert.equal(twofa.permission, 'app:2fauth');
   assert.equal(twofa.url, 'https://2fa.ppiirlandia.com/');
+  // MEM-15: the IT panel tile; only the role it holds app:it (sso/config).
+  const it = apps.find((a) => a.id === 'it');
+  assert.equal(it.permission, 'app:it');
+  assert.equal(it.url, 'https://it.ppiirlandia.com/');
 });
 
 test('permission is always app:<id>', () => {

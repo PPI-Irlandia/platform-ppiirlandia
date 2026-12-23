@@ -217,6 +217,7 @@ export const COUNTS = Object.freeze([
   'emailsAdded', 'emailsVerified', 'emailsRemoved', 'emailsTaken', 'emailsNotRecorded',
   'consentsRecorded',
   'studyApplied', 'correctionsQueued', 'requestsAnswered', 'correctionsWaiting', 'correctionsCleaned',
+  'changesCleaned',
   'typeSet', 'typeUnknown',
   'customDataFixed', 'optionalRemoved', 'unknownKeysRemoved', 'invalid',
   'unverifiedDeleted', 'deleteRetry', 'deletingHasRole', 'statsRows', 'statsNoYear',
@@ -245,6 +246,8 @@ export function plan({ users, neon, institutions, today, now }) {
   counts.accounts = users.length;
   counts.memberRows = neon.members.length;
   counts.correctionsCleaned = neon.old_corrections;
+  // null until sql/it-panel.sql made the IT change log.
+  counts.changesCleaned = neon.old_changes ?? null;
   counts.correctionsWaiting = neon.corrections.filter((c) => !c.decided_at).length;
 
   const members = new Map(neon.members.map((m) => [m.user_id, m]));
@@ -756,8 +759,17 @@ export function runPsql(sql, { psql = 'psql', env }) {
 }
 
 /** What the job reads from Neon, as one JSON line. Only the latest consent
- * record per account and choice. */
+ * record per account and choice. old_changes (IT change log rows older than
+ * 1 year) is null while ppi.it_changes does not exist yet (sql/it-panel.sql
+ * not run): PL/pgSQL plans the count only when the table is there. */
 export const SNAPSHOT_SQL = `set timezone = 'UTC';
+do $$
+begin
+  if to_regclass('ppi.it_changes') is not null then
+    perform set_config('ppi.old_changes',
+      (select count(*) from ppi.it_changes where at < now() - interval '1 year')::text, false);
+  end if;
+end $$;
 select json_build_object(
   'members', coalesce((select json_agg(json_build_object(
       'user_id', m.user_id, 'source', m.source, 'verified', m.verified_at is not null, 'eligible', m.eligible,
@@ -776,7 +788,8 @@ select json_build_object(
       'user_id', l.user_id, 'choice', l.choice, 'given', l.given, 'version', l.version, 'device_at', l.device_at))
     from (select distinct on (user_id, choice) user_id, choice, given, version, device_at
             from ppi.member_consents order by user_id, choice, id desc) l), '[]'::json),
-  'old_corrections', (select count(*) from ppi.member_corrections where decided_at < now() - interval '30 days')
+  'old_corrections', (select count(*) from ppi.member_corrections where decided_at < now() - interval '30 days'),
+  'old_changes', nullif(current_setting('ppi.old_changes', true), '')::bigint
 );
 `;
 
@@ -843,6 +856,18 @@ begin
 end ${doTag};`,
     `select 'marked_deleting=${n.markDeleting.length}';`,
     count('corrections_cleaned', "delete from ppi.member_corrections where decided_at < now() - interval '30 days'"),
+    // IT change log rows older than 1 year (privacy notice v1.4). Skipped,
+    // and no count printed, while the table does not exist yet.
+    `do ${doTag}
+declare purged bigint;
+begin
+  if to_regclass('ppi.it_changes') is not null then
+    delete from ppi.it_changes where at < now() - interval '1 year';
+    get diagnostics purged = row_count;
+    perform set_config('ppi.changes_purged', purged::text, true);
+  end if;
+end ${doTag};`,
+    "select 'changes_purged=' || current_setting('ppi.changes_purged', true) where current_setting('ppi.changes_purged', true) <> '';",
     commit ? 'commit;' : 'rollback;',
     '',
   ].join('\n');
@@ -877,6 +902,7 @@ export class Neon {
       throw new LifecycleError('Neon: unexpected answer when reading the ppi tables');
     }
     data.old_corrections = Number(data.old_corrections) || 0;
+    data.old_changes = data.old_changes == null ? null : Number(data.old_changes) || 0;
     return data;
   }
 

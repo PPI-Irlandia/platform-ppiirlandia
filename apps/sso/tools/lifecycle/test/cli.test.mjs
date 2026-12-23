@@ -210,3 +210,23 @@ test('settings: unknown mode, missing secrets, a bad number or arguments stop at
   assert.match(secret.out, /Stopped: Logto refused the lifecycle app's sign-in: 401/);
   assert.equal((await run({ args: ['--help'] })).code, 0);
 });
+
+test('IT change log: rows older than 1 year deleted on apply; skipped before sql/it-panel.sql', async () => {
+  // Before the admin session ran sql/it-panel.sql: the dry run works as before.
+  const before = await run();
+  assert.equal(before.code, 0, before.out);
+  assert.match(before.out, /IT change log\n +Rows deleted \(older than 1 year\): +table not set up yet \(sql\/it-panel\.sql\)/);
+  const none = await run({ env: { PPI_LIFECYCLE_MODE: 'apply' } });
+  assert.equal(none.code, 0, none.out);
+  assert.doesNotMatch(none.out, /changes purged/);
+
+  const dry = await run({ neon: new FakeNeon({ oldChanges: 3 }) });
+  assert.equal(dry.code, 0, dry.out);
+  assert.match(dry.out, /Rows deleted \(older than 1 year\): +3$/m);
+  assert.equal(dry.neon.state.oldChanges, 3, 'the dry run rolls back');
+
+  const applied = await run({ neon: new FakeNeon({ oldChanges: 3 }), env: { PPI_LIFECYCLE_MODE: 'apply' } });
+  assert.equal(applied.code, 0, applied.out);
+  assert.match(applied.out, /Neon saved: .*corrections cleaned 0, changes purged 3\./);
+  assert.equal(applied.neon.state.oldChanges, 0);
+});
