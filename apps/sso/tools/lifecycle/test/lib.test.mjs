@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import {
   LifecycleError, Logto, Neon, addMonths, applySql, fixCustomData, isMonth, jsonLiteral, parseCounts, pgEnv, plan,
-  readMemberData, runPsql, sameStudyParts,
+  readMemberData, runPsql, SNAPSHOT_SQL, sameStudyParts,
 } from '../lib.mjs';
 import { FAKE_INSTITUTIONS, TODAY, account, daysAgo } from './fakes.mjs';
 
@@ -29,6 +29,12 @@ function planOf(users, neon = {}) {
     now: TODAY,
   });
 }
+
+test('IT change log: old rows counted, null before sql/it-panel.sql', () => {
+  assert.equal(planOf([]).counts.changesCleaned, null);
+  assert.equal(planOf([], { old_changes: null }).counts.changesCleaned, null);
+  assert.equal(planOf([], { old_changes: 4 }).counts.changesCleaned, 4);
+});
 
 test('months: the window of the account pages; addMonths in UTC', () => {
   assert.ok(isMonth('2027-09', TODAY));
@@ -277,6 +283,12 @@ test('applySql: one transaction, rolled back for the dry run, deletions must all
   assert.match(applySql(n, { commit: true }), /\ncommit;\n$/);
   assert.match(dry, /if marked <> 1 then/);
   assert.match(dry, /select 'stats_added=1';/);
+  // The IT change log clean-up: inside the same transaction, after the
+  // corrections, and only when the table exists (sql/it-panel.sql).
+  const purge = dry.slice(dry.indexOf('corrections_cleaned'));
+  assert.match(purge, /if to_regclass\('ppi\.it_changes'\) is not null then\n +delete from ppi\.it_changes where at < now\(\) - interval '1 year';/);
+  assert.match(purge, /select 'changes_purged=' \|\| current_setting\('ppi\.changes_purged', true\) where current_setting\('ppi\.changes_purged', true\) <> '';\nrollback;\n$/);
+  assert.match(purge, /set_config\('ppi\.changes_purged', purged::text, true\)/, 'local to the transaction');
   assert.doesNotMatch(dry.split('insert into ppi.member_stats')[1].split(';')[0], /returning/);
   assert.ok(!/'fake'id'/.test(dry), 'values only inside dollar quotes');
   assert.deepEqual(parseCounts('members_added=1\nnoise\nmarked_deleting=1\n'), { members_added: 1, marked_deleting: 1 });
@@ -325,6 +337,12 @@ test('psql errors keep the ERROR line only, never DETAIL or the role name', asyn
 test('Neon class: the snapshot must be the four lists', async () => {
   const good = new Neon({}, { run: async () => '{"members":[],"emails":[],"corrections":[],"consents":[],"old_corrections":2}\n' });
   assert.equal((await good.snapshot()).old_corrections, 2);
+  // IT change log: null while the table does not exist, else a number.
+  assert.equal((await good.snapshot()).old_changes, null);
+  const withLog = new Neon({}, { run: async () => '{"members":[],"emails":[],"corrections":[],"consents":[],"old_corrections":0,"old_changes":"3"}\n' });
+  assert.equal((await withLog.snapshot()).old_changes, 3);
+  assert.match(SNAPSHOT_SQL, /if to_regclass\('ppi\.it_changes'\) is not null then/);
+  assert.match(SNAPSHOT_SQL, /'old_changes', nullif\(current_setting\('ppi\.old_changes', true\), ''\)::bigint/);
   const bad = new Neon({}, { run: async () => 'SET\n' });
   await assert.rejects(bad.snapshot(), /unexpected answer/);
   let sql;

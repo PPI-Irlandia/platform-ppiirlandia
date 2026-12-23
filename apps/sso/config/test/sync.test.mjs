@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { ACCOUNT_FIELDS, ConfigError, DEFAULT_FILE, LogtoApi, checkEndpoint, loadConfig, main, merge, same, sync } from '../sync.mjs';
+import { ACCOUNT_FIELDS, ConfigError, IT_ONLY_PERMISSIONS, IT_PANEL_API, IT_ROLE, DEFAULT_FILE, LogtoApi, checkEndpoint, loadConfig, main, merge, same, sync } from '../sync.mjs';
 import { APP_ID, APP_SECRET, FakeLogto, TOKEN } from './fake-logto.mjs';
 
 const ENDPOINT = 'https://sso.example.test';
@@ -103,6 +103,21 @@ describe('the repo file', () => {
     assert.equal(config.accountCenter.fields.name, 'Edit', 'MEM-02: members change their own name');
   });
 
+  test('only the role it gets the IT panel and its dashboard tile (MEM-15)', async () => {
+    const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    const it = config.roles.find((r) => r.name === IT_ROLE);
+    assert.ok(it?.permissions, 'role it is in the file with its permissions');
+    assert.deepEqual(it.permissions[IT_PANEL_API], ['it:panel']);
+    assert.deepEqual(it.permissions['https://platform.ppiirlandia.com/apps'], ['app:it']);
+    for (const r of config.roles.filter((x) => x.name !== IT_ROLE)) {
+      for (const [ind, names] of Object.entries(r.permissions ?? {})) {
+        for (const n of names) assert.ok(!IT_ONLY_PERMISSIONS.includes(`${ind} ${n}`), `${r.name}: ${n}`);
+      }
+    }
+    const panel = config.resources.find((r) => r.indicator === IT_PANEL_API);
+    assert.ok(panel.accessTokenTtl <= 600, 'short-lived panel tokens');
+  });
+
   test('self sign-up is open, with an email code and no password', async () => {
     const { signInExperience: sie } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
     assert.equal(sie.signInMode, 'SignInAndRegister');
@@ -176,6 +191,11 @@ describe('loadConfig refuses bad files', () => {
   for (const [name, [text, expected]] of Object.entries(cases)) {
     test(name, () => assert.match(problemsOf(text), expected));
   }
+
+  test('an IT panel permission listed under another role is refused', () => {
+    const text = `resources:\n  - name: PPI IT panel\n    indicator: ${IT_PANEL_API}\n    permissions: [{name: "it:panel", description: x}]\nroles:\n  - name: board\n    permissions:\n      ${IT_PANEL_API}: ["it:panel"]\n`;
+    assert.throws(() => loadConfig(text), /it:panel is only for the role "it"/);
+  });
 
   test('an empty file is refused', () => {
     assert.match(problemsOf(''), /must be a mapping|empty/);
@@ -472,6 +492,16 @@ describe('sync refuses conflicts before changing anything', () => {
   });
   test('a new role without a description', async () => {
     await conflict(new FakeLogto(), 'roles:\n  - {name: newcomer}\n', /give it a description/);
+  });
+  test('an IT panel permission on any role but it (MEM-15)', async () => {
+    const fake = new FakeLogto();
+    const panel = fake.addResource('PPI IT panel', IT_PANEL_API, ['it:panel']);
+    fake.addRole('board', [panel.scopes[0].id], { description: 'Example board' });
+    await conflict(fake, SAMPLE, /role "board" has the IT panel permission it:panel/);
+    const fake2 = new FakeLogto();
+    const apps = fake2.addResource('PPI Platform apps', 'https://platform.ppiirlandia.com/apps', ['app:it']);
+    fake2.addRole('student', [apps.scopes[0].id], { description: 'Example students' });
+    await conflict(fake2, SAMPLE, /role "student" has the IT panel permission app:it/);
   });
 });
 

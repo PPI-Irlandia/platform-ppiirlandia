@@ -1,0 +1,83 @@
+# Data map: IT panel (`it.ppiirlandia.com`)
+
+Controller: PPI Irlandia. Contact for data questions: ppi.irlandia@ppi.id
+(the PPI Irlandia IT team). Rules: guardrail MEM-15; member data model and
+lawful basis: [member-data.md](../../sso/docs/member-data.md); wording shown
+to members: [privacy notice v1.4](../../sso/docs/privacy-notice/v1.4.md)
+(the IT change log is in it since v1.4).
+
+**Purpose.** Let the IT team run member administration without the Logto
+console: approve self sign-ups, switch student / alumni / alumni-network,
+set the membership type and its override, and decide study corrections.
+Every change is logged.
+
+**Who can use it.** Only accounts with the Logto role `it` (given and removed
+by the IT lead in the console) that signed in with their authenticator app.
+The server checks this on every request; the browser decides nothing.
+
+## What it reads, and from where
+
+| Data | From | Shown to IT |
+| --- | --- | --- |
+| Name, sign-in email, sign-up date, roles | Logto Management API (server only) | Yes |
+| Whether the IT member has an authenticator app | Logto Management API, for the signed-in IT member only | No (used for the gate) |
+| Verification time, eligibility, membership type and override, university, study level, expected graduation, programme length, status, deletion date, source | Neon `ppi.members` (role `ppi_it_panel`) | Yes |
+| Campus email | Neon `ppi.member_emails` | Only as the current value of a waiting campus email correction (decided by SQL, not in the panel) |
+| Corrections waiting for IT (field, current and asked value, date) | Neon `ppi.member_corrections` | Yes |
+| Whether the member gave alumni-network consent (latest choice only) | Neon `ppi.member_consents` (not the notice version) | Only as "can be Jaringan Alumni" |
+| The change log | Neon `ppi.it_changes` | Yes |
+
+Never read: phone, county, `customData`, passwords, activity logs, the
+statistics table, Logto's own tables.
+
+## What it changes
+
+| Change | Where | Logged |
+| --- | --- | --- |
+| Approve a self sign-up as student or alumni | Logto role; `ppi.members.verified_at` and `eligible` | Yes |
+| Switch student / alumni / alumni-network (alumni-network only with the member's consent) | Logto role | Yes |
+| Membership type, manual or back to automatic | `ppi.members.membership_type`, `status_override` | Yes |
+| Accept or refuse a correction (study level, expected graduation, programme length, university) | `ppi.members` field; `ppi.member_corrections.decided_at`, `accepted` | Yes |
+
+Never: delete an account, give or remove `it` or `board`, change the IT
+member's own account, more than 10 changes per action, `members.status`
+(the lifecycle job's). Each change is one database transaction plus one
+Logto call; if either fails, the other is undone, so the log never shows a
+change that did not happen.
+
+## Personal data held by this service: none of its own
+
+The server has no files it writes to and keeps nothing between requests.
+It checks the IT member's access token in memory (10 minutes, Authorization
+header only, never a cookie) and sets no cookies. Everything it shows or
+changes stays in Logto and Neon ([SSO data map](../../sso/docs/data-map.md)).
+
+**The change log** (`ppi.it_changes`): who (the IT member's account ID), for
+which member, what (action, field, old and new value), when. Kept **1 year**,
+then the lifecycle job deletes it. When the member's account is deleted,
+the member is taken out of their rows at once (member ID, old and new
+value); who, what and when stay, so IT stays accountable for the year.
+
+## Logs outside the database
+
+| Where | What | Kept for |
+| --- | --- | --- |
+| Cloud Run request logs (IP, full URL, browser) | Every request | **Not kept**: excluded before the service is public ([setup.md](setup.md) step 7) |
+| Cloud Logging, app output | Start-up, refusals and changes as event names and counts (`panel_refused`, `panel_change` with the action and number of items, `change_undone`, `server_error` with a database error code). Never a member ID, name, email, value or token (GDPR-07) | Bucket default (30 days) |
+| GitHub Actions | `it-deploy`: the image name. CI: fake test data only | GitHub's default (90 days) |
+
+## Access
+
+| Who | Can access | How |
+| --- | --- | --- |
+| IT members (role `it`, authenticator app) | The lists and changes above | The panel, with their own sign-in |
+| IT lead | Gives and removes `it` and `board`; resets a lost authenticator; campus email corrections (SQL, logged by hand, [corrections.md](../../sso/docs/corrections.md)) | Logto console, admin session |
+| Service account `ppi-ie-it` | The secret `ppi-ie-it-config`: the machine-to-machine Logto app (whole Management API; [`server/logto.js`](../server/logto.js) allows only the calls this page lists) and the `ppi_it_panel` role ([`sql/it-panel.sql`](../../sso/sql/it-panel.sql)) | Secret Manager, only this account |
+| GitHub / CI | Code and **fake** test data only | Public repository |
+
+## Third parties
+
+No new ones: Google Cloud (Cloud Run, Secret Manager, Cloud Logging,
+europe-west1) and Neon (Frankfurt), as in the
+[SSO data map](../../sso/docs/data-map.md#third-parties-processors-and-recipients).
+The page loads nothing from other sites.

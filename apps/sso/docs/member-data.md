@@ -1,8 +1,8 @@
 # Member data model (all member apps)
 
 The one shape every PPI app uses for member data. Rules: guardrail
-`03-ppi-membership.md` (MEM-01 to MEM-14). Wording shown to members: the
-approved privacy notice, now [v1.3](privacy-notice/v1.3.md) (all versions:
+`03-ppi-membership.md` (MEM-01 to MEM-15). Wording shown to members: the
+approved privacy notice, now [v1.4](privacy-notice/v1.4.md) (all versions:
 [privacy-notice/](privacy-notice/)). Where it is held and
 for how long: [data-map.md](data-map.md).
 
@@ -17,16 +17,18 @@ not yet applied) and the KPU import tool ([`tools/import/`](../tools/import/READ
 which also writes the member's display copy (section 1b); the daily lifecycle
 job, phase 1 ([`tools/lifecycle/`](../tools/lifecycle/README.md), workflow
 `sso-lifecycle`, its own role in [`sql/lifecycle-role.sql`](../sql/lifecycle-role.sql)),
-in dry run until IT switches it on (section 5). Next: the pendataan form
+in dry run until IT switches it on (section 5); the IT panel at
+`it.ppiirlandia.com` ([apps/it](../../it), MEM-15) with its role
+[`sql/it-panel.sql`](../sql/it-panel.sql) and change log `ppi.it_changes`. Next: the pendataan form
 (v1.2 B1, D) on the platform. Later: B2 and the rest of the lifecycle jobs.
 
 ## Three places, three owners
 
 | Where | Who may change it | What |
 | --- | --- | --- |
-| Logto user (`users` table) | IT (console), import tool, lifecycle job; **the member** changes their own name and switches their sign-in email (with codes) | Name, sign-in email, roles |
+| Logto user (`users` table) | IT (the IT panel gives and removes student, alumni and alumni-network; only the IT lead gives `it` and `board`, in the console), import tool, lifecycle job; **the member** changes their own name and switches their sign-in email (with codes) | Name, sign-in email, roles |
 | Logto `customData` of the user | **The member** (Account API), import tool and lifecycle job (display copy only) | Their consents, phone, county, the alternative email they gave, their **display copy** of the study details and their **requests** (section 1b). Nothing is decided from it |
-| Neon, schema `ppi` (next to `ppi.purge_expired()`) | **IT only**, import tool, lifecycle job | The **official** record: eligibility, membership type, study details, campus and alternative emails, how the account came in and whether IT verified it, lifecycle dates, corrections waiting for IT |
+| Neon, schema `ppi` (next to `ppi.purge_expired()`) | **IT only** (IT panel, or SQL in the admin session), import tool, lifecycle job | The **official** record: eligibility, membership type, study details, campus and alternative emails, how the account came in and whether IT verified it, lifecycle dates, corrections waiting for IT |
 
 Why the official data is not in `customData`: Logto's Account API saves
 `customData` whole (`PATCH /api/my-account` replaces it). A member could
@@ -76,7 +78,7 @@ section 3); `primaryEmail` is always one of them.
 | Alternative email (optional, e.g. Gmail) | `customData.alternativeEmail` (what the member gave), then `ppi.member_emails`, `kind = alternative` | The member (B1, Pengaturan); the lifecycle job copies it |
 | Which one signs in | Logto `primaryEmail` (source of truth, never copied as such) | Sign-up or import; then **the member** (switcher D, Account API) |
 | Source | `ppi.members.source`: `imported` / `self_signup` | Import tool / lifecycle job |
-| Verification status | `ppi.members.verified_at` (null = waiting) and the role in Logto | Import: verified at once. Self sign-up: when IT gives a role in the Logto console, the job records the time |
+| Verification status | `ppi.members.verified_at` (null = waiting) and the role in Logto | Import: verified at once. Self sign-up: when IT approves it in the IT panel (role, `verified_at` and `eligible` in one step); for a role given in the console instead, the job records the time |
 | Study details | Official: `ppi.members`. Display: `customData.display` (section 1b) | Import tool; the member (straight away, except the three changes that wait for IT); the lifecycle job applies them |
 | Changes waiting for IT | `customData.requests`, then `ppi.member_corrections` | The member asks, the lifecycle job queues, IT decides |
 
@@ -333,7 +335,7 @@ and notice acknowledgement (see "Official consent time"). Columns:
 `updatedAt`, official), `seen_at` (when the job saw it). Only added to, never
 changed. Kept with the account (Art. 7(1)); deleted with it.
 
-**Two limited roles**, each with its own password and secret:
+**Three limited roles**, each with its own password and secret:
 
 - **`ppi_member_data`** ([`sql/ppi-members.sql`](../sql/ppi-members.sql)), for
   the import tool: read and add to these five tables; change `members`,
@@ -344,11 +346,30 @@ changed. Kept with the account (Art. 7(1)); deleted with it.
   a row goes with its account); read, add, change and delete `member_emails`
   and `member_corrections`; read and add `member_consents` (never change);
   **add only** to `member_stats` (it cannot read the statistics). Cannot run
-  any `ppi` function (clean-up or import). At most 2 connections.
+  any `ppi` function (clean-up or import). At most 2 connections. Also
+  reads and deletes old rows of `ppi.it_changes` (only `id` and `at`).
+- **`ppi_it_panel`** ([`sql/it-panel.sql`](../sql/it-panel.sql)), for the
+  IT panel only (MEM-15): reads `members`, `member_emails`,
+  `member_corrections`, the consents (not their version); changes only
+  `members.verified_at`, `eligible`, `membership_type`, `status_override`,
+  `university`, `study_level`, `expected_graduation`, `programme_months`,
+  `updated_at`, and `member_corrections.decided_at`, `accepted`; adds rows
+  to `it_changes` (never changes or deletes them, cannot set their time).
+  Never deletes, never changes `members.status` (the lifecycle job's). At
+  most 3 connections.
 
-Both: no right on Logto's own tables, no `truncate`, no other role,
+All three: no right on Logto's own tables, no `truncate`, no other role,
 60-second statements. Each file checks this at the end and stops if anything
 is wider. The platform never connects to Neon and has no role here.
+
+**`ppi.it_changes`**, the IT change log ([`sql/it-panel.sql`](../sql/it-panel.sql),
+notice v1.4): one row per change IT makes, in the panel or by SQL
+([corrections.md](corrections.md)): who (`actor_id`, the IT member's Logto
+ID), for whom (`user_id`), what (`action`, `field`, `old_value`,
+`new_value`), when (`at`, set by the database). Kept 1 year, then the
+lifecycle job deletes it. When the member's account is deleted the row stays
+but the member is taken out: `user_id`, `old_value` and `new_value` become
+empty; who, action, field and when stay.
 
 Phone and county stay member-editable in `customData`; they are not copied to
 `ppi.members`.
@@ -359,6 +380,7 @@ Phone and county stay member-editable in `customData`; they are not copied to
 | --- | --- | --- |
 | Platform dashboard, Logto app "PPI Platform" (`platform.ppiirlandia.com/`) | Roles (`app:<id>` permissions; role names for messages E1/E2) | `customData`, emails, phone, county, Neon data |
 | Account pages, Logto app "PPI Akun" (`platform.ppiirlandia.com/akun/`) | The member's own `customData` (with the display copy), name, sign-in email and role names (to show "terverifikasi" or "menunggu verifikasi"), through the Account API and the ID token, with the member's own sign-in, in the browser only | Other members' data; Neon (never connects to it); the platform server never sees `customData` |
+| IT panel, Logto app "PPI IT" (`it.ppiirlandia.com`, [apps/it](../../it), role `it` with an authenticator app only, MEM-15) | Name, sign-in email, roles and sign-up date (Management API, server only); the `ppi` rows through `ppi_it_panel`; the change log | Phone, county, `customData`; deleting accounts; giving or removing `it` or `board`; more than 10 changes per action |
 | Lifecycle job ([`tools/lifecycle/`](../tools/lifecycle/README.md), GitHub Actions) | Users, roles and `customData` (Management API), the `ppi` tables through `ppi_lifecycle` | Anything outside its tasks; it never reads `ppi.member_stats` |
 | KPU import tool (IT lead's computer, MEM-13) | Creates or updates accounts (name, campus email, role), `ppi.members` / `ppi.member_emails` rows, and `customData.display` | Phone, county, any other `customData` key; the file never leaves that computer |
 | Any later app | Only what its own row in [data-map.md](data-map.md) lists | The rest |
@@ -437,12 +459,14 @@ How it runs (same idea as `sso-log-purge`):
    Akun". The member sees their study details from the display copy
    (section 1b); the platform never connects to Neon.
 2. ~~How IT reviews `ppi.member_corrections`~~: decided, SQL in the admin
-   session for now ([corrections.md](corrections.md)); no console page yet.
+   session at first ([corrections.md](corrections.md)); now the IT panel
+   (MEM-15) for study level, expected graduation, programme length and
+   university. Campus email corrections stay SQL, logged by hand.
 3. ~~`year` in `ppi.member_stats`~~: decided, the graduation year; empty
    when the member never gave one (the row is still added).
 4. ~~The import of initial data (MEM-13)~~: built,
    [`tools/import/`](../tools/import/README.md); run by the IT lead only, never
    by a bot. Still open: when, after the blockers in the README are cleared.
 5. ~~How IT sees self sign-ups waiting for verification~~: decided, the
-   Logto console ("no role") for now. The lifecycle job's summary counts them,
-   and those with an email outside the university list.
+   IT panel's list "Menunggu verifikasi" (MEM-15), which flags emails outside
+   the university list. The lifecycle job's summary still counts them.

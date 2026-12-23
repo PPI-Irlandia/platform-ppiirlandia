@@ -6,6 +6,12 @@
       "name": "2FAuth",
       "description": "Shared two-factor codes for PPI accounts",
       "url": "https://2fa.ppiirlandia.com/"
+    },
+    {
+      "id": "it",
+      "name": "Panel IT",
+      "description": "Kelola verifikasi, peran, dan koreksi data anggota (khusus tim IT)",
+      "url": "https://it.ppiirlandia.com/"
     }
   ]
 }

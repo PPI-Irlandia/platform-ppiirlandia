@@ -1,0 +1,900 @@
+#!/usr/bin/env python3
+"""End-to-end tests for the PPI Irlandia IT panel (apps/it).
+
+Runs the real pieces together: PostgreSQL 17 with the ppi tables and the
+role ppi_it_panel (apps/sso/sql/ppi-members.sql, it-panel.sql), the pinned
+Logto image the way the SSO deploys it (apps/sso/scripts/render_env.sh), and
+the panel image built from apps/it with the settings from deploy/env.yaml
+plus the one secret IT_PANEL_SECRET.
+
+Logto is set up through its Management API as apps/sso/config/logto.yaml
+describes it: the API resource with the permission it:panel, the roles, the
+single page app "PPI IT", a machine-to-machine app for the panel, and the
+authenticator app (TOTP) as a sign-in factor. IT members sign in the way the
+panel page does (web/main.js): authorization code with PKCE and
+acr_values=urn:logto:acr:mfa, through Logto's Experience API (the calls its
+sign-in pages make), then the refresh token for the panel's API resource,
+as the Logto browser SDK does. No token exchange: the acr claim is only
+carried by real sign-ins.
+
+Every value is made up: *.test host names, fake names, example.test
+addresses, random passwords and secrets made for this run. Run with
+tests/run.sh (needs docker, yq or PyYAML and Python 3.10+). Tests run in
+order and share one set of containers.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import http.client
+import json
+import os
+import secrets
+import struct
+import subprocess
+import sys
+import time
+import unittest
+import urllib.parse
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+APP_DIR = HERE.parent.parent
+SSO_DIR = APP_DIR.parent / "sso"
+
+PG_IMAGE = "docker.io/library/postgres:17.12-alpine3.25@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
+IT_IMAGE = os.environ.get("IT_IMAGE", "ppi-it:ci")
+
+
+def _logto_image() -> str:
+    for line in (SSO_DIR / "deploy" / "image.txt").read_text().splitlines():
+        if line.strip() and not line.startswith("#"):
+            return line.strip()
+    raise AssertionError("apps/sso/deploy/image.txt has no image")
+
+
+LOGTO_IMAGE = _logto_image()
+
+NET = "ppiit-net"
+DB = "ppiit-db"
+SSO = "ppiit-sso"
+WEB = "ppiit-web"
+BAD = "ppiit-bad"
+SSO_PORT = 18280
+WEB_PORT = 18290
+# Inside the docker network the containers reach each other by these names,
+# on the container port 8080 (the database on 5432). From the host we connect
+# to 127.0.0.1 and send the same Host header.
+SSO_HOST = "sso.test:8080"
+WEB_HOST = "it.test:8080"
+DB_HOST = "db.test"  # settings.js allows sslmode=disable only on *.test
+ENDPOINT = f"http://{SSO_HOST}"
+PUBLIC_URL = f"http://{WEB_HOST}"
+PLATFORM_URL = "http://platform.test:8080"
+REDIRECT_URI = f"{PUBLIC_URL}/callback"
+MGMT_RESOURCE = "https://default.logto.app/api"
+ACR_MFA = "urn:logto:acr:mfa"
+START_TIMEOUT = 300
+READY = '"event":"ready"'
+
+
+class S:
+    """Shared state for the whole run (made-up values only)."""
+
+    db_password = secrets.token_hex(16)
+    pg_password = secrets.token_hex(16)
+    panel_db_password = secrets.token_hex(16)
+    m2m_id = "ppitestm2m" + secrets.token_hex(4)
+    m2m_secret = secrets.token_hex(24)
+    panel_m2m_id = "ppitestit" + secrets.token_hex(4)
+    panel_m2m_secret = secrets.token_hex(24)
+    mgmt_token = ""
+    env: dict[str, str] = {}
+    resource = ""
+    resource_id = ""
+    scope_panel = ""
+    roles: dict[str, str] = {}
+    # key -> {"id", "username", "password", "name", "email", "secret", "last_step"}
+    users: dict[str, dict] = {}
+    spa_id = ""
+    tokens: dict[str, dict] = {}
+    corrections: dict[str, int] = {}
+    notes: list[str] = []
+
+
+# ---------------------------------------------------------------- helpers --
+def run(*args: str, check: bool = True, timeout: int = 600, input_text: str | None = None, env: dict | None = None) -> subprocess.CompletedProcess:
+    proc = subprocess.run(list(args), capture_output=True, text=True, timeout=timeout, input=input_text, env=env)
+    if check and proc.returncode != 0:
+        # Command name and stderr tail only: arguments may hold (fake) secrets.
+        raise AssertionError(f"`{args[0]} {args[1] if len(args) > 1 else ''}` failed ({proc.returncode}): {proc.stderr[-2000:]}")
+    return proc
+
+
+def docker(*args: str, **kw) -> subprocess.CompletedProcess:
+    return run("docker", *args, **kw)
+
+
+def yaml_load(text: str) -> dict:
+    try:
+        return json.loads(run("yq", "-o=json", ".", input_text=text).stdout)
+    except FileNotFoundError:
+        import yaml  # type: ignore[import-not-found]
+
+        return yaml.safe_load(text)
+
+
+def yaml_to_dict(text: str) -> dict[str, str]:
+    data = yaml_load(text)
+    assert all(isinstance(v, str) for v in data.values()), "every setting must be a string"
+    return data
+
+
+def request_raw(port: int, host: str, path: str, method: str = "GET", headers: dict | None = None,
+                body: bytes | None = None, timeout: int = 60) -> tuple[int, list[tuple[str, str]], bytes]:
+    """One HTTP request to 127.0.0.1 with a Host header; every header line
+    (Set-Cookie can come more than once)."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    try:
+        conn.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+        conn.putheader("Host", host)
+        for name, value in (headers or {}).items():
+            conn.putheader(name, value)
+        if body is not None:
+            conn.putheader("Content-Length", str(len(body)))
+        conn.endheaders(body)
+        res = conn.getresponse()
+        return res.status, [(k.lower(), v) for k, v in res.getheaders()], res.read()
+    finally:
+        conn.close()
+
+
+def request(port: int, host: str, path: str, method: str = "GET", headers: dict | None = None,
+            body: bytes | None = None, timeout: int = 60) -> tuple[int, dict, bytes]:
+    status, lines, raw = request_raw(port, host, path, method, headers, body, timeout)
+    return status, dict(lines), raw
+
+
+def sso(path: str, method: str = "GET", headers: dict | None = None, body: bytes | None = None):
+    return request(SSO_PORT, SSO_HOST, path, method, headers, body)
+
+
+def form(data: dict[str, str]) -> bytes:
+    return urllib.parse.urlencode(data).encode()
+
+
+def token_request(data: dict[str, str], basic: tuple[str, str] | None = None) -> dict:
+    headers = {"Content-Type": "application/x-www-form-urlencoded"}
+    if basic:
+        headers["Authorization"] = "Basic " + base64.b64encode(f"{basic[0]}:{basic[1]}".encode()).decode()
+    status, _, body = sso("/oidc/token", "POST", headers, form(data))
+    if status != 200:
+        raise AssertionError(f"token request failed: {status} {body[:400]!r}")
+    return json.loads(body)
+
+
+def mgmt(method: str, path: str, payload: object | None = None, expect: tuple[int, ...] = (200, 201, 204)) -> object:
+    headers = {"Authorization": f"Bearer {S.mgmt_token}"}
+    body = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        body = json.dumps(payload).encode()
+    status, _, raw = sso(f"/api{path}", method, headers, body)
+    if status not in expect:
+        raise AssertionError(f"{method} /api{path}: {status} {raw[:400]!r}")
+    return json.loads(raw) if raw else None
+
+
+def role_names(user: str) -> set[str]:
+    return {r["name"] for r in mgmt("GET", f"/users/{S.users[user]['id']}/roles")}  # type: ignore[union-attr,index]
+
+
+def claims(token: str) -> dict:
+    part = token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+
+
+def logs(name: str) -> str:
+    out = docker("logs", name, check=False)
+    return out.stdout + out.stderr
+
+
+def wait_for(name: str, marker: str) -> float:
+    started = time.time()
+    while time.time() - started < START_TIMEOUT:
+        text = logs(name)
+        if marker in text:
+            return time.time() - started
+        state = docker("inspect", "-f", "{{.State.Running}}", name, check=False).stdout.strip()
+        if state != "true":
+            raise AssertionError(f"{name} stopped while starting:\n{text[-3000:]}")
+        time.sleep(2)
+    raise AssertionError(f"{name} not ready after {START_TIMEOUT}s:\n{logs(name)[-3000:]}")
+
+
+def start_container(name: str, image: str, env: dict[str, str], port: int, alias: str,
+                    extra: list[str] | None = None, command: list[str] | None = None) -> None:
+    args = ["run", "-d", "--name", name, "--network", NET, "--network-alias", alias, "-p", f"127.0.0.1:{port}:8080"]
+    for key in env:
+        args += ["-e", key]  # value comes from the environment, not the command line
+    args += extra or []
+    args.append(image)
+    args += command or []
+    docker(*args, env={**os.environ, **env})
+
+
+def psql(sql: str, variables: dict[str, str] | None = None, user: str = "logto") -> str:
+    """SQL in the database container as the owner of Logto's tables (role
+    logto, as the admin session runs the apps/sso/sql files)."""
+    args = ["exec", "-i", DB, "psql", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-U", user, "-d", "logto"]
+    for key, value in (variables or {}).items():
+        args += ["-v", f"{key}={value}"]
+    args += ["-f", "-"]
+    return docker(*args, input_text=sql).stdout
+
+
+def rows(sql: str, variables: dict[str, str] | None = None) -> list[dict]:
+    """Rows of one select as dicts."""
+    out = psql(f"select coalesce(json_agg(t), '[]'::json) from ({sql}) t;\n", variables)
+    return json.loads(out.strip())
+
+
+def ids() -> dict[str, str]:
+    """psql variables: each fake user's Logto ID by key."""
+    return {key: u["id"] for key, u in S.users.items()}
+
+
+def panel_env(**overrides: str) -> dict[str, str]:
+    """deploy/env.yaml plus what the deploy adds, with test addresses."""
+    env = yaml_to_dict((APP_DIR / "deploy" / "env.yaml").read_text())
+    env.update(LOGTO_ENDPOINT=ENDPOINT, PUBLIC_URL=PUBLIC_URL, PLATFORM_URL=PLATFORM_URL, LOGTO_APP_ID=S.spa_id)
+    env["IT_PANEL_SECRET"] = json.dumps({
+        "logtoAppId": S.panel_m2m_id,
+        "logtoAppSecret": S.panel_m2m_secret,
+        "databaseUrl": f"postgresql://ppi_it_panel:{S.panel_db_password}@{DB_HOST}:5432/logto?sslmode=disable",
+    })
+    env.update(overrides)
+    return env
+
+
+def api(token: str | None, path: str, payload: object | None = None, headers: dict | None = None,
+        method: str | None = None) -> tuple[int, dict, object]:
+    """A call to the panel's API as the page makes it (POST with JSON and
+    the page's Origin)."""
+    h: dict[str, str] = {}
+    if token:
+        h["Authorization"] = f"Bearer {token}"
+    body = None
+    if payload is not None:
+        h["Content-Type"] = "application/json"
+        h["Origin"] = PUBLIC_URL
+        body = json.dumps(payload).encode()
+    h.update(headers or {})
+    status, res_headers, raw = request(WEB_PORT, WEB_HOST, path, method or ("POST" if body is not None else "GET"), h, body)
+    return status, res_headers, (json.loads(raw) if raw[:1] in (b"{", b"[") else raw)
+
+
+def ok(token: str, path: str, payload: object | None = None) -> dict:
+    status, _, body = api(token, path, payload)
+    if status != 200:
+        raise AssertionError(f"{path}: {status} {body!r:.400}")
+    return body  # type: ignore[return-value]
+
+
+def results(token: str, path: str, payload: object) -> list[str]:
+    return [r["result"] for r in ok(token, path, payload)["results"]]
+
+
+def totp(secret_b32: str, at: int, period: int = 30, digits: int = 6) -> str:
+    """RFC 6238, as an authenticator app computes it."""
+    key = base64.b32decode(secret_b32.upper() + "=" * (-len(secret_b32) % 8))
+    digest = hmac.new(key, struct.pack(">Q", at // period), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    code = (struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7FFFFFFF) % (10 ** digits)
+    return str(code).zfill(digits)
+
+
+def next_code(user: dict) -> str:
+    """A code from a time step not used before: Logto refuses a code whose
+    step it has already seen for the account (replay protection), so a
+    second sign-in in the same 30 seconds waits for the next step."""
+    while True:
+        step = int(time.time()) // 30
+        if step > user.get("last_step", -1):
+            break
+        time.sleep(30 - time.time() % 30 + 0.5)
+    user["last_step"] = step
+    return totp(user["secret"], step * 30)
+
+
+def member_mfa_types(user: str) -> list[str]:
+    return [v["type"] for v in mgmt("GET", f"/users/{S.users[user]['id']}/mfa-verifications")]  # type: ignore[union-attr,index]
+
+
+class Browser:
+    """A person's browser on Logto: keeps cookies, follows nothing by itself."""
+
+    def __init__(self) -> None:
+        self.cookies: dict[str, str] = {}
+
+    def call(self, path: str, method: str = "GET", payload: object | None = None, form_data: dict | None = None) -> tuple[int, dict, bytes]:
+        headers = {}
+        body = None
+        if self.cookies:
+            headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.cookies.items())
+        if payload is not None:
+            headers["Content-Type"] = "application/json"
+            body = json.dumps(payload).encode()
+        elif form_data is not None:
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+            body = urllib.parse.urlencode(form_data).encode()
+        elif method in ("POST", "PUT", "PATCH"):
+            body = b""
+        status, lines, raw = request_raw(SSO_PORT, SSO_HOST, path, method, headers, body)
+        for name, value in lines:
+            if name == "set-cookie":
+                cookie_name, _, cookie_value = value.split(";", 1)[0].partition("=")
+                if cookie_value and "expires=thu, 01 jan 1970" not in value.lower():
+                    self.cookies[cookie_name.strip()] = cookie_value.strip()
+                else:
+                    self.cookies.pop(cookie_name.strip(), None)
+        return status, dict(lines), raw
+
+    def expect(self, path: str, method: str, payload: object | None, status: int) -> dict:
+        got, _, raw = self.call(path, method, payload)
+        if got != status:
+            raise AssertionError(f"{method} {path}: {got} {raw[:400]!r}")
+        return json.loads(raw) if raw else {}
+
+
+class SignInRefused(AssertionError):
+    def __init__(self, status: int, code: str, raw: bytes) -> None:
+        super().__init__(f"submit refused: {status} {code} {raw[:400]!r}")
+        self.status = status
+        self.code = code
+
+
+def sign_in(user: str, acr: bool = True, allow_enrol: bool = False) -> dict:
+    """Signs a fake person in to "PPI IT" as the panel page does and returns
+    {"access": token for IT_API_RESOURCE, "claims": its claims, "steps":
+    what Logto asked for}. With allow_enrol, a person without an
+    authenticator app sets one up when Logto asks for it."""
+    u = S.users[user]
+    steps: list[str] = []
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    state = secrets.token_hex(8)
+    params = {
+        "client_id": S.spa_id, "redirect_uri": REDIRECT_URI, "response_type": "code",
+        "scope": "openid offline_access it:panel", "resource": S.resource,
+        "state": state, "code_challenge": challenge, "code_challenge_method": "S256",
+        # The Logto browser SDK always asks with prompt=consent (refresh token).
+        "prompt": "consent",
+    }
+    if acr:
+        params["acr_values"] = ACR_MFA
+    b = Browser()
+    status, headers, raw = b.call("/oidc/auth?" + urllib.parse.urlencode(params))
+    if status not in (302, 303) or "/sign-in" not in headers.get("location", ""):
+        raise AssertionError(f"/oidc/auth: {status} {headers.get('location')} {raw[:300]!r}")
+
+    b.expect("/api/experience", "PUT", {"interactionEvent": "SignIn"}, 204)
+    verification_id = b.expect("/api/experience/verification/password", "POST",
+                               {"identifier": {"type": "username", "value": u["username"]}, "password": u["password"]}, 200)["verificationId"]
+    b.expect("/api/experience/identification", "POST", {"verificationId": verification_id}, 204)
+
+    location = ""
+    for _ in range(6):
+        status, _, raw = b.call("/api/experience/submit", "POST")
+        if status == 200:
+            location = json.loads(raw)["redirectTo"]
+            break
+        body = json.loads(raw) if raw[:1] == b"{" else {}
+        code = body.get("code", "")
+        data = body.get("data") or {}
+        if status == 403 and code == "session.mfa.require_mfa_verification" and u.get("secret"):
+            # The authenticator app the account already has.
+            b.expect("/api/experience/verification/totp/verify", "POST", {"code": next_code(u)}, 200)
+            steps.append("totp")
+        elif status == 422 and code == "user.missing_mfa" and allow_enrol and "Totp" in data.get("availableFactors", []):
+            # Setting up the authenticator app during this sign-in: a new
+            # secret, a code from it, then bind it to the account.
+            created = b.expect("/api/experience/verification/totp/secret", "POST", None, 200)
+            u["secret"] = created["secret"]
+            b.expect("/api/experience/verification/totp/verify", "POST",
+                     {"code": next_code(u), "verificationId": created["verificationId"]}, 200)
+            b.expect("/api/experience/profile/mfa", "POST", {"type": "Totp", "verificationId": created["verificationId"]}, 204)
+            steps.append("enrol")
+        elif status == 422 and code == "user.missing_mfa" and data.get("skippable"):
+            b.expect("/api/experience/profile/mfa/mfa-skipped", "POST", None, 204)
+            steps.append("skip")
+        elif status == 422 and code == "session.mfa.suggest_additional_mfa":
+            b.expect("/api/experience/profile/mfa/mfa-suggestion-skipped", "POST", None, 204)
+            steps.append("skip_suggestion")
+        else:
+            raise SignInRefused(status, code, raw)
+    else:
+        raise AssertionError(f"sign-in did not finish: {steps}")
+
+    for _ in range(10):
+        if location.startswith(REDIRECT_URI):
+            break
+        target = urllib.parse.urlsplit(location)
+        if target.netloc not in ("", SSO_HOST):
+            raise AssertionError(f"left the sign-in service before the app: {location[:200]}")
+        status, headers, raw = b.call(target.path + (f"?{target.query}" if target.query else ""))
+        if status not in (302, 303):
+            if target.path.startswith("/consent"):
+                # Logto passes /consent straight on for first-party apps
+                # (its auto-consent); a page here means it asks the person.
+                raise AssertionError("Logto shows a consent page to the first-party app PPI IT")
+            raise AssertionError(f"{target.path}: {status} {raw[:300]!r}")
+        location = headers["location"]
+    back = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(location).query))
+    if back.get("state") != state or "code" not in back:
+        raise AssertionError(f"back at the app without a code: {sorted(back)} {back.get('error')} {back.get('error_description')}")
+
+    # The code for tokens, then the refresh token for the API resource: what
+    # the Logto browser SDK does (handleSignInCallback, getAccessToken).
+    status, _, raw = b.call("/oidc/token", "POST", form_data={
+        "grant_type": "authorization_code", "code": back["code"], "redirect_uri": REDIRECT_URI,
+        "client_id": S.spa_id, "code_verifier": verifier,
+    })
+    if status != 200:
+        raise AssertionError(f"code exchange: {status} {raw[:300]!r}")
+    tokens = json.loads(raw)
+    if "refresh_token" not in tokens:
+        raise AssertionError(f"no refresh token (scope {tokens.get('scope')!r})")
+    status, _, raw = b.call("/oidc/token", "POST", form_data={
+        "grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": S.spa_id, "resource": S.resource,
+    })
+    if status != 200:
+        raise AssertionError(f"refresh for the resource: {status} {raw[:300]!r}")
+    access = json.loads(raw)["access_token"]
+    if access.count(".") != 2 or claims(access).get("aud") != S.resource:
+        raise AssertionError("the access token is not a JWT for IT_API_RESOURCE")
+    return {"access": access, "claims": claims(access), "steps": steps}
+
+
+def token_for(user: str) -> str:
+    """The IT member's panel token, signed in again shortly before it ends
+    (the resource's tokens last 10 minutes)."""
+    cached = S.tokens.get(user)
+    if not cached or cached["claims"]["exp"] - time.time() < 90:
+        S.tokens[user] = sign_in(user)
+    return S.tokens[user]["access"]
+
+
+def cleanup() -> None:
+    for name in (BAD, WEB, SSO, DB):
+        run("docker", "rm", "-f", "-v", name, check=False)
+    run("docker", "network", "rm", NET, check=False)
+
+
+# ------------------------------------------------------------------ tests --
+class ItPanelTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cleanup()
+        docker("network", "create", NET)
+        docker("run", "-d", "--name", DB, "--network", NET, "--network-alias", DB_HOST, "-e", "POSTGRES_PASSWORD", PG_IMAGE,
+               env={**os.environ, "POSTGRES_PASSWORD": S.pg_password})
+        for _ in range(2):  # the image restarts postgres once after init
+            for _ in range(60):
+                if docker("exec", DB, "pg_isready", "-U", "postgres", check=False).returncode == 0:
+                    break
+                time.sleep(1)
+            time.sleep(2)
+        docker("exec", "-i", DB, "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-f", "-", input_text=(
+            f"create role logto login createrole password '{S.db_password}';\n"
+            "create database logto owner logto;\n"
+        ))
+        sso_env = yaml_to_dict(run("bash", str(SSO_DIR / "scripts" / "render_env.sh"), "core").stdout)
+        sso_env.update(ENDPOINT=ENDPOINT, ADMIN_ENDPOINT="http://super-sso.test:8081")
+        sso_env["DB_URL"] = f"postgresql://logto:{S.db_password}@{DB}:5432/logto"
+        start_container(SSO, LOGTO_IMAGE, sso_env, SSO_PORT, "sso.test",
+                        extra=["--memory", "1g", "--entrypoint", "sh"],
+                        command=["-c", 'exec node -e "$PPI_RUN_JS"'])
+        S.notes.append(f"logto start: {wait_for(SSO, 'ppi-run: core ready on port 8080'):.0f}s")
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        if os.environ.get("KEEP_CONTAINERS") != "1":
+            cleanup()
+
+    # ------------------------------------------------------ Logto set-up --
+    def test_01_management_access_for_the_test(self) -> None:
+        """Two machine apps with the seeded Management API role: one for this
+        test, one for the panel (the key in IT_PANEL_SECRET). The real admin
+        makes the panel's in the Logto console (docs/setup.md)."""
+        sql = (
+            "insert into applications (tenant_id, id, name, secret, type, oidc_client_metadata) values "
+            "('default', :'id', :'name', :'secret', 'MachineToMachine', '{\"redirectUris\":[],\"postLogoutRedirectUris\":[]}');\n"
+            "insert into application_secrets (tenant_id, application_id, name, value) values ('default', :'id', 'test', :'secret');\n"
+            "insert into applications_roles (tenant_id, id, application_id, role_id) "
+            # Logto IDs are at most 21 characters: "r" + the 18-character app ID.
+            "select 'default', 'r' || :'id', :'id', id from roles where tenant_id = 'default' "
+            "and name = 'Logto Management API access' and type = 'MachineToMachine';\n"
+        )
+        for app_id, secret, name in ((S.m2m_id, S.m2m_secret, "Test only M2M"), (S.panel_m2m_id, S.panel_m2m_secret, "PPI IT panel (test)")):
+            psql(sql, {"id": app_id, "secret": secret, "name": name}, user="postgres")
+        result = token_request({"grant_type": "client_credentials", "resource": MGMT_RESOURCE, "scope": "all"},
+                               basic=(S.m2m_id, S.m2m_secret))
+        S.mgmt_token = result["access_token"]
+        self.assertIn("all", result.get("scope", ""))
+
+    def test_02_api_resource_and_permission(self) -> None:
+        S.resource = yaml_to_dict((APP_DIR / "deploy" / "env.yaml").read_text())["IT_API_RESOURCE"]
+        want = next(r for r in yaml_load((SSO_DIR / "config" / "logto.yaml").read_text())["resources"] if r["indicator"] == S.resource)
+        resource = mgmt("POST", "/resources", {"name": want["name"], "indicator": S.resource, "accessTokenTtl": want["accessTokenTtl"]})
+        S.resource_id = resource["id"]  # type: ignore[index]
+        scope = mgmt("POST", f"/resources/{S.resource_id}/scopes", {"name": "it:panel", "description": "Use the IT panel"})
+        S.scope_panel = scope["id"]  # type: ignore[index]
+
+    def test_03_roles(self) -> None:
+        for name in ("student", "alumni", "alumni-network", "it", "board"):
+            body = {"name": name, "description": f"Fake {name} role", "type": "User"}
+            if name == "it":
+                body["scopeIds"] = [S.scope_panel]  # type: ignore[assignment]
+            S.roles[name] = mgmt("POST", "/roles", body)["id"]  # type: ignore[index]
+
+    def test_04_single_page_app(self) -> None:
+        app = mgmt("POST", "/applications", {
+            "name": "PPI IT",
+            "type": "SPA",
+            "oidcClientMetadata": {"redirectUris": [REDIRECT_URI], "postLogoutRedirectUris": [f"{PUBLIC_URL}/"]},
+        })
+        self.assertEqual(app["type"], "SPA")  # type: ignore[index]
+        S.spa_id = app["id"]  # type: ignore[index]
+
+    def test_05_authenticator_app_as_a_sign_in_factor(self) -> None:
+        """Logto offers and checks only the factors turned on here, also for
+        acr_values=urn:logto:acr:mfa. NoPrompt: members are never asked to
+        set one up; accounts with one are asked for a code."""
+        sie = mgmt("GET", "/sign-in-exp")
+        self.assertTrue(
+            any(m.get("identifier") == "username" and m.get("password") for m in sie["signIn"]["methods"]),  # type: ignore[index]
+            "Logto's default username and password sign-in is on in a fresh database",
+        )
+        mgmt("PATCH", "/sign-in-exp", {"mfa": {"factors": ["Totp"], "policy": "NoPrompt"}})
+        self.assertEqual(mgmt("GET", "/sign-in-exp")["mfa"]["factors"], ["Totp"])  # type: ignore[index]
+
+    def test_06_ppi_tables_and_panel_role(self) -> None:
+        """As the admin session does it (apps/sso/sql/it-panel.sql header),
+        then the password the admin would reset in the Neon console."""
+        for name in ("ppi-members.sql", "it-panel.sql"):
+            psql((SSO_DIR / "sql" / name).read_text())
+        psql("alter role ppi_it_panel password :'pw';\n", {"pw": S.panel_db_password})
+
+    def test_07_fake_people(self) -> None:
+        in_list = json.loads((SSO_DIR / "docs" / "institutions.json").read_text())["institutions"][0]["domains"][0]["domain"]
+        people = (
+            # key, name, email, roles, authenticator app
+            ("it_totp", "Fake IT Satu", None, ["it"], True),
+            ("it_nototp", "Fake IT Dua", None, ["it"], False),
+            ("it_optout", "Fake IT Tiga", None, ["it"], True),
+            ("no_it", "Fake Bukan IT", None, ["student"], True),
+            ("waiting", "Fake Menunggu Satu", "fake.waiting@example.test", [], False),
+            ("waiting_in_list", "Fake Menunggu Dua", f"ppi-it-e2e-fake@{in_list}", [], False),
+            ("student", "Fake Mahasiswa", "fake.student@example.test", ["student"], False),
+            ("alumni", "Fake Alumni Pengurus", "fake.alumni@example.test", ["alumni", "board"], False),
+        )
+        for key, name, email, role_list, with_totp in people:
+            u = {"username": f"fake_{key}_{secrets.token_hex(3)}", "password": secrets.token_urlsafe(18), "name": name, "email": email}
+            body = {"username": u["username"], "password": u["password"], "name": name}
+            if email:
+                body["primaryEmail"] = email
+            u["id"] = mgmt("POST", "/users", body)["id"]  # type: ignore[index]
+            if role_list:
+                mgmt("POST", f"/users/{u['id']}/roles", {"roleIds": [S.roles[r] for r in role_list]})
+            if with_totp:
+                created = mgmt("POST", f"/users/{u['id']}/mfa-verifications", {"type": "Totp"})
+                self.assertEqual(created["type"], "Totp")  # type: ignore[index]
+                u["secret"] = created["secret"]  # type: ignore[index]
+            S.users[key] = u
+        # Asked for no code at sign-in (the person's own choice in Logto);
+        # an acr_values request still asks for it.
+        mgmt("PATCH", f"/users/{S.users['it_optout']['id']}/logto-configs", {"mfa": {"skipMfaOnSignIn": True}})
+        self.assertEqual(member_mfa_types("it_totp"), ["Totp"])
+        self.assertEqual(member_mfa_types("it_nototp"), [])
+
+    def test_08_fake_member_rows(self) -> None:
+        """What the lifecycle job and the import would have written
+        (apps/sso/docs/member-data.md). After the Logto accounts: ppi.members
+        refers to public.users."""
+        psql(
+            "insert into ppi.members (user_id, source, verified_at, eligible) values"
+            " (:'waiting', 'self_signup', null, false), (:'waiting_in_list', 'self_signup', null, false);\n"
+            "insert into ppi.members (user_id, source, verified_at, eligible, membership_type, university, study_level,"
+            " expected_graduation, programme_months) values"
+            " (:'student', 'imported', now(), true, 'biasa', 'Fake University Dublin', 'master', '2027-09-01', 24),"
+            " (:'alumni', 'imported', now(), true, 'biasa', 'Fake University Cork', 'bachelor', '2024-06-01', 48),"
+            " (:'it_totp', 'imported', now(), true, 'biasa', 'Fake University Galway', 'phd', '2028-09-01', 48);\n"
+            "insert into ppi.member_emails (email, user_id, kind, source, verified_at) values"
+            " ('fake.alumni@example.test', :'alumni', 'campus', 'imported', now());\n"
+            "insert into ppi.member_consents (user_id, choice, given, version, recorded_at) values"
+            " (:'alumni', 'alumniNetwork', true, '1.4', now());\n"
+            "insert into ppi.member_corrections (user_id, field, proposed) values"
+            " (:'student', 'expected_graduation', '2028-06'),"
+            " (:'alumni', 'campus_email', 'fake.alumni.new@example.test'),"
+            " (:'it_totp', 'university', 'Fake University Limerick');\n",
+            ids(),
+        )
+        for row in rows("select id, user_id, field from ppi.member_corrections"):
+            key = next(k for k, u in S.users.items() if u["id"] == row["user_id"])
+            S.corrections[f"{key}:{row['field']}"] = row["id"]
+
+    # ------------------------------------------------------------ panel --
+    def test_10_panel_starts_as_non_root(self) -> None:
+        S.env = panel_env()
+        start_container(WEB, IT_IMAGE, S.env, WEB_PORT, "it.test")
+        S.notes.append(f"panel start: {wait_for(WEB, READY):.1f}s")
+        self.assertNotEqual(docker("exec", WEB, "id", "-u").stdout.strip(), "0")
+        for path in ("/app/server/index.js", "/app/config/institutions.json", "/app/dist/app.js"):
+            self.assertNotEqual(docker("exec", WEB, "test", "-w", path, check=False).returncode, 0, path)
+        status, _, body = request(WEB_PORT, WEB_HOST, "/config.json")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"endpoint": ENDPOINT, "appId": S.spa_id, "resource": S.resource, "platformUrl": PLATFORM_URL})
+        status, headers, _ = api(None, "/api/session")
+        self.assertEqual(status, 401)
+        self.assertEqual(headers.get("www-authenticate"), "Bearer")
+
+    def test_20_it_member_with_authenticator(self) -> None:
+        signed = sign_in("it_totp")
+        S.tokens["it_totp"] = signed
+        S.notes.append(f"it_totp sign-in steps: {signed['steps']}, acr={signed['claims'].get('acr')}, amr={signed['claims'].get('amr')}")
+        self.assertEqual(signed["claims"].get("acr"), ACR_MFA)
+        self.assertIn("it:panel", signed["claims"]["scope"].split())
+        self.assertEqual(signed["claims"]["client_id"], S.spa_id)
+        token = signed["access"]
+
+        session = ok(token, "/api/session")
+        self.assertEqual(session, {"id": S.users["it_totp"]["id"], "name": "Fake IT Satu"})
+
+        pending = {p["userId"]: p for p in ok(token, "/api/pending")["pending"]}
+        self.assertEqual(set(pending), {S.users["waiting"]["id"], S.users["waiting_in_list"]["id"]})
+        self.assertTrue(pending[S.users["waiting"]["id"]]["outsideList"])
+        self.assertFalse(pending[S.users["waiting_in_list"]["id"]]["outsideList"])
+        self.assertEqual(pending[S.users["waiting"]["id"]]["email"], "fake.waiting@example.test")
+        for item in pending.values():
+            self.assertTrue(item["version"] and item["deadline"] > item["signedUpAt"])
+
+        members = {m["userId"]: m for m in ok(token, "/api/members")["members"]}
+        student = members[S.users["student"]["id"]]
+        self.assertEqual((student["role"], student["roles"], student["verified"], student["membershipType"], student["override"]),
+                         ("student", ["student"], True, "biasa", False))
+        self.assertEqual(student["expectedGraduation"], "2027-09")
+        alumni = members[S.users["alumni"]["id"]]
+        self.assertEqual((alumni["role"], sorted(alumni["roles"]), alumni["alumniConsent"]), ("alumni", ["alumni", "board"], True))
+        self.assertFalse(student["alumniConsent"])
+        self.assertFalse(members[S.users["waiting"]["id"]]["verified"])
+        found = ok(token, "/api/members?q=mahasiswa")["members"]
+        self.assertEqual([m["userId"] for m in found], [S.users["student"]["id"]])
+
+        corrections = {c["id"]: c for c in ok(token, "/api/corrections")["corrections"]}
+        grad = corrections[S.corrections["student:expected_graduation"]]
+        self.assertEqual((grad["current"], grad["proposed"], grad["panel"]), ("2027-09", "2028-06", True))
+        campus = corrections[S.corrections["alumni:campus_email"]]
+        self.assertEqual((campus["current"], campus["panel"]), ("fake.alumni@example.test", False))
+        self.assertEqual(ok(token, "/api/changes")["changes"], [])
+
+    def test_21_token_without_the_authenticator_code_is_refused(self) -> None:
+        """A sign-in without acr_values: the account has an authenticator app
+        but chose not to be asked for it, so Logto signs it in with the
+        password alone (acr 1fa). The panel refuses that token."""
+        try:
+            signed = sign_in("it_optout", acr=False)
+        except SignInRefused as error:
+            if error.code == "session.mfa.require_mfa_verification":
+                self.skipTest("Logto asks every account with an authenticator app for a code; no 1fa token to test")
+            raise
+        S.notes.append(f"it_optout without acr_values: steps {signed['steps']}, acr={signed['claims'].get('acr')}")
+        self.assertNotEqual(signed["claims"].get("acr"), ACR_MFA)
+        self.assertIn("it:panel", signed["claims"]["scope"].split())
+        status, _, body = api(signed["access"], "/api/session")
+        self.assertEqual((status, body), (403, {"error": "mfa_required", "enrolled": True}))
+        # The same account with acr_values: Logto asks for the code anyway.
+        again = sign_in("it_optout")
+        self.assertIn("totp", again["steps"])
+        self.assertEqual(again["claims"].get("acr"), ACR_MFA)
+        self.assertEqual(api(again["access"], "/api/session")[0], 200)
+
+    def test_22_it_member_sets_up_the_authenticator_while_signing_in(self) -> None:
+        """Key finding for the panel's design: with acr_values=mfa, Logto
+        itself makes an IT member without an authenticator app set one up
+        during sign-in. Calls needed (Logto 1.47, recorded in the notes):
+        submit -> 422 user.missing_mfa {availableFactors: [Totp]},
+        POST /api/experience/verification/totp/secret {verificationId, secret},
+        POST /api/experience/verification/totp/verify {code, verificationId},
+        POST /api/experience/profile/mfa {type: Totp, verificationId},
+        submit -> 200."""
+        # First without acr_values: no factor, NoPrompt, so a password-only token.
+        plain = sign_in("it_nototp", acr=False)
+        S.notes.append(f"it_nototp without acr_values: steps {plain['steps']}, acr={plain['claims'].get('acr')}")
+        status, _, body = api(plain["access"], "/api/session")
+        self.assertEqual((status, body), (403, {"error": "mfa_required", "enrolled": False}))
+        self.assertEqual(member_mfa_types("it_nototp"), [])
+
+        signed = sign_in("it_nototp", allow_enrol=True)
+        S.notes.append(f"it_nototp with acr_values: steps {signed['steps']}, acr={signed['claims'].get('acr')}, amr={signed['claims'].get('amr')}")
+        self.assertIn("enrol", signed["steps"])
+        self.assertEqual(signed["claims"].get("acr"), ACR_MFA)
+        self.assertEqual(member_mfa_types("it_nototp"), ["Totp"])
+        self.assertEqual(api(signed["access"], "/api/session")[0], 200)
+        S.tokens["it_nototp"] = signed
+
+    def test_23_people_without_the_role_it_are_refused(self) -> None:
+        signed = sign_in("no_it")
+        self.assertNotIn("it:panel", signed["claims"].get("scope", "").split())
+        status, _, body = api(signed["access"], "/api/session")
+        self.assertEqual((status, body), (403, {"error": "not_it"}))
+        # The role is checked live: removed in the console, the token that
+        # still carries it:panel stops working at once.
+        token = S.tokens["it_nototp"]["access"]
+        mgmt("DELETE", f"/users/{S.users['it_nototp']['id']}/roles/{S.roles['it']}")
+        status, _, body = api(token, "/api/session")
+        self.assertEqual((status, body), (403, {"error": "not_it"}))
+        status, _, _ = api("not.a.token", "/api/session")
+        self.assertEqual(status, 401)
+
+    # ---------------------------------------------------------- changes --
+    def test_30_approve_a_self_sign_up_as_student(self) -> None:
+        token = token_for("it_totp")
+        waiting = S.users["waiting"]["id"]
+        version = next(p["version"] for p in ok(token, "/api/pending")["pending"] if p["userId"] == waiting)
+        self.assertEqual(results(token, "/api/approve", {"role": "student", "items": [{"userId": waiting, "version": version}]}), ["ok"])
+        self.assertEqual(role_names("waiting"), {"student"})
+        row = rows("select verified_at is not null as verified, eligible from ppi.members where user_id = :'waiting'", ids())
+        self.assertEqual(row, [{"verified": True, "eligible": True}])
+        log = rows("select actor_id, user_id, action, field, old_value, new_value from ppi.it_changes where user_id = :'waiting'", ids())
+        self.assertEqual(log, [{"actor_id": S.users["it_totp"]["id"], "user_id": waiting, "action": "approve_signup",
+                                "field": "role", "old_value": None, "new_value": "student"}])
+        self.assertNotIn(waiting, [p["userId"] for p in ok(token, "/api/pending")["pending"]])
+        # The same page again: the version is old now.
+        self.assertEqual(results(token, "/api/approve", {"role": "student", "items": [{"userId": waiting, "version": version}]}), ["changed"])
+        changes = ok(token, f"/api/changes?user={waiting}")["changes"]
+        self.assertEqual([(c["action"], c["actor"], c["member"]) for c in changes], [("approve_signup", "Fake IT Satu", "Fake Menunggu Satu")])
+
+    def test_31_alumni_network_only_with_consent(self) -> None:
+        token = token_for("it_totp")
+        student, alumni = S.users["student"]["id"], S.users["alumni"]["id"]
+        got = results(token, "/api/role", {"role": "alumni-network", "items": [
+            {"userId": student, "from": "student"}, {"userId": alumni, "from": "alumni"}]})
+        self.assertEqual(got, ["no_consent", "ok"])
+        self.assertEqual(role_names("student"), {"student"})
+        self.assertEqual(role_names("alumni"), {"alumni-network", "board"})
+        log = rows("select action, field, old_value, new_value from ppi.it_changes where user_id = :'alumni'", ids())
+        self.assertEqual(log, [{"action": "set_role", "field": "role", "old_value": "alumni", "new_value": "alumni-network"}])
+        self.assertEqual(rows("select 1 from ppi.it_changes where user_id = :'student'", ids()), [])
+
+    def test_32_membership_type_and_override(self) -> None:
+        token = token_for("it_totp")
+        student = S.users["student"]["id"]
+
+        def version() -> str:
+            return next(m["version"] for m in ok(token, "/api/members")["members"] if m["userId"] == student)
+
+        old = version()
+        self.assertEqual(results(token, "/api/type", {"type": "luar_biasa", "items": [{"userId": student, "version": old}]}), ["ok"])
+        self.assertEqual(rows("select membership_type, status_override from ppi.members where user_id = :'student'", ids()),
+                         [{"membership_type": "luar_biasa", "status_override": True}])
+        self.assertEqual(results(token, "/api/type", {"type": "auto", "items": [{"userId": student, "version": old}]}), ["changed"])
+        self.assertEqual(results(token, "/api/type", {"type": "auto", "items": [{"userId": student, "version": version()}]}), ["ok"])
+        self.assertEqual(rows("select membership_type, status_override from ppi.members where user_id = :'student'", ids()),
+                         [{"membership_type": "luar_biasa", "status_override": False}])
+        log = rows("select action, field, old_value, new_value from ppi.it_changes where user_id = :'student' order by id", ids())
+        self.assertEqual(log, [
+            {"action": "set_membership_type", "field": "membership_type", "old_value": "biasa", "new_value": "luar_biasa"},
+            {"action": "set_automatic", "field": "membership_type", "old_value": "luar_biasa", "new_value": None},
+        ])
+
+    def test_33_corrections(self) -> None:
+        token = token_for("it_totp")
+        grad, campus = S.corrections["student:expected_graduation"], S.corrections["alumni:campus_email"]
+        self.assertEqual(results(token, "/api/decide", {"accept": True, "items": [{"id": grad}, {"id": campus}]}), ["ok", "admin_session"])
+        self.assertEqual(rows("select to_char(expected_graduation, 'YYYY-MM') as g from ppi.members where user_id = :'student'", ids()), [{"g": "2028-06"}])
+        decided = {r["id"]: r for r in rows("select id, decided_at is not null as decided, accepted from ppi.member_corrections")}
+        self.assertEqual((decided[grad]["decided"], decided[grad]["accepted"]), (True, True))
+        self.assertEqual((decided[campus]["decided"], decided[campus]["accepted"]), (False, None))
+        log = rows("select action, field, old_value, new_value from ppi.it_changes where user_id = :'student' and action like '%correction'", ids())
+        self.assertEqual(log, [{"action": "accept_correction", "field": "expected_graduation", "old_value": "2027-09", "new_value": "2028-06"}])
+        self.assertEqual(results(token, "/api/decide", {"accept": False, "items": [{"id": grad}]}), ["changed"])
+
+    def test_34_it_and_board_are_out_of_reach(self) -> None:
+        token = token_for("it_totp")
+        alumni = S.users["alumni"]["id"]
+        for path, payload in (("/api/role", {"role": "it", "items": [{"userId": alumni, "from": "alumni-network"}]}),
+                              ("/api/role", {"role": "board", "items": [{"userId": alumni, "from": "alumni-network"}]}),
+                              ("/api/approve", {"role": "it", "items": [{"userId": alumni, "version": "x"}]})):
+            status, _, body = api(token, path, payload)
+            self.assertEqual((status, body), (400, {"error": "bad_request"}), payload)
+        self.assertEqual(results(token, "/api/role", {"role": "student", "items": [{"userId": alumni, "from": "alumni-network"}]}), ["ok"])
+        self.assertEqual(role_names("alumni"), {"student", "board"})
+
+    def test_35_own_account_is_refused(self) -> None:
+        token = token_for("it_totp")
+        me = S.users["it_totp"]["id"]
+        version = next(m["version"] for m in ok(token, "/api/members")["members"] if m["userId"] == me)
+        for path, payload in (("/api/approve", {"role": "student", "items": [{"userId": me, "version": version}]}),
+                              ("/api/role", {"role": "student", "items": [{"userId": me, "from": None}]}),
+                              ("/api/type", {"type": "luar_biasa", "items": [{"userId": me, "version": version}]}),
+                              ("/api/decide", {"accept": True, "items": [{"id": S.corrections["it_totp:university"]}]})):
+            self.assertEqual(results(token, path, payload), ["own_account"], path)
+        self.assertEqual(role_names("it_totp"), {"it"})
+        self.assertEqual(rows("select 1 from ppi.it_changes where user_id = :'it_totp'", ids()), [])
+        self.assertEqual(rows("select university, status_override from ppi.members where user_id = :'it_totp'", ids()),
+                         [{"university": "Fake University Galway", "status_override": False}])
+
+    def test_36_bulk_limit_and_request_checks(self) -> None:
+        token = token_for("it_totp")
+        student = S.users["student"]["id"]
+        status, _, body = api(token, "/api/type", {"type": "biasa", "items": [{"userId": student, "version": "x"}] * 11})
+        self.assertEqual((status, body), (400, {"error": "too_many"}))
+        status, _, body = api(token, "/api/type", {"type": "biasa", "items": [{"userId": student, "version": "x"}]},
+                              headers={"Origin": "http://evil.test"})
+        self.assertEqual((status, body), (403, {"error": "wrong_origin"}))
+        status, _, _ = api(token, "/api/type", {"type": "biasa", "items": []}, headers={"Content-Type": "text/plain"})
+        self.assertEqual(status, 415)
+        status, _, _ = api(token, "/api/type")
+        self.assertEqual(status, 405)
+        self.assertEqual(rows("select count(*)::int as n from ppi.it_changes where user_id = :'student'", ids()), [{"n": 3}])
+
+    # --------------------------------------------------- deletion, logs --
+    def test_40_deleting_an_account_strips_its_log_rows(self) -> None:
+        """Approved in test_30. Deleting the account in Logto cascades to
+        ppi.members; the trigger keeps who, what and when (it-panel.sql)."""
+        before = rows("select id from ppi.it_changes where user_id = :'waiting'", ids())
+        self.assertEqual(len(before), 1)
+        mgmt("DELETE", f"/users/{S.users['waiting']['id']}")
+        self.assertEqual(rows("select 1 from ppi.members where user_id = :'waiting'", ids()), [])
+        after = rows(f"select actor_id, user_id, action, field, old_value, new_value, at is not null as at from ppi.it_changes where id = {int(before[0]['id'])}")
+        self.assertEqual(after, [{"actor_id": S.users["it_totp"]["id"], "user_id": None, "action": "approve_signup",
+                                  "field": "role", "old_value": None, "new_value": None, "at": True}])
+        # Other members' rows keep their values.
+        self.assertEqual(rows("select count(*)::int as n from ppi.it_changes where user_id = :'alumni' and new_value is not null", ids()), [{"n": 2}])
+        changes = ok(token_for("it_totp"), "/api/changes")["changes"]
+        stripped = next(c for c in changes if c["id"] == before[0]["id"])
+        self.assertEqual((stripped["userId"], stripped["member"], stripped["oldValue"], stripped["newValue"]), (None, None, None, None))
+
+    def test_41_no_member_data_in_logs(self) -> None:
+        text = logs(WEB)
+        self.assertIn('"event":"panel_change"', text)
+        self.assertIn('"event":"panel_refused"', text)
+        for u in S.users.values():
+            for value in (u["id"], u["username"], u["password"], u["name"], u.get("email"), u.get("secret")):
+                if value:
+                    self.assertNotIn(value, text)
+        for value in ("eyJ", S.panel_db_password, S.panel_m2m_secret, "example.test", "Fake University"):
+            self.assertNotIn(value, text)
+
+    def test_42_bad_settings_refuse_to_start(self) -> None:
+        cases = (
+            # Another database role, with a working password.
+            ({"IT_PANEL_SECRET": json.dumps({"logtoAppId": S.panel_m2m_id, "logtoAppSecret": S.panel_m2m_secret,
+                                             "databaseUrl": f"postgresql://logto:{S.db_password}@{DB_HOST}:5432/logto?sslmode=disable"})},
+             "must use the role ppi_it_panel"),
+            ({"LOGTO_ENDPOINT": "http://sso.example.com"}, "LOGTO_ENDPOINT must use https://"),
+            ({"IT_PANEL_SECRET": json.dumps({"logtoAppId": S.spa_id, "logtoAppSecret": S.panel_m2m_secret,
+                                             "databaseUrl": f"postgresql://ppi_it_panel:{S.panel_db_password}@{DB_HOST}:5432/logto?sslmode=disable"})},
+             "must be the machine-to-machine app"),
+        )
+        for overrides, message in cases:
+            env = panel_env(**overrides)
+            args = ["run", "--rm", "--name", BAD, "--network", NET]
+            for key in env:
+                args += ["-e", key]
+            res = docker(*args, IT_IMAGE, env={**os.environ, **env}, check=False, timeout=60)
+            out = res.stdout + res.stderr
+            self.assertNotEqual(res.returncode, 0, message)
+            self.assertIn(message, out)
+            for secret in (S.db_password, S.panel_db_password, S.panel_m2m_secret):
+                self.assertNotIn(secret, out)
+
+
+if __name__ == "__main__":
+    result = unittest.main(exit=False, verbosity=2, failfast=True).result
+    for note in S.notes:
+        print("note:", note)
+    sys.exit(0 if result.wasSuccessful() else 1)

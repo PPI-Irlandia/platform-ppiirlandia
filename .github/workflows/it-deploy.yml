@@ -1,0 +1,136 @@
+# Deploys apps/it (the IT panel, guardrail MEM-15) to the existing Cloud Run
+# service ppi-ie-it after a human merges to main and approves the
+# "production" environment. Runs only when apps/it changes, so other apps are
+# never redeployed.
+# Uses Workload Identity Federation: no Google keys are stored in GitHub.
+# It never creates the service or the secret, never changes who may call the
+# service, and gives it exactly one secret: IT_PANEL_SECRET (MEM-15).
+name: it-deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/it/**"
+      - "apps/sso/docs/institutions.json" # copied into the image
+      - ".github/workflows/it-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: it-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      REGION: europe-west1
+      SERVICE: ppi-ie-it
+      RUNTIME_SA_NAME: ppi-ie-it
+      SECRET_NAME: ppi-ie-it-config
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check settings and render them
+        env:
+          DEPLOY_SA: ${{ vars.IT_DEPLOY_SA }}
+          LOGTO_APP_ID: ${{ vars.IT_APP_ID }}
+        run: |
+          set -eu
+          [ -n "$PROJECT" ] || { echo "::error::Variable GCP_PROJECT_ID is not set"; exit 1; }
+          [ -n "$DEPLOY_SA" ] || { echo "::error::Variable IT_DEPLOY_SA is not set (apps/it/docs/setup.md)"; exit 1; }
+          # The Logto app ID is public (it is in every sign-in link). Same
+          # rule as server/settings.js, so a typo fails here, not at sign-in.
+          if ! grep -Eqx '[a-z0-9]{8,64}' <<< "$LOGTO_APP_ID"; then
+            echo "::error::Variable IT_APP_ID is missing or not a Logto app ID (apps/it/docs/setup.md)"; exit 1
+          fi
+          if grep -Eq '^(LOGTO_APP_ID|IT_PANEL_SECRET):' apps/it/deploy/env.yaml; then
+            echo "::error::LOGTO_APP_ID and IT_PANEL_SECRET do not belong in deploy/env.yaml"; exit 1
+          fi
+          {
+            cat apps/it/deploy/env.yaml
+            printf 'LOGTO_APP_ID: "%s"\n' "$LOGTO_APP_ID"
+          } > "$RUNNER_TEMP/env.yaml"
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.IT_DEPLOY_SA }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: The service exists
+        run: |
+          set -eu
+          if ! gcloud run services describe "$SERVICE" --project="$PROJECT" --region="$REGION" --format='value(metadata.name)' > /dev/null; then
+            echo "::error::Service $SERVICE does not exist. The admin creates it (apps/it/docs/setup.md); this workflow never does."
+            exit 1
+          fi
+
+      - name: Pull the base image through the Docker Hub mirror (same digest)
+        run: |
+          set -eu
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          mirror="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-dockerhub"
+          f=apps/it/Dockerfile
+          # Every FROM line that pulls an image must be pinned by digest, move
+          # to the mirror, and keep the same digest. "FROM scratch AS lists"
+          # pulls nothing: the build step fills it with the institution list.
+          images() { grep '^FROM ' "$f" | grep -v -x 'FROM scratch AS lists' || true; }
+          [ -n "$(images)" ] || { echo "$f: no base image"; exit 1; }
+          before="$(images | sed 's/.*@//')"
+          if grep -qv '@sha256:' <<< "$(images)"; then echo "$f: base image is not pinned by digest"; exit 1; fi
+          sed -i "s#^FROM docker.io/#FROM ${mirror}/#" "$f"
+          after="$(images | sed 's/.*@//')"
+          if grep -qv "^FROM ${mirror}/" <<< "$(images)"; then echo "$f: FROM is not on the mirror"; exit 1; fi
+          [ "$before" = "$after" ] || { echo "$f: digest changed"; exit 1; }
+
+      - name: Build and push the image
+        id: image
+        run: |
+          set -eu
+          ref="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-apps/it:${GITHUB_SHA}"
+          # The institution list comes from apps/sso/docs (Dockerfile).
+          docker build --build-context lists=apps/sso/docs -t "$ref" apps/it
+          docker push "$ref"
+          echo "digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$ref")" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy (stays private or public as it was)
+        env:
+          IMAGE: ${{ steps.image.outputs.digest }}
+        run: |
+          set -eu
+          # One secret only (MEM-15); setting secrets replaces any other.
+          # --max-instances=1: ppi_it_panel may open 3 Neon connections and
+          # one instance uses 2 (server/store.js).
+          # --timeout=120: a request may wait up to 45 s for the SSO's keys and
+          # 45 s more for its Management API token when the SSO starts cold.
+          gcloud run deploy "$SERVICE" --project="$PROJECT" --region="$REGION" \
+            --image="$IMAGE" \
+            --service-account="${RUNTIME_SA_NAME}@${PROJECT}.iam.gserviceaccount.com" \
+            --env-vars-file="$RUNNER_TEMP/env.yaml" \
+            --set-secrets="IT_PANEL_SECRET=${SECRET_NAME}:latest" \
+            --port=8080 \
+            --cpu=1 --memory=256Mi \
+            --concurrency=40 --timeout=120 \
+            --min-instances=0 --max-instances=1 \
+            --cpu-throttling \
+            --quiet
+          policy="$(gcloud run services get-iam-policy "$SERVICE" --project="$PROJECT" --region="$REGION" --format=json)"
+          if grep -q '"allUsers"' <<< "$policy"; then access="public"; else access="private (the admin makes it public after the first check, docs/setup.md)"; fi
+          {
+            echo "Deployed \`$IMAGE\`"
+            echo ""
+            echo "Service access: $access"
+          } >> "$GITHUB_STEP_SUMMARY"

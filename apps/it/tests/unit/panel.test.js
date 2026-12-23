@@ -1,0 +1,320 @@
+// The IT panel's rules (MEM-15) against a fake Logto and Neon. Made-up data.
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+
+import { correctionValue, isUniversityEmail, managedRole, MAX_CHANGES, PanelError } from '../../server/panel.js';
+import { setup, token } from './fakes.js';
+
+const ME = 'itadmin00001';
+const bearer = async (...args) => `Bearer ${await token(...args)}`;
+
+async function refused(promise, status, code) {
+  await assert.rejects(promise, (e) => e instanceof PanelError && e.status === status && e.code === code);
+}
+
+describe('gate: every request', () => {
+  test('an IT member with an authenticator app used at sign-in gets in', async () => {
+    const { panel } = setup();
+    assert.equal(await panel.gate(await bearer(ME)), ME);
+  });
+
+  test('no token or a bad one: sign in again', async () => {
+    const { panel, events } = setup();
+    await refused(panel.gate(undefined), 401, 'sign_in_required');
+    await refused(panel.gate('Bearer abc.def.ghi'), 401, 'sign_in_required');
+    await refused(panel.gate(await bearer(ME, { client_id: 'otherapp0001' })), 401, 'sign_in_required');
+    assert.ok(events.every((e) => !JSON.stringify(e).includes(ME)), 'no account ID in the log');
+  });
+
+  test('a token without it:panel is refused', async () => {
+    const { panel } = setup();
+    await refused(panel.gate(await bearer(ME, { scope: 'app:2fauth' })), 403, 'not_it');
+  });
+
+  test('the role it is checked in Logto on every request', async () => {
+    const { panel, logto, events } = setup();
+    logto.roles.get(ME).delete('it');
+    await refused(panel.gate(await bearer(ME)), 403, 'not_it');
+    assert.deepEqual(events.at(-1), { event: 'panel_refused', reason: 'no_it_role' });
+    logto.people.delete(ME);
+    await refused(panel.gate(await bearer(ME)), 403, 'not_it');
+  });
+
+  test('no authenticator app: refused, the page offers the setup', async () => {
+    const { panel, logto } = setup();
+    logto.totp.delete(ME);
+    await assert.rejects(panel.gate(await bearer(ME)), (e) => e.code === 'mfa_required' && e.extra.enrolled === false);
+  });
+
+  test('authenticator app not used at this sign-in: refused, sign in again', async () => {
+    const { panel } = setup();
+    for (const acr of [undefined, 'urn:logto:acr:1fa', 'mfa']) {
+      await assert.rejects(panel.gate(await bearer(ME, { acr })), (e) => e.code === 'mfa_required' && e.extra.enrolled === true, String(acr));
+    }
+  });
+});
+
+describe('lists', () => {
+  test('waiting sign-ups: flagged outside the university list, with the deletion date', async () => {
+    const { panel, logto, store } = setup();
+    logto.add('newbie000001', { email: 'fake.one@tcd.ie', createdAt: Date.UTC(2026, 10, 30) });
+    logto.add('newbie000002', { email: 'fake.two@example.com' });
+    logto.add('newbie000003', { roles: ['student'] }); // got a role in the console meanwhile
+    for (const id of ['newbie000001', 'newbie000002', 'newbie000003']) store.member(id);
+    const list = await panel.pending();
+    assert.deepEqual(list.map((p) => [p.userId, p.outsideList]), [['newbie000001', false], ['newbie000002', true]]);
+    assert.equal(list[0].deadline, '2027-03-02T00:00:00.000Z');
+  });
+
+  test('members: search by name or email, no phone, county or customData', async () => {
+    const { panel, logto, store } = setup();
+    logto.add('member000001', { name: 'Fake Budi', email: 'budi@ucd.ie', roles: ['student'] });
+    store.member('member000001', { verifiedAt: '2026-02-01', eligible: true });
+    const all = await panel.members('');
+    assert.equal(all.length, 2);
+    const [budi] = await panel.members('BUDI@');
+    assert.equal(budi.userId, 'member000001');
+    assert.equal(budi.role, 'student');
+    for (const key of ['phone', 'county', 'customData']) assert.ok(!(key in budi), key);
+  });
+
+  test('managedRole: one of student, alumni, alumni-network, or mixed', () => {
+    assert.equal(managedRole(['it', 'board']), null);
+    assert.equal(managedRole(['alumni', 'it']), 'alumni');
+    assert.equal(managedRole(['alumni', 'student']), 'mixed');
+  });
+
+  test('university emails follow institutions.json, subdomains too', () => {
+    assert.ok(isUniversityEmail('a@tcd.ie', ['tcd.ie']));
+    assert.ok(isUniversityEmail('a@mail.tcd.ie', ['tcd.ie']));
+    assert.ok(!isUniversityEmail('a@nottcd.ie', ['tcd.ie']));
+    assert.ok(!isUniversityEmail('a@tcd.ie.example.com', ['tcd.ie']));
+    assert.ok(!isUniversityEmail(null, ['tcd.ie']));
+  });
+});
+
+describe('approve sign-ups', () => {
+  function waiting() {
+    const s = setup();
+    s.logto.add('newbie000001');
+    s.store.member('newbie000001');
+    return s;
+  }
+
+  test('gives the role in Logto, verifies and makes eligible in Neon, logs it', async () => {
+    const { panel, logto, store } = waiting();
+    const res = await panel.approve(ME, { role: 'alumni', items: [{ userId: 'newbie000001', version: 'v0' }] });
+    assert.deepEqual(res, [{ userId: 'newbie000001', result: 'ok' }]);
+    assert.deepEqual([...logto.roles.get('newbie000001')], ['alumni']);
+    const m = store.tables.members.get('newbie000001');
+    assert.equal(m.eligible, true);
+    assert.notEqual(m.verifiedAt, null);
+    assert.deepEqual(store.tables.changes.map(({ actorId, userId, action, field, oldValue, newValue }) => [actorId, userId, action, field, oldValue, newValue]),
+      [[ME, 'newbie000001', 'approve_signup', 'role', null, 'alumni']]);
+  });
+
+  test('only student or alumni', async () => {
+    const { panel } = waiting();
+    for (const role of ['alumni-network', 'it', 'board', 'admin', undefined]) {
+      await refused(panel.approve(ME, { role, items: [{ userId: 'newbie000001', version: 'v0' }] }), 400, 'bad_request');
+    }
+  });
+
+  test('Logto fails: nothing saved, nothing logged', async () => {
+    const { panel, logto, store } = waiting();
+    logto.failOn = 'addRole';
+    const res = await panel.approve(ME, { role: 'student', items: [{ userId: 'newbie000001', version: 'v0' }] });
+    assert.equal(res[0].result, 'failed');
+    assert.equal(store.tables.members.get('newbie000001').verifiedAt, null);
+    assert.equal(store.tables.changes.length, 0);
+  });
+
+  test('Neon cannot commit after Logto said yes: the role is taken back', async () => {
+    const { panel, logto, store, events } = waiting();
+    store.commitFails = true;
+    const res = await panel.approve(ME, { role: 'student', items: [{ userId: 'newbie000001', version: 'v0' }] });
+    assert.equal(res[0].result, 'failed');
+    assert.deepEqual([...logto.roles.get('newbie000001')], []);
+    assert.ok(events.some((e) => e.event === 'change_undone'));
+  });
+
+  test('changed since the page loaded, or already has a role: refused', async () => {
+    const { panel, logto } = waiting();
+    let res = await panel.approve(ME, { role: 'student', items: [{ userId: 'newbie000001', version: 'old' }] });
+    assert.equal(res[0].result, 'changed');
+    logto.roles.get('newbie000001').add('alumni');
+    res = await panel.approve(ME, { role: 'student', items: [{ userId: 'newbie000001', version: 'v0' }] });
+    assert.equal(res[0].result, 'changed');
+    assert.deepEqual(logto.calls, []);
+  });
+
+  test('never the own account', async () => {
+    const { panel, store } = waiting();
+    store.member(ME, { verifiedAt: null });
+    const res = await panel.approve(ME, { role: 'student', items: [{ userId: ME, version: 'v0' }] });
+    assert.equal(res[0].result, 'own_account');
+  });
+
+  test(`at most ${MAX_CHANGES} per action`, async () => {
+    const { panel } = waiting();
+    const many = Array.from({ length: MAX_CHANGES + 1 }, (_, i) => ({ userId: `newbie${String(i).padStart(6, '0')}`, version: 'v0' }));
+    await refused(panel.approve(ME, { role: 'student', items: many }), 400, 'too_many');
+    await refused(panel.approve(ME, { role: 'student', items: [] }), 400, 'bad_request');
+  });
+});
+
+describe('switch roles', () => {
+  function members() {
+    const s = setup();
+    s.logto.add('member000001', { roles: ['student'] });
+    s.store.member('member000001', { verifiedAt: '2026-02-01', eligible: true });
+    s.logto.add('member000002', { roles: ['alumni', 'board'] });
+    s.store.member('member000002', { verifiedAt: '2026-02-01', eligible: true });
+    return s;
+  }
+
+  test('student to alumni: one role swapped, logged with old and new', async () => {
+    const { panel, logto, store } = members();
+    const res = await panel.setRole(ME, { role: 'alumni', items: [{ userId: 'member000001', from: 'student' }] });
+    assert.equal(res[0].result, 'ok');
+    assert.deepEqual([...logto.roles.get('member000001')], ['alumni']);
+    assert.deepEqual(store.tables.changes.map((r) => [r.action, r.oldValue, r.newValue]), [['set_role', 'student', 'alumni']]);
+  });
+
+  test('it and board are never given or taken (MEM-15)', async () => {
+    const { panel, logto } = members();
+    for (const role of ['it', 'board']) {
+      await refused(panel.setRole(ME, { role, items: [{ userId: 'member000001', from: 'student' }] }), 400, 'bad_request');
+    }
+    await panel.setRole(ME, { role: 'student', items: [{ userId: 'member000002', from: 'alumni' }] });
+    assert.deepEqual([...logto.roles.get('member000002')].sort(), ['board', 'student'], 'board stays');
+  });
+
+  test('alumni-network only with a recorded consent (MEM-08)', async () => {
+    const { panel, logto, store } = members();
+    let res = await panel.setRole(ME, { role: 'alumni-network', items: [{ userId: 'member000002', from: 'alumni' }] });
+    assert.equal(res[0].result, 'no_consent');
+    store.consent('member000002', true);
+    store.consent('member000002', false); // took it back
+    res = await panel.setRole(ME, { role: 'alumni-network', items: [{ userId: 'member000002', from: 'alumni' }] });
+    assert.equal(res[0].result, 'no_consent');
+    store.consent('member000002', true);
+    res = await panel.setRole(ME, { role: 'alumni-network', items: [{ userId: 'member000002', from: 'alumni' }] });
+    assert.equal(res[0].result, 'ok');
+    assert.deepEqual([...logto.roles.get('member000002')].sort(), ['alumni-network', 'board']);
+  });
+
+  test('the role changed in the meantime: refused', async () => {
+    const { panel } = members();
+    const res = await panel.setRole(ME, { role: 'alumni', items: [{ userId: 'member000001', from: 'alumni' }] });
+    assert.equal(res[0].result, 'changed');
+  });
+
+  test('removing the old role fails: the new one is taken back, nothing logged', async () => {
+    const { panel, logto, store } = members();
+    logto.failOn = 'removeRole';
+    logto.failOnce = true;
+    const res = await panel.setRole(ME, { role: 'alumni', items: [{ userId: 'member000001', from: 'student' }] });
+    assert.equal(res[0].result, 'failed');
+    assert.deepEqual([...logto.roles.get('member000001')], ['student']);
+    assert.equal(store.tables.changes.length, 0);
+  });
+
+  test('never the own account', async () => {
+    const { panel } = members();
+    const res = await panel.setRole(ME, { role: 'alumni', items: [{ userId: ME, from: 'student' }] });
+    assert.equal(res[0].result, 'own_account');
+  });
+});
+
+describe('membership type', () => {
+  function member() {
+    const s = setup();
+    s.logto.add('member000001', { roles: ['student'] });
+    s.store.member('member000001', { verifiedAt: '2026-02-01', eligible: true, membershipType: 'biasa' });
+    return s;
+  }
+
+  test('set by hand turns the override on; "auto" turns it off', async () => {
+    const { panel, store } = member();
+    let res = await panel.setType(ME, { type: 'luar_biasa', items: [{ userId: 'member000001', version: 'v0' }] });
+    assert.equal(res[0].result, 'ok');
+    let m = store.tables.members.get('member000001');
+    assert.deepEqual([m.membershipType, m.override], ['luar_biasa', true]);
+    res = await panel.setType(ME, { type: 'auto', items: [{ userId: 'member000001', version: m.version }] });
+    assert.equal(res[0].result, 'ok');
+    m = store.tables.members.get('member000001');
+    assert.equal(m.override, false);
+    assert.deepEqual(store.tables.changes.map((r) => [r.action, r.oldValue, r.newValue]),
+      [['set_membership_type', 'biasa', 'luar_biasa'], ['set_automatic', 'luar_biasa', null]]);
+  });
+
+  test('stale page or bad type: refused', async () => {
+    const { panel } = member();
+    const res = await panel.setType(ME, { type: 'biasa', items: [{ userId: 'member000001', version: 'old' }] });
+    assert.equal(res[0].result, 'changed');
+    await refused(panel.setType(ME, { type: 'kehormatan', items: [{ userId: 'member000001', version: 'v0' }] }), 400, 'bad_request');
+  });
+});
+
+describe('corrections', () => {
+  function waiting() {
+    const s = setup();
+    s.logto.add('member000001', { roles: ['student'] });
+    s.store.member('member000001', { verifiedAt: '2026-02-01', eligible: true });
+    s.store.correction(1, 'member000001', 'expected_graduation', '2028-06');
+    s.store.correction(2, 'member000001', 'campus_email', 'fake@ucd.ie');
+    s.store.correction(3, 'member000001', 'study_level', 'wizard');
+    return s;
+  }
+
+  test('accept: the official value changes, logged with old and new', async () => {
+    const { panel, store } = waiting();
+    const res = await panel.decide(ME, { accept: true, items: [{ id: 1 }] });
+    assert.deepEqual(res, [{ id: 1, result: 'ok' }]);
+    assert.equal(store.tables.members.get('member000001').expectedGraduation, '2028-06');
+    assert.equal(store.tables.corrections.get(1).accepted, true);
+    assert.deepEqual(store.tables.changes.map((r) => [r.action, r.field, r.oldValue, r.newValue]), [['accept_correction', 'expected_graduation', '2027-09', '2028-06']]);
+  });
+
+  test('refuse: the official value stays', async () => {
+    const { panel, store } = waiting();
+    await panel.decide(ME, { accept: false, items: [{ id: 1 }] });
+    assert.equal(store.tables.members.get('member000001').expectedGraduation, '2027-09');
+    assert.equal(store.tables.corrections.get(1).accepted, false);
+  });
+
+  test('campus email stays in the admin session; bad values are not applied; decided ones are gone', async () => {
+    const { panel } = waiting();
+    const res = await panel.decide(ME, { accept: true, items: [{ id: 2 }, { id: 3 }, { id: 99 }] });
+    assert.deepEqual(res.map((r) => r.result), ['admin_session', 'invalid_value', 'changed']);
+  });
+
+  test('never the own account', async () => {
+    const { panel, store } = waiting();
+    store.correction(4, ME, 'study_level', 'phd');
+    const res = await panel.decide(ME, { accept: true, items: [{ id: 4 }] });
+    assert.equal(res[0].result, 'own_account');
+  });
+
+  test('values are checked before they become official', () => {
+    assert.equal(correctionValue('study_level', 'phd'), 'phd');
+    assert.equal(correctionValue('study_level', 'PhD'), null);
+    assert.equal(correctionValue('expected_graduation', '2027-13'), null);
+    assert.equal(correctionValue('programme_months', '121'), null);
+    assert.equal(correctionValue('programme_months', '18'), '18');
+    assert.equal(correctionValue('university', ' padded'), null);
+    assert.equal(correctionValue('campus_email', 'a@tcd.ie'), null);
+  });
+});
+
+describe('change log', () => {
+  test('shows names, and a deleted member as null', async () => {
+    const { panel, store } = setup();
+    store.tables.changes.push({ id: 1, at: 'x', actorId: ME, userId: null, action: 'set_role', field: 'role', oldValue: null, newValue: null });
+    const [row] = await panel.changes();
+    assert.equal(row.actor, 'Fake IT Admin');
+    assert.equal(row.member, null);
+    await refused(panel.changes({ userId: "x' or 1=1" }), 400, 'bad_request');
+  });
+});

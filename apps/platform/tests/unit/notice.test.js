@@ -132,6 +132,22 @@ test('a later notice version shows only what is new (MEM-01)', () => {
   assert.equal(done.county, older.county);
 });
 
+test('v1.4 only added the IT change log: a v1.3 reader is asked to acknowledge, nothing else', () => {
+  const read13 = {
+    schema: 1,
+    noticeRead: { version: '1.3', at: T1 },
+    consents: { phone: { given: true, version: '1.3', at: T1 }, county: { given: false, version: '1.3', at: T1 } },
+    phone: '+353870000000',
+  };
+  assert.deepEqual(whatToAsk(read13), { firstTime: false, acknowledge: true, details: false, items: [] });
+  const done = applyChanges(read13, { acknowledge: true }, T2);
+  assert.deepEqual(done.noticeRead, { version: '1.4', at: T2 });
+  assert.deepEqual(whatToAsk(done), { firstTime: false, acknowledge: false, details: false, items: [] });
+  // Consents given under v1.3 keep their own version and time.
+  assert.deepEqual(done.consents, read13.consents);
+  assert.equal(done.phone, read13.phone);
+});
+
 test('v1.3 only added a service provider: a v1.2 reader is asked to acknowledge, nothing else', () => {
   const read12 = {
     schema: 1,
@@ -141,7 +157,7 @@ test('v1.3 only added a service provider: a v1.2 reader is asked to acknowledge,
   };
   assert.deepEqual(whatToAsk(read12), { firstTime: false, acknowledge: true, details: false, items: [] });
   const done = applyChanges(read12, { acknowledge: true }, T2);
-  assert.deepEqual(done.noticeRead, { version: '1.3', at: T2 });
+  assert.deepEqual(done.noticeRead, { version: NOTICE_VERSION, at: T2 });
   assert.deepEqual(whatToAsk(done), { firstTime: false, acknowledge: false, details: false, items: [] });
   // Consents given under v1.2 keep their own version and time.
   assert.deepEqual(done.consents, read12.consents);

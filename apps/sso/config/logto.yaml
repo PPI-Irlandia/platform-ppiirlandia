@@ -75,6 +75,18 @@ resources:
     permissions:
       - name: "app:2fauth"
         description: Show 2FAuth on the dashboard
+      - name: "app:it"
+        description: Show the IT panel on the dashboard (role it only, MEM-15)
+  # The IT panel's API at it.ppiirlandia.com (apps/it). Its server also checks
+  # the role it, the authenticator app and that it was used at sign-in, on
+  # every request. Short tokens: a removed role stops working within
+  # 10 minutes even before the server's own check.
+  - name: PPI IT panel
+    indicator: https://it.ppiirlandia.com/api
+    accessTokenTtl: 600
+    permissions:
+      - name: "it:panel"
+        description: Use the IT panel (role it only, MEM-15)
 
 roles:
   # User roles, never default roles (the script enforces both).
@@ -95,8 +107,19 @@ roles:
       # Empty on purpose: removes any tick made in the console. Add an alumni
       # app here only after IT approves it (guardrail MEM-08).
       https://platform.ppiirlandia.com/apps: []
+      https://it.ppiirlandia.com/api: []
   - name: board
     description: PPI Irlandia board
+  # Given and removed only in the Logto console, by the IT lead (guardrail
+  # MEM-15); the IT panel can never change the roles it or board. The script
+  # refuses the IT panel's permissions on any other role, here or in Logto.
+  # To show IT another app, add it below in a pull request: the script
+  # removes console ticks on these two resources for this role.
+  - name: it
+    description: PPI IT team (IT panel)
+    permissions:
+      https://platform.ppiirlandia.com/apps: ["app:it"]
+      https://it.ppiirlandia.com/api: ["it:panel"]
 
 applications:
   - name: PPI Platform
@@ -120,6 +143,17 @@ applications:
       - https://platform.ppiirlandia.com/akun/callback
     postLogoutRedirectUris:
       - https://platform.ppiirlandia.com/
+    allowTokenExchange: false
+  - name: PPI IT
+    type: SPA
+    description: IT panel at it.ppiirlandia.com (role it only)
+    # Asks for tokens of the PPI IT panel API. Logto itself sets up the
+    # authenticator app at sign-in (acr_values urn:logto:acr:mfa). Its app
+    # ID goes into the GitHub variable IT_APP_ID.
+    redirectUris:
+      - https://it.ppiirlandia.com/callback
+    postLogoutRedirectUris:
+      - https://it.ppiirlandia.com/
     allowTokenExchange: false
 
 # remove:

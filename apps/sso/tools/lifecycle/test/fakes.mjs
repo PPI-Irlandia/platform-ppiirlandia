@@ -91,8 +91,8 @@ export class FakeLogto {
 /** Follows applySql() and the table checks in sql/ppi-members.sql, closely
  * enough for the job's flow. Rows are kept as SNAPSHOT_SQL returns them. */
 export class FakeNeon {
-  constructor({ members = [], emails = [], corrections = [], consents = [], oldCorrections = 0 } = {}) {
-    this.state = { members, emails, corrections, consents, stats: [], oldCorrections };
+  constructor({ members = [], emails = [], corrections = [], consents = [], oldCorrections = 0, oldChanges = null } = {}) {
+    this.state = { members, emails, corrections, consents, stats: [], oldCorrections, oldChanges };
     this.state = structuredClone(this.state);
     this.applied = [];
     this.fail = null;
@@ -106,6 +106,7 @@ export class FakeNeon {
       members: s.members, emails: s.emails, corrections: s.corrections,
       consents: [...latest.values()].map(({ user_id, choice, given, version, device_at }) => ({ user_id, choice, given, version, device_at })),
       old_corrections: s.oldCorrections,
+      old_changes: s.oldChanges,
     });
   }
 
@@ -194,6 +195,11 @@ export class FakeNeon {
     r.marked_deleting = marked;
     r.corrections_cleaned = s.oldCorrections;
     s.oldCorrections = 0;
+    // Like the SQL: no count while the IT change log does not exist (null).
+    if (s.oldChanges !== null) {
+      r.changes_purged = s.oldChanges;
+      s.oldChanges = 0;
+    }
     if (commit) this.state = s;
     return r;
   }

@@ -1,7 +1,8 @@
 # Who sees which app
 
-The IT team decides this in the Logto console (`super-sso.ppiirlandia.com`).
-There is no separate admin panel. Every app on the dashboard has a
+The IT team decides which role sees which app in the Logto console
+(`super-sso.ppiirlandia.com`), or in `apps/sso/config/logto.yaml` for the
+roles listed there. Every app on the dashboard has a
 **permission** `app:<id>` in the API resource **PPI Platform apps**
 (`https://platform.ppiirlandia.com/apps`). A member sees an app when one of
 their roles has its permission.
@@ -11,6 +12,7 @@ their roles has its permission.
 | `student` | Active Indonesian students in Ireland | as ticked |
 | `alumni` | Former students (limited apps) | as ticked |
 | `board` | PPI Irlandia board | as ticked |
+| `it` | PPI IT team | IT panel (`app:it`), set in `logto.yaml` |
 
 A member with no role, or a role without permissions, sees no apps.
 
@@ -27,9 +29,15 @@ A member with no role, or a role without permissions, sees no apps.
 
 ## Give a member a role
 
-Logto console > **User management** > the member > **Roles** > **Assign
-roles**. Same timing as above. To stop all access at once, suspend or delete
-the account in Logto.
+- `student`, `alumni`, `alumni-network`: in the IT panel at
+  `it.ppiirlandia.com` (guardrail MEM-15, `apps/it/README.md`). The panel logs
+  every change.
+- `it` and `board`: only in the Logto console, by the IT lead: **User
+  management** > the member > **Roles** > **Assign roles**. The IT panel can
+  never give or remove them.
+
+Same timing as above. To stop all access at once, suspend or delete the
+account in the Logto console.
 
 ## Add a new app to the dashboard
 
@@ -62,5 +70,7 @@ it from everyone.
   `apps.json`.
 - Roles must be **user** roles, not machine-to-machine roles, and must not
   be set as **default roles** (a default role is given to every new account).
+- `app:it` stays on the role `it` only; `apps/sso/config` refuses it on any
+  other role (MEM-15).
 - Leave **Allow token exchange** off for the "PPI Platform" app in Logto
   (the end-to-end tests turn it on, only in their own test Logto).

@@ -1,0 +1,385 @@
+// What the IT panel can see and do (guardrail MEM-15,
+// apps/sso/docs/member-data.md). The browser decides nothing: every request
+// passes gate() first, and every change is checked again here.
+//
+// Each change to one member is one Neon transaction: lock the row, check it
+// is still as the page showed it, change it, add the change-log row, and only
+// then the Logto call (if any). When Logto fails, Neon rolls back, so the log
+// never shows a change that did not happen. If Neon's COMMIT fails after
+// Logto succeeded, the Logto change is undone.
+
+import { AuthError, bearerToken, usedAuthenticator } from './auth.js';
+import { MANAGED_ROLES, PROTECTED_ROLES } from './logto.js';
+import { CommitError } from './store.js';
+
+export const IT_ROLE = 'it';
+/** Most changes in one action (MEM-15 bulk limit). */
+export const MAX_CHANGES = 10;
+/** Unverified self sign-ups are deleted 3 months after sign-up (lifecycle job). */
+export const UNVERIFIED_MONTHS = 3;
+export const LEVELS = Object.freeze(['foundation', 'bachelor', 'master', 'phd', 'other']);
+export const TYPES = Object.freeze(['biasa', 'luar_biasa']);
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const USER_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+export class PanelError extends Error {
+  /** @param {number} status HTTP status @param {string} code for the page */
+  constructor(status, code, extra = {}) {
+    super(code);
+    this.status = status;
+    this.code = code;
+    this.extra = extra;
+  }
+}
+
+/** The one role of MANAGED_ROLES an account has, or null (none, or more
+ * than one: then IT must fix it with a role switch). */
+export function managedRole(roleNames) {
+  const held = MANAGED_ROLES.filter((r) => roleNames.includes(r));
+  return held.length === 1 ? held[0] : held.length === 0 ? null : 'mixed';
+}
+
+function hostOf(email) {
+  if (typeof email !== 'string') return '';
+  const at = email.lastIndexOf('@');
+  return at < 0 ? '' : email.slice(at + 1).toLowerCase();
+}
+
+/** The domains of apps/sso/docs/institutions.json. */
+export function universityDomains(list) {
+  return list.institutions.flatMap((i) => i.domains.map((d) => d.domain));
+}
+
+export function isUniversityEmail(email, domains) {
+  const host = hostOf(email);
+  return Boolean(host) && domains.some((d) => host === d || host.endsWith(`.${d}`));
+}
+
+function addMonths(ms, months) {
+  const d = new Date(ms);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return d.toISOString();
+}
+
+/** Checks a list of changes from the page: an array of 1 to MAX_CHANGES. */
+function items(value) {
+  if (!Array.isArray(value) || value.length === 0) throw new PanelError(400, 'bad_request');
+  if (value.length > MAX_CHANGES) throw new PanelError(400, 'too_many');
+  return value;
+}
+
+const userIdOk = (v) => typeof v === 'string' && USER_ID.test(v);
+
+/** Checks a proposed value before it becomes official. */
+export function correctionValue(field, proposed) {
+  if (typeof proposed !== 'string') return null;
+  switch (field) {
+    case 'study_level': return LEVELS.includes(proposed) ? proposed : null;
+    case 'expected_graduation': return MONTH.test(proposed) ? proposed : null;
+    case 'programme_months': return /^[1-9][0-9]{0,2}$/.test(proposed) && Number(proposed) <= 120 ? proposed : null;
+    case 'university': return proposed.trim() === proposed && proposed.length >= 1 && proposed.length <= 200 && !CONTROL.test(proposed) ? proposed : null;
+    default: return null; // campus_email: SQL in the admin session (docs/corrections.md)
+  }
+}
+
+/**
+ * @param {object} deps
+ * @param {(token: string) => Promise<object>} deps.verify from createVerifier()
+ * @param {import('./logto.js').LogtoAdmin} deps.logto
+ * @param {ReturnType<import('./store.js').createStore>} deps.store
+ * @param {string[]} deps.domains university email domains
+ * @param {(event: string, fields?: object) => void} deps.log
+ */
+export function createPanel({ verify, logto, store, domains, log }) {
+  /**
+   * Every API request: a valid token with it:panel, the role it in Logto
+   * right now, an authenticator app on the account, and the token says it
+   * was used at this sign-in. Returns the IT member's ID.
+   */
+  async function gate(authorization) {
+    let payload;
+    try {
+      payload = await verify(bearerToken(authorization));
+    } catch (error) {
+      if (error instanceof AuthError && error.kind === 'unavailable') throw new PanelError(503, 'sign_in_unavailable');
+      if (error instanceof AuthError && error.kind === 'forbidden') {
+        log('panel_refused', { reason: 'no_permission' });
+        throw new PanelError(403, 'not_it');
+      }
+      const kind = error instanceof AuthError ? error.kind : 'invalid';
+      if (kind !== 'missing') log('token_rejected', { reason: error instanceof AuthError ? error.reason : 'error' });
+      throw new PanelError(401, 'sign_in_required');
+    }
+    const [roles, authenticator] = await Promise.all([logto.rolesOf(payload.sub), logto.hasAuthenticator(payload.sub)]);
+    if (!roles?.includes(IT_ROLE)) {
+      // SEC-17: a security event; reason only, no account ID (GDPR-07).
+      log('panel_refused', { reason: 'no_it_role' });
+      throw new PanelError(403, 'not_it');
+    }
+    if (!authenticator) throw new PanelError(403, 'mfa_required', { enrolled: false });
+    if (!usedAuthenticator(payload)) throw new PanelError(403, 'mfa_required', { enrolled: true });
+    return payload.sub;
+  }
+
+  /** Runs one member's change; turns known failures into a result word.
+   * Whatever went wrong after a Logto change, that change is undone, so
+   * Logto and the log agree. */
+  async function change(run) {
+    let undo = null;
+    try {
+      const result = await store.transaction(async (t) => run(t, (fn) => { undo = fn; }));
+      return result ?? 'ok';
+    } catch (error) {
+      if (undo) {
+        try {
+          await undo();
+          log('change_undone', { reason: error instanceof CommitError ? 'commit_failed' : 'logto_failed' });
+        } catch {
+          // Logto changed but Neon did not save the change: IT must check.
+          log('change_not_undone', { reason: error instanceof CommitError ? 'commit_failed' : 'logto_failed', severity: 'ERROR' });
+        }
+      }
+      if (error instanceof PanelError) return error.code;
+      if (!(error instanceof CommitError)) log('change_failed', { reason: error?.kind ? `logto_${error.kind}` : 'database' });
+      return 'failed';
+    }
+  }
+
+  function people(users) {
+    return new Map(users.map((u) => [u.id, u]));
+  }
+
+  return {
+    gate,
+
+    async session(actorId) {
+      const me = await logto.user(actorId);
+      return { id: actorId, name: me?.name ?? null };
+    },
+
+    /** Tab "Menunggu verifikasi". */
+    async pending() {
+      const [rows, users, roleMap] = await Promise.all([store.pendingSignups(), logto.users(), logto.roleMembers()]);
+      const byId = people(users);
+      return rows
+        // Someone who got a role in the console meanwhile is not waiting.
+        .filter((m) => byId.has(m.userId) && !(roleMap.get(m.userId)?.length))
+        .map((m) => {
+          const u = byId.get(m.userId);
+          const signedUp = u.createdAt ?? Date.parse(m.createdAt);
+          return {
+            userId: m.userId,
+            name: u.name,
+            email: u.email,
+            signedUpAt: new Date(signedUp).toISOString(),
+            deadline: addMonths(signedUp, UNVERIFIED_MONTHS),
+            outsideList: !isUniversityEmail(u.email, domains),
+            version: m.version,
+          };
+        });
+    },
+
+    /** Tab "Anggota": everyone with a ppi.members row, filtered by name or email. */
+    async members(search) {
+      const q = typeof search === 'string' ? search.trim().toLowerCase().slice(0, 100) : '';
+      const [rows, users, roleMap] = await Promise.all([store.members(), logto.users(), logto.roleMembers()]);
+      const byId = people(users);
+      const list = rows
+        .filter((m) => byId.has(m.userId))
+        .map((m) => ({ m, u: byId.get(m.userId) }))
+        .filter(({ u }) => !q || (u.name ?? '').toLowerCase().includes(q) || (u.email ?? '').toLowerCase().includes(q))
+        .sort((a, b) => (a.u.name ?? a.u.email ?? '').localeCompare(b.u.name ?? b.u.email ?? '', 'id'))
+        .slice(0, 200);
+      const consent = await store.alumniConsent(list.map(({ m }) => m.userId));
+      return list.map(({ m, u }) => {
+        const roles = roleMap.get(m.userId) ?? [];
+        return {
+          userId: m.userId,
+          name: u.name,
+          email: u.email,
+          roles: roles.filter((r) => [...MANAGED_ROLES, ...PROTECTED_ROLES].includes(r)),
+          role: managedRole(roles),
+          university: m.university,
+          studyLevel: m.studyLevel,
+          expectedGraduation: m.expectedGraduation,
+          programmeMonths: m.programmeMonths,
+          membershipType: m.membershipType,
+          override: m.override,
+          status: m.status,
+          verified: m.verifiedAt !== null,
+          alumniConsent: consent.get(m.userId) === true,
+          version: m.version,
+        };
+      });
+    },
+
+    /** Tab "Koreksi". */
+    async corrections() {
+      const [rows, users] = await Promise.all([store.pendingCorrections(), logto.users()]);
+      const byId = people(users);
+      return rows.map((c) => ({
+        id: c.id,
+        userId: c.userId,
+        name: byId.get(c.userId)?.name ?? null,
+        email: byId.get(c.userId)?.email ?? null,
+        field: c.field,
+        current: c.current,
+        proposed: c.proposed,
+        requestedAt: c.requestedAt,
+        // campus_email stays SQL in the admin session.
+        panel: c.field !== 'campus_email',
+      }));
+    },
+
+    /** Tab "Catatan perubahan". */
+    async changes({ userId = null, actorId = null } = {}) {
+      if ((userId !== null && !userIdOk(userId)) || (actorId !== null && !userIdOk(actorId))) throw new PanelError(400, 'bad_request');
+      const [rows, users] = await Promise.all([store.changes({ userId, actorId }), logto.users()]);
+      const byId = people(users);
+      return rows.map((r) => ({
+        ...r,
+        actor: byId.get(r.actorId)?.name ?? byId.get(r.actorId)?.email ?? null,
+        member: r.userId === null ? null : byId.get(r.userId)?.name ?? byId.get(r.userId)?.email ?? null,
+      }));
+    },
+
+    /** Approve self sign-ups as student or alumni. Item: {userId, version}. */
+    async approve(actorId, body) {
+      const role = body?.role;
+      if (!['student', 'alumni'].includes(role)) throw new PanelError(400, 'bad_request');
+      const list = items(body.items);
+      const results = [];
+      for (const it of list) {
+        if (!userIdOk(it?.userId) || typeof it.version !== 'string') { results.push({ userId: null, result: 'bad_request' }); continue; }
+        if (it.userId === actorId) { results.push({ userId: it.userId, result: 'own_account' }); continue; }
+        results.push({
+          userId: it.userId,
+          result: await change(async (t, onUndo) => {
+            const m = await t.lockMember(it.userId);
+            if (!m || m.source !== 'self_signup' || m.verifiedAt !== null || m.status !== 'active' || m.version !== it.version) throw new PanelError(409, 'changed');
+            const roles = await logto.rolesOf(it.userId);
+            if (roles === null || roles.length) throw new PanelError(409, 'changed');
+            await t.verify(it.userId);
+            await t.log({ actorId, userId: it.userId, action: 'approve_signup', field: 'role', oldValue: null, newValue: role });
+            await logto.addRole(it.userId, role);
+            onUndo(() => logto.removeRole(it.userId, role));
+          }),
+        });
+      }
+      return results;
+    },
+
+    /** Switch between student, alumni and alumni-network. Item: {userId, from}. */
+    async setRole(actorId, body) {
+      const role = body?.role;
+      if (!MANAGED_ROLES.includes(role)) throw new PanelError(400, 'bad_request');
+      const list = items(body.items);
+      const consent = role === 'alumni-network'
+        ? await store.alumniConsent(list.filter((it) => userIdOk(it?.userId)).map((it) => it.userId))
+        : null;
+      const results = [];
+      for (const it of list) {
+        if (!userIdOk(it?.userId) || !(it.from === null || it.from === 'mixed' || MANAGED_ROLES.includes(it.from))) { results.push({ userId: null, result: 'bad_request' }); continue; }
+        if (it.userId === actorId) { results.push({ userId: it.userId, result: 'own_account' }); continue; }
+        // MEM-08: Jaringan Alumni only with the member's recorded consent.
+        if (consent && consent.get(it.userId) !== true) { results.push({ userId: it.userId, result: 'no_consent' }); continue; }
+        results.push({
+          userId: it.userId,
+          result: await change(async (t, onUndo) => {
+            const m = await t.lockMember(it.userId);
+            if (!m || m.verifiedAt === null) throw new PanelError(409, 'not_verified');
+            const roles = await logto.rolesOf(it.userId);
+            if (roles === null) throw new PanelError(409, 'changed');
+            const current = managedRole(roles);
+            if (current !== it.from) throw new PanelError(409, 'changed');
+            if (current === role) return 'unchanged';
+            await t.log({ actorId, userId: it.userId, action: 'set_role', field: 'role', oldValue: current, newValue: role });
+            const removed = [];
+            onUndo(async () => {
+              await logto.removeRole(it.userId, role);
+              for (const r of removed) await logto.addRole(it.userId, r);
+            });
+            await logto.addRole(it.userId, role);
+            for (const r of MANAGED_ROLES.filter((x) => x !== role && roles.includes(x))) {
+              await logto.removeRole(it.userId, r);
+              removed.push(r);
+            }
+            return 'ok';
+          }),
+        });
+      }
+      return results;
+    },
+
+    /** Set the membership type by hand (override on), or give it back to
+     * the lifecycle job (type "auto", override off). Item: {userId, version}. */
+    async setType(actorId, body) {
+      const type = body?.type;
+      if (![...TYPES, 'auto'].includes(type)) throw new PanelError(400, 'bad_request');
+      const list = items(body.items);
+      const results = [];
+      for (const it of list) {
+        if (!userIdOk(it?.userId) || typeof it.version !== 'string') { results.push({ userId: null, result: 'bad_request' }); continue; }
+        if (it.userId === actorId) { results.push({ userId: it.userId, result: 'own_account' }); continue; }
+        results.push({
+          userId: it.userId,
+          result: await change(async (t) => {
+            const m = await t.lockMember(it.userId);
+            if (!m || m.version !== it.version) throw new PanelError(409, 'changed');
+            if (type === 'auto') {
+              if (!m.override) return 'unchanged';
+              // The job sets the type again on its next run.
+              await t.setType(it.userId, m.membershipType, false);
+              await t.log({ actorId, userId: it.userId, action: 'set_automatic', field: 'membership_type', oldValue: m.membershipType, newValue: null });
+              return 'ok';
+            }
+            if (m.override && m.membershipType === type) return 'unchanged';
+            await t.setType(it.userId, type, true);
+            await t.log({ actorId, userId: it.userId, action: 'set_membership_type', field: 'membership_type', oldValue: m.membershipType, newValue: type });
+            return 'ok';
+          }),
+        });
+      }
+      return results;
+    },
+
+    /** Accept or refuse corrections. Item: {id}. */
+    async decide(actorId, body) {
+      const accept = body?.accept;
+      if (typeof accept !== 'boolean') throw new PanelError(400, 'bad_request');
+      const list = items(body.items);
+      const results = [];
+      for (const it of list) {
+        const id = it?.id;
+        if (!Number.isSafeInteger(id) || id < 1) { results.push({ id: null, result: 'bad_request' }); continue; }
+        results.push({
+          id,
+          result: await change(async (t) => {
+            const c = await t.lockCorrection(id);
+            if (!c) throw new PanelError(409, 'changed');
+            if (c.userId === actorId) throw new PanelError(403, 'own_account');
+            if (c.field === 'campus_email') throw new PanelError(409, 'admin_session');
+            const m = await t.lockMember(c.userId);
+            if (!m) throw new PanelError(409, 'changed');
+            const old = c.field === 'university' ? m.university
+              : c.field === 'study_level' ? m.studyLevel
+                : c.field === 'expected_graduation' ? m.expectedGraduation
+                  : m.programmeMonths === null ? null : String(m.programmeMonths);
+            if (accept) {
+              const value = correctionValue(c.field, c.proposed);
+              if (value === null) throw new PanelError(409, 'invalid_value');
+              await t.applyCorrection(c.userId, c.field, value);
+            }
+            await t.decideCorrection(id, accept);
+            await t.log({
+              actorId, userId: c.userId, action: accept ? 'accept_correction' : 'refuse_correction', field: c.field, oldValue: old, newValue: c.proposed,
+            });
+            return 'ok';
+          }),
+        });
+      }
+      return results;
+    },
+  };
+}

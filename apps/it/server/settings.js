@@ -1,0 +1,129 @@
+// Reads and checks the IT panel's settings (environment variables).
+// The server refuses to start with a missing or unsafe value, so a mistake
+// in deploy/env.yaml or in the secret shows up as a failed deploy.
+//
+// Plain settings: deploy/env.yaml (none is a secret).
+// The one secret, IT_PANEL_SECRET (Secret Manager secret ppi-ie-it-config,
+// readable only by this service's service account, guardrail MEM-15): JSON
+//   {"logtoAppId": "...", "logtoAppSecret": "...",
+//    "databaseUrl": "postgresql://ppi_it_panel:PASSWORD@HOST/logto"}
+// Error messages name the setting, never its value.
+
+// http:// and a database without TLS only for made-up test hosts: the
+// reserved .test top-level domain and localhost.
+const TEST_HOST = /^(?:[a-z0-9-]+\.)*test$|^localhost$|^127\.0\.0\.1$/;
+const APP_ID = /^[a-z0-9]{8,64}$/;
+const SECRET_TEXT = /^[\x21-\x7e]{16,256}$/;
+
+export function checkOrigin(name, value) {
+  if (typeof value !== 'string' || value === '') throw new Error(`${name} is not set`);
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`${name} is not a valid URL`);
+  }
+  if (url.origin !== value.replace(/\/$/, '')) {
+    throw new Error(`${name} must be scheme and host only, without a path, query or user`);
+  }
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && TEST_HOST.test(url.hostname))) {
+    throw new Error(`${name} must use https://`);
+  }
+  return url.origin;
+}
+
+export function checkResource(name, value) {
+  if (typeof value !== 'string' || value === '') throw new Error(`${name} is not set`);
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`${name} is not a valid URL`);
+  }
+  if (url.href !== value || url.search || url.hash || url.username || url.password) {
+    throw new Error(`${name} must be a plain URL without query, fragment or user`);
+  }
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && TEST_HOST.test(url.hostname))) {
+    throw new Error(`${name} must use https://`);
+  }
+  return value;
+}
+
+/**
+ * The database connection as separate fields for `pg`, from a URL like
+ * postgresql://ppi_it_panel:PASSWORD@HOST/logto. TLS with a certificate
+ * check is always on (Node's own CA list); sslmode and sslrootcert in the
+ * URL are ignored, because `pg` would read sslrootcert=system as a file.
+ * Only the role ppi_it_panel is accepted (apps/sso/sql/it-panel.sql).
+ */
+export function databaseConfig(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error('IT_PANEL_SECRET.databaseUrl is not a connection string');
+  }
+  const database = decodeURIComponent(url.pathname.replace(/^\//, ''));
+  if (!['postgres:', 'postgresql:'].includes(url.protocol) || !url.hostname || !url.password || !database || database.includes('/')) {
+    throw new Error('IT_PANEL_SECRET.databaseUrl must look like postgresql://ppi_it_panel:PASSWORD@HOST/DATABASE');
+  }
+  if (decodeURIComponent(url.username) !== 'ppi_it_panel') {
+    throw new Error('IT_PANEL_SECRET.databaseUrl must use the role ppi_it_panel');
+  }
+  for (const key of url.searchParams.keys()) {
+    if (!['sslmode', 'sslrootcert', 'channel_binding'].includes(key)) {
+      throw new Error('IT_PANEL_SECRET.databaseUrl: only sslmode, sslrootcert and channel_binding may follow "?"');
+    }
+  }
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  const local = TEST_HOST.test(host);
+  return {
+    host,
+    port: url.port ? Number(url.port) : 5432,
+    user: 'ppi_it_panel',
+    password: decodeURIComponent(url.password),
+    database,
+    // Test databases on this computer only may go without TLS.
+    ssl: local && url.searchParams.get('sslmode') === 'disable' ? false : { rejectUnauthorized: true, servername: host },
+  };
+}
+
+export function loadSecret(text) {
+  let data;
+  try {
+    data = JSON.parse(text ?? '');
+  } catch {
+    throw new Error('IT_PANEL_SECRET is not set or is not JSON');
+  }
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) throw new Error('IT_PANEL_SECRET must be a JSON object');
+  const extra = Object.keys(data).filter((k) => !['logtoAppId', 'logtoAppSecret', 'databaseUrl'].includes(k));
+  if (extra.length) throw new Error(`IT_PANEL_SECRET has unknown keys: ${extra.join(', ')}`);
+  if (!APP_ID.test(data.logtoAppId ?? '')) throw new Error('IT_PANEL_SECRET.logtoAppId must be the Logto machine-to-machine app ID');
+  if (!SECRET_TEXT.test(data.logtoAppSecret ?? '')) throw new Error('IT_PANEL_SECRET.logtoAppSecret must be the app secret (16-256 printable characters)');
+  return Object.freeze({
+    m2mAppId: data.logtoAppId,
+    m2mAppSecret: data.logtoAppSecret,
+    database: Object.freeze(databaseConfig(data.databaseUrl)),
+  });
+}
+
+export function loadSettings(env = process.env) {
+  const appId = env.LOGTO_APP_ID ?? '';
+  if (!APP_ID.test(appId)) throw new Error('LOGTO_APP_ID must be the Logto application ID of "PPI IT" (8-64 lower-case letters and digits)');
+  const port = Number(env.PORT ?? '8080');
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be a port number');
+  const logtoEndpoint = checkOrigin('LOGTO_ENDPOINT', env.LOGTO_ENDPOINT);
+  const secret = loadSecret(env.IT_PANEL_SECRET);
+  if (secret.m2mAppId === appId) throw new Error('IT_PANEL_SECRET.logtoAppId must be the machine-to-machine app, not "PPI IT"');
+  return Object.freeze({
+    port,
+    logtoEndpoint,
+    issuer: `${logtoEndpoint}/oidc`,
+    jwksUrl: `${logtoEndpoint}/oidc/jwks`,
+    appId,
+    resource: checkResource('IT_API_RESOURCE', env.IT_API_RESOURCE),
+    publicUrl: checkOrigin('PUBLIC_URL', env.PUBLIC_URL),
+    platformUrl: checkOrigin('PLATFORM_URL', env.PLATFORM_URL),
+    ...secret,
+  });
+}

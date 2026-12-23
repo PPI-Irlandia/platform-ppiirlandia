@@ -39,6 +39,19 @@ const ACCOUNT_VALUES = ['Off', 'ReadOnly', 'Edit'];
  * notice part D) and name (their full name, MEM-02).
  */
 const MEMBER_FIELDS = ['customData', 'email', 'name'];
+/**
+ * The IT panel (apps/it, guardrail MEM-15): its API resource, and the
+ * dashboard tile. Only the role `it` may hold these permissions, in the file
+ * and in Logto; a tick on any other role in the console stops the script.
+ * The panel server checks the role itself on every request too.
+ */
+export const IT_ROLE = 'it';
+export const IT_PANEL_API = 'https://it.ppiirlandia.com/api';
+export const IT_ONLY_PERMISSIONS = Object.freeze([
+  `${IT_PANEL_API} it:panel`,
+  'https://platform.ppiirlandia.com/apps app:it',
+]);
+const itOnly = (indicator, name) => indicator === IT_PANEL_API || IT_ONLY_PERMISSIONS.includes(`${indicator} ${name}`);
 const SIGN_IN_MODES = ['SignIn', 'Register', 'SignInAndRegister'];
 const MAX_FILE_BYTES = 256 * 1024;
 const REQUEST_MS = 30_000;
@@ -320,6 +333,7 @@ export function loadConfig(text) {
           const list = c.list(names ?? [], ip, (n, np) => c.text(n, np, { max: 100, pattern: PERMISSION, hint: 'letters, digits and : . _ - only' })) ?? [];
           for (const n of list) {
             if (n !== undefined && indicators.includes(indicator) && !permissionKeys.has(`${indicator} ${n}`)) c.fail(ip, `${n} is not a permission of that resource in this file`);
+            if (n !== undefined && out.name !== IT_ROLE && itOnly(indicator, n)) c.fail(ip, `${n} is only for the role "${IT_ROLE}" (IT panel, guardrail MEM-15)`);
           }
           out.permissions[indicator] = list.filter(Boolean);
         }
@@ -572,6 +586,14 @@ export async function sync(config, api, { apply = false, selfAppId } = {}) {
         change('~', `permission ${p.name} of ${r.indicator}: description`, () => api.call('PATCH', `/resources/${cur.id}/scopes/${curScope.id}`, { description: p.description }));
       }
     }
+  }
+
+  // The IT panel's permissions belong to the role `it` only (MEM-15): a role
+  // that got one in the console stops the script before anything changes.
+  for (const r of roles) {
+    if (r.name === IT_ROLE) continue;
+    const held = (await api.get(`/roles/${r.id}/scopes`)).filter((s) => itOnly(indicatorById.get(s.resourceId), s.name));
+    if (held.length) throw new SyncError(`role "${r.name}" has the IT panel permission ${held.map((s) => s.name).join(', ')} in Logto; only the role "${IT_ROLE}" may have it (guardrail MEM-15). Remove it in the console first`);
   }
 
   // 2. Roles (user roles only) and, where the file lists them, their permissions.

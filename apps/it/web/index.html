@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Panel IT PPI Irlandia</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Panel IT PPI Irlandia</h1>
+    <nav>
+      <span id="me" class="me"></span>
+      <button id="sign-out" type="button" hidden>Keluar</button>
+    </nav>
+  </header>
+  <main>
+    <section id="gate" class="gate"><p role="status">Memuat…</p></section>
+    <section id="panel" hidden>
+      <div id="tabs" class="tabs" role="tablist"></div>
+      <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
+      <div id="tab-panel" class="tab-panel" role="tabpanel"></div>
+    </section>
+    <dialog id="confirm" aria-labelledby="confirm-text">
+      <p id="confirm-text"></p>
+      <div class="actions">
+        <button id="confirm-yes" type="button" class="primary"></button>
+        <button id="confirm-no" type="button"></button>
+      </div>
+    </dialog>
+  </main>
+  <noscript><p>Halaman ini memerlukan JavaScript untuk proses masuk.</p></noscript>
+</body>
+</html>

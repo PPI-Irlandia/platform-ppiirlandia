@@ -615,7 +615,7 @@ class PlatformTests(unittest.TestCase):
         self.assertIn(f"connect-src 'self' {ENDPOINT}", headers["content-security-policy"])
         status, _, body = web("/config.json")
         self.assertEqual(json.loads(body), {"endpoint": ENDPOINT, "appId": S.spa_id, "accountAppId": S.akun_id,
-                                            "resource": S.resource, "scopes": ["app:2fauth"]})
+                                            "resource": S.resource, "scopes": ["app:2fauth", "app:it"]})
         status, headers, body = web("/app.js")
         self.assertEqual(status, 200)
         self.assertGreater(len(body), 10_000)
