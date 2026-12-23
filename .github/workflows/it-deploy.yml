@@ -87,8 +87,9 @@ jobs:
           f=apps/it/Dockerfile
           # Every FROM line that pulls an image must be pinned by digest, move
           # to the mirror, and keep the same digest. "FROM scratch AS lists"
-          # pulls nothing: the build step fills it with the institution list.
-          images() { grep '^FROM ' "$f" | grep -v -x 'FROM scratch AS lists' || true; }
+          # and "FROM scratch AS brand" pull nothing: the build step fills them
+          # with the institution list and the PPI logo files (assets/brand).
+          images() { grep '^FROM ' "$f" | grep -v -x -e 'FROM scratch AS lists' -e 'FROM scratch AS brand' || true; }
           [ -n "$(images)" ] || { echo "$f: no base image"; exit 1; }
           before="$(images | sed 's/.*@//')"
           if grep -qv '@sha256:' <<< "$(images)"; then echo "$f: base image is not pinned by digest"; exit 1; fi
