@@ -417,7 +417,10 @@ class SsoTests(unittest.TestCase):
             insert into logs (tenant_id, id, key, created_at) values
               ('default', 'ppi-old-log', 'Test.Old', now() - interval '31 days'),
               ('default', 'ppi-new-log', 'Test.New', now() - interval '29 days'),
-              ('admin',   'ppi-old-alog', 'Test.Old', now() - interval '200 days');
+              ('admin',   'ppi-old-alog', 'Test.Old', now() - interval '200 days'),
+              ('default', 'ppi-hook-log', 'TriggerHook.User.Data.Updated', now() - interval '1 hour'),
+              ('default', 'ppi-hook-old', 'TriggerHook.User.Data.Updated', now() - interval '2 days'),
+              ('default', 'ppi-hooklike-log', 'Test.TriggerHook.X', now() - interval '1 hour');
             insert into passcodes (tenant_id, id, email, type, code, created_at) values
               ('default', 'ppi-old-code', 'old@example.com', 'SignIn', '123456', now() - interval '2 days'),
               ('default', 'ppi-new-code', 'new@example.com', 'SignIn', '654321', now() - interval '1 hour');
@@ -446,7 +449,7 @@ class SsoTests(unittest.TestCase):
         )
         out = query("select logs_deleted || ',' || codes_deleted || ',' || sessions_deleted || ',' || other_deleted from ppi.purge_expired()", user="logto_purge")
         logs_deleted, codes_deleted, sessions_deleted, other_deleted = (int(x) for x in out.split(","))
-        self.assertGreaterEqual(logs_deleted, 2)
+        self.assertGreaterEqual(logs_deleted, 4)
         self.assertGreaterEqual(codes_deleted, 1)
         self.assertGreaterEqual(sessions_deleted, 1)
         self.assertGreaterEqual(other_deleted, 5)
@@ -463,7 +466,7 @@ class SsoTests(unittest.TestCase):
         )
         self.assertEqual(
             left,
-            "ppi-just-expired,ppi-live-session,ppi-live-uid,ppi-live-uid-session,ppi-locked-sa,"
+            "ppi-hooklike-log,ppi-just-expired,ppi-live-session,ppi-live-uid,ppi-live-uid-session,ppi-locked-sa,"
             "ppi-new-code,ppi-new-dau,ppi-new-log,ppi-new-ott,ppi-new-sa,ppi-new-vr",
         )
 

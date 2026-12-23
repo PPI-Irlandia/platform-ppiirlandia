@@ -252,6 +252,10 @@ that is the console's second factor (no Logto MFA).
 
 Logto never deletes its activity logs, used email codes or expired sessions.
 The `sso-log-purge` workflow does, daily, as a role that can do nothing else.
+Webhook call logs (key `TriggerHook.*`, they carry the whole account) go at
+every run; other activity logs after 30 days. After a change to
+`purge-role.sql`, run step 1 again: it updates the function and keeps the
+password.
 
 1. Create the role and function (as `logto`, with `psql`, **not** in the Neon
    SQL editor, which keeps query history):

@@ -55,8 +55,10 @@ panel:  1. signature right?                      no  -> 401
   study details). The panel reads only the account ID and whether
   `customData.noticeRead` is set, keeps nothing else, and logs nothing of it.
 - **Logto's activity log:** Logto writes each delivery, with that request
-  body, to its `logs` table. The daily `sso-log-purge` deletes it after
-  **30 days**, like every activity log row ([SSO data map](../../sso/docs/data-map.md)).
+  body, to its `logs` table. The daily `sso-log-purge` deletes every such
+  row at each run, so it stays **about 1 day** at most
+  ([SSO data map](../../sso/docs/data-map.md)). Logto's console can resend a
+  call only on that day.
 - **`ppi.signup_alerts`:** account ID and the time of its alert. Deleted with
   the account (database key). The IT panel's role may only add an account ID
   (it cannot read, change or delete rows).

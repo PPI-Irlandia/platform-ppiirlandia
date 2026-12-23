@@ -17,6 +17,10 @@
 -- What the role can do: run ppi.purge_expired() and nothing else. It cannot
 -- read or change any table. The function runs with the owner's rights and
 -- deletes only:
+--   - webhook calls, at every run                  (public.logs, keys
+--     TriggerHook.*): Logto keeps each call's request body, the whole
+--     account (name, email, phone, custom data), so they are kept at most
+--     until the next daily run (about 1 day)
 --   - activity logs older than 30 days             (public.logs)
 --   - one-time email codes older than 1 day        (public.passcodes, valid 10 minutes)
 --   - sign-in sessions/tokens expired over 1 day   (public.oidc_model_instances)
@@ -24,7 +28,9 @@
 --     verification records and one-time tokens, rate-limit records (hashed
 --     email) over 1 day old, daily active user records over 90 days old.
 -- Logto never deletes any of these itself. Retention: docs/data-map.md and
--- the GDPR-07 exception in GUARDRAIL-EXCEPTIONS.md (logs: 30 days).
+-- the GDPR-07 exception in GUARDRAIL-EXCEPTIONS.md (logs: 30 days; webhook
+-- calls: about 1 day). Logto's console can resend a webhook call only while
+-- its log row exists, so only on the day it was made.
 --
 -- Safe to run again: it updates the function and checks the role again, and
 -- never changes an existing role's password.
@@ -67,8 +73,15 @@ as $$
 declare
   n bigint;
 begin
-  delete from public.logs where created_at < now() - interval '30 days';
+  -- Webhook calls carry the whole account (Logto 1.47 writes one row per call,
+  -- key 'TriggerHook.<event>', with payload.hookRequest.body). All of them go,
+  -- whatever their age; counted with the other logs.
+  delete from public.logs where starts_with(key, 'TriggerHook.');
   get diagnostics logs_deleted = row_count;
+
+  delete from public.logs where created_at < now() - interval '30 days';
+  get diagnostics n = row_count;
+  logs_deleted := logs_deleted + n;
 
   delete from public.passcodes where created_at < now() - interval '1 day';
   get diagnostics codes_deleted = row_count;
@@ -113,7 +126,7 @@ end;
 $$;
 
 comment on function ppi.purge_expired() is
-  'PPI Irlandia: deletes logs > 30 days, email codes > 1 day, sessions expired > 1 day and related sign-in records. apps/sso/sql/purge-role.sql';
+  'PPI Irlandia: deletes webhook call logs (TriggerHook.*) at every run, other logs > 30 days, email codes > 1 day, sessions expired > 1 day and related sign-in records. apps/sso/sql/purge-role.sql';
 
 revoke all on function ppi.purge_expired() from public;
 grant usage on schema ppi to logto_purge;
