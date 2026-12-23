@@ -61,3 +61,10 @@ applications:
     type: Traditional
     redirectUris: [https://server.sso.test/callback]
     postLogoutRedirectUris: []
+
+# Off, so the test Logto never tries to deliver it.
+hooks:
+  - name: E2E hook
+    events: [User.Data.Updated]
+    url: https://it.sso.test/hooks/logto
+    enabled: false

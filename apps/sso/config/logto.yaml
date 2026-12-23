@@ -223,6 +223,22 @@ applications:
       - https://it.ppiirlandia.com/
     allowTokenExchange: false
 
+# Webhooks: Logto calls these addresses after an event. Each call carries the
+# account's profile (name, email, custom data), so only PPI's own services
+# may receive one (the script refuses other hosts). Logto makes the signing
+# key when it creates the webhook; IT copies it from the console into the
+# IT panel's secret (../../it/docs/setup.md, part 4). The script never
+# prints or changes it.
+hooks:
+  # The IT panel posts "Pendaftar baru menunggu verifikasi" in Discord when a
+  # new account without a role first saves "Simpan dan aktifkan akun"
+  # (../../it/docs/signup-alert.md). The panel keeps nothing from the call
+  # but the account ID, to post once.
+  - name: IT panel sign-up alert
+    events: [User.Data.Updated]
+    url: https://it.ppiirlandia.com/hooks/logto
+    enabled: true
+
 # remove:
 #   applications: ["Old app"]
 #   roles: ["old-role"]

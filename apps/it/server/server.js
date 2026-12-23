@@ -11,6 +11,9 @@
 //   GET /api/corrections        corrections waiting for IT
 //   GET /api/changes?user=&actor=  the change log
 //   POST /api/approve, /api/role, /api/type, /api/decide   changes (JSON)
+//   POST /hooks/logto           Logto's webhook for the sign-up alert
+//                               (signup-alert.js; signed, no gate; 404 when
+//                               the alert is not set up)
 //
 // Every /api route passes the gate (panel.js): token, live role it,
 // authenticator app. Tokens come only in the Authorization header, never in
@@ -25,6 +28,9 @@ const PAGE_ROUTES = new Set(['/', '/callback']);
 const FAVICON_ROUTE = '/brand/ppi-8bit-sky-blue.svg';
 const MAX_URL_LENGTH = 2048;
 const MAX_BODY = 16 * 1024;
+const HOOK_ROUTE = '/hooks/logto';
+// Logto's request carries the whole account (custom data included).
+const MAX_HOOK_BODY = 64 * 1024;
 const POSTS = Object.freeze({ '/api/approve': 'approve', '/api/role': 'setRole', '/api/type': 'setType', '/api/decide': 'decide' });
 
 export function securityHeaders(settings) {
@@ -61,9 +67,9 @@ export function logEvent(event, fields = {}) {
 // A body over MAX_BODY is refused with 413. The rest of it is read and
 // dropped (not kept), and the 413 closes the connection, so the client gets
 // the answer instead of a cut connection.
-function readBody(req) {
+function readBody(req, max = MAX_BODY) {
   return new Promise((resolve, reject) => {
-    if (Number(req.headers['content-length'] ?? 0) > MAX_BODY) {
+    if (Number(req.headers['content-length'] ?? 0) > max) {
       reject(new PanelError(413, 'too_large'));
       req.resume();
       return;
@@ -74,7 +80,7 @@ function readBody(req) {
     req.on('data', (chunk) => {
       if (refused) return;
       size += chunk.length;
-      if (size > MAX_BODY) {
+      if (size > max) {
         refused = true;
         chunks.length = 0;
         reject(new PanelError(413, 'too_large'));
@@ -92,9 +98,10 @@ function readBody(req) {
  * @param {object} options.settings from loadSettings()
  * @param {ReturnType<import('./panel.js').createPanel>} options.panel
  * @param {{ html: Buffer, css: Buffer, js: Buffer }} options.files
+ * @param {ReturnType<import('./signup-alert.js').createSignupAlert>|null} [options.signupAlert]
  * @param {(event: string, fields?: object) => void} [options.log]
  */
-export function createApp({ settings, panel, files, log = logEvent }) {
+export function createApp({ settings, panel, files, signupAlert = null, log = logEvent }) {
   const headers = securityHeaders(settings);
   const pageConfig = Buffer.from(JSON.stringify({
     endpoint: settings.logtoEndpoint,
@@ -147,6 +154,22 @@ export function createApp({ settings, panel, files, log = logEvent }) {
     }
   }
 
+  async function hook(req, res) {
+    let body;
+    try {
+      body = await readBody(req, MAX_HOOK_BODY);
+    } catch (error) {
+      if (error instanceof PanelError) return text(req, res, error.status, 'Too large', { Connection: 'close' });
+      throw error;
+    }
+    const status = await signupAlert.handle(body, req.headers['logto-signature-sha-256']);
+    if (status === 204) {
+      res.writeHead(204, { ...headers, 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+    return text(req, res, status, status === 401 ? 'Unauthorized' : status === 400 ? 'Bad request' : 'Unavailable');
+  }
+
   async function handle(req, res) {
     if (req.headers['x-forwarded-proto'] === 'http') {
       return text(req, res, 301, 'Moved', { Location: `${settings.publicUrl}/` });
@@ -156,6 +179,10 @@ export function createApp({ settings, panel, files, log = logEvent }) {
     }
     const url = new URL(req.url, 'http://panel.invalid');
     const path = url.pathname;
+    if (path === HOOK_ROUTE && signupAlert) {
+      if (req.method !== 'POST') return text(req, res, 405, 'Method not allowed', { Allow: 'POST' });
+      return hook(req, res);
+    }
     const isApi = path.startsWith('/api/');
     const allowed = isApi && Object.hasOwn(POSTS, path) ? ['POST'] : ['GET', 'HEAD'];
     if (!allowed.includes(req.method)) {

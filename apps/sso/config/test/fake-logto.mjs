@@ -6,6 +6,8 @@
 export const APP_ID = 'cfgapp0000000000000001';
 export const APP_SECRET = 'fake-secret-0123456789abcdefghij';
 export const TOKEN = 'fake-token-zyxwvutsrqponmlkjihg';
+/** Start of the fake webhook signing keys: must never be printed. */
+export const HOOK_KEY = 'fake-hook-signing-key-';
 
 const KNOWN_LANGUAGES = ['en', 'id-ID', 'de', 'fr', 'pl-PL'];
 const KNOWN_TEXTS = { description: ['enter_passcode', 'email', 'phone_number'], action: ['enter_passcode', 'sign_in'] };
@@ -41,6 +43,7 @@ export class FakeLogto {
     };
     // Sign-in page texts per language, as Logto stores them.
     this.customPhrases = [];
+    this.hooks = [];
     this.fetch = this.fetch.bind(this);
   }
 
@@ -216,6 +219,23 @@ export class FakeLogto {
         if (cur) cur.translation = body;
         else this.customPhrases.push({ tenantId: 'default', id: id('phr'), languageTag: tag, translation: body });
         return json(201, this.customPhrases.find((x) => x.languageTag === tag));
+      }
+    }
+    // Webhooks: Logto makes the signing key and sends it in the POST answer.
+    if (p[0] === 'hooks') {
+      if (p.length === 1 && method === 'GET') return json(200, this.hooks);
+      if (p.length === 1 && method === 'POST') {
+        if (!body.name || !Array.isArray(body.events) || !body.events.length || typeof body.config?.url !== 'string') return json(400, { code: 'guard.invalid_input' });
+        const h = { tenantId: 'default', id: id('hok'), name: body.name, event: null, events: body.events, config: body.config, signingKey: `${HOOK_KEY}${counter}`, enabled: body.enabled ?? true, createdAt: 1 };
+        this.hooks.push(h);
+        return json(201, h);
+      }
+      const h = this.hooks.find((x) => x.id === p[1]);
+      if (!h) return json(404, { code: 'entity.not_exists' });
+      if (p.length === 2 && method === 'PATCH') {
+        if ('signingKey' in body || 'id' in body) return json(400, { code: 'guard.invalid_input' });
+        Object.assign(h, body); // each given field replaced whole
+        return json(200, h);
       }
     }
     if (p[0] === 'account-center' && p.length === 1) {

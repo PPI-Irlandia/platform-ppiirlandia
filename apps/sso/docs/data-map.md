@@ -55,9 +55,11 @@ passwords).
 | Campus email and alternative email, kind, source, verification time | Members | `ppi.member_emails` | One address per account across all accounts; which addresses IT verified | With the account |
 | Official consent record: choice, given or withdrawn, notice version, device time, recorded time | Members | `ppi.member_consents` | Proof of consent (GDPR 7(1)) | With the account |
 | IT change log: who (the IT member's account ID), for which member, what (action, field, old and new value), when. One row per change IT makes in the IT panel or by SQL ([corrections.md](corrections.md)). *Defined in [`sql/it-panel.sql`](../sql/it-panel.sql)* | Members (the member changed), IT members (who changed it) | `ppi.it_changes` | IT stays accountable for every change (MEM-15, notice v1.4) | **1 year** (lifecycle job). When the member's account is deleted, the member is taken out of the row at once (member ID, old and new value); who, what and when stay for the year |
+| Sign-up alert list: the account ID and when its one Discord alert went out ([signup-alert.md](../../it/docs/signup-alert.md)). *Defined in [`sql/it-panel.sql`](../sql/it-panel.sql)* | Members who signed up | `ppi.signup_alerts` | Alert the verifiers once per new sign-up waiting for verification, never twice | With the account (deleted with it, database key) |
 | Anonymous statistics: university, study level, graduation year (empty when unknown), county (only with consent); one row added by the lifecycle job for each account it deletes | Nobody (no link back) | `ppi.member_stats` | Organisation statistics (MEM-11) | Permanent |
 | Admin: username, password hash | Admin | `users` (tenant `admin`) | Console sign-in | Until deleted |
 | Activity log: event, time, **IP address, browser (user agent), email** for code requests and sign-ins | Members, admin, anyone trying to sign in | `logs` | Security monitoring and support (SEC-17). [Recorded GDPR-07 exception](../../../GUARDRAIL-EXCEPTIONS.md#gdpr-07-logto-activity-log-in-the-database) | **30 days** (daily purge) |
+| Webhook deliveries: for each call Logto makes to the IT panel's sign-up alert (`TriggerHook.User.Data.Updated`), the request body, which is **the whole account** (name, email, phone, custom data), and the panel's answer. Upstream behaviour: Logto keeps it with the activity log and shows it in the console (Webhooks > Recent requests) | Members who save their account details | `logs` | Webhook troubleshooting (Logto) | **30 days** (same daily purge). Stays after the account is deleted, until then. **Not yet covered by the GDPR-07 exception or the notice; open decision for the IT lead** |
 | One-time email codes, with the email | Anyone requesting a code | `passcodes` | Sign-in | Valid 10 minutes, deleted after **1 day** |
 | Sessions, grants, tokens (member ID, app, times) | Members, admin | `oidc_model_instances`, `oidc_session_extensions` | Staying signed in | Until expiry, deleted **1 day** after |
 | Verification records, one-time tokens (may hold the email) | Members | `verification_records`, `one_time_tokens` | Sign-in steps | Until expiry, deleted **1 day** after |
@@ -113,6 +115,7 @@ that sign sign-in tokens and the Brevo SMTP key ([backup-plan.md](backup-plan.md
 | Google Cloud (Cloud Run, Secret Manager, Cloud Logging, IAP, Cloud Storage) | Hosting, database URL, logs, admin access control, encrypted backups (30 days) | europe-west1 (Belgium) | Everything passes through; app logs (see above); IAP sees the admin's Google account |
 | Neon | PostgreSQL database | Frankfurt (EU) | All data above |
 | Brevo | Sending sign-in codes (SMTP relay) | EU (France) | Recipient email, the code, sending logs **1 month** |
+| Discord | Sign-up alert to the verifiers' channel, sent by the IT panel's server ([signup-alert.md](../../it/docs/signup-alert.md)) | US/global | **None**: a fixed text, a role mention and the panel link; only the post time |
 | Docker Hub | Logto image download by Cloud Run | US/global | None |
 | GitHub | Code, CI, daily jobs (clean-up, lifecycle, backup) | US/global | Logs: row counts, backup file names and sizes. The lifecycle and backup jobs read member data on GitHub-hosted runners, in memory only; the backup leaves the runner only encrypted. In the privacy notice since v1.3 (§5) |
 | Logto Inc. (`logto.io`) | Logo on the **admin** sign-in page only. The member sign-in page shows the PPI logo from `sso.ppiirlandia.com` itself and hides the "Powered by Logto" link ([branding.md](branding.md)) | Global CDN | Admin's IP address and browser, through the image request. No member data |
@@ -134,9 +137,11 @@ usage reporting. No analytics.
 | Self sign-up that IT cannot verify (notice §6) | Deleted after 3 months |
 | Phone, county | Until consent is withdrawn |
 | IT change log | 1 year (the member is taken out at once when their account is deleted) |
+| Sign-up alert list (account ID) | With the account |
 | Anonymous statistics | Permanent |
 | Encrypted backups | 30 days |
 | Activity logs (IP, email) | 30 days |
+| Webhook delivery bodies in Logto's `logs` | 30 days |
 | Brevo sending logs | 1 month |
 | Daily active users | 90 days |
 | Email codes, expired sessions and tokens, rate-limit records | 1 day |

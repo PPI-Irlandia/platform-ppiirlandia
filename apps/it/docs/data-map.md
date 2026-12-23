@@ -9,7 +9,8 @@ to members: [privacy notice v1.4](../../sso/docs/privacy-notice/v1.4.md)
 **Purpose.** Let the IT team run member administration without the Logto
 console: approve self sign-ups, switch student / alumni / alumni-network,
 set the membership type and its override, and decide study corrections.
-Every change is logged.
+Every change is logged. Also: one Discord alert per new sign-up waiting for
+verification, without personal data ([signup-alert.md](signup-alert.md)).
 
 **Who can use it.** Only accounts with the Logto role `it` (given and removed
 by the IT lead in the console) that signed in with their authenticator app.
@@ -26,9 +27,10 @@ The server checks this on every request; the browser decides nothing.
 | Corrections waiting for IT (field, current and asked value, date) | Neon `ppi.member_corrections` | Yes |
 | Whether the member gave alumni-network consent (latest choice only) | Neon `ppi.member_consents` (not the notice version) | Only as "can be Jaringan Alumni" |
 | The change log | Neon `ppi.it_changes` | Yes |
+| Sign-up alert: the account ID and whether `customData.noticeRead` is set. Logto's webhook request carries the whole account (name, email, phone, custom data); everything else in it is dropped unread, never kept or logged | Logto webhook `User.Data.Updated` (signed), pushed to `POST /hooks/logto` | No |
 
-Never read: phone, county, `customData`, passwords, activity logs, the
-statistics table, Logto's own tables.
+Never read: phone, county, `customData` (except whether `noticeRead` is set,
+above), passwords, activity logs, the statistics table, Logto's own tables.
 
 ## What it changes
 
@@ -38,6 +40,8 @@ statistics table, Logto's own tables.
 | Switch student / alumni / alumni-network (alumni-network only with the member's consent) | Logto role | Yes |
 | Membership type, manual or back to automatic | `ppi.members.membership_type`, `status_override` | Yes |
 | Accept or refuse a correction (study level, expected graduation, programme length, university) | `ppi.members` field; `ppi.member_corrections.decided_at`, `accepted` | Yes |
+
+| Mark an account as alerted (once) | `ppi.signup_alerts`: account ID; the database sets the time | No (not a member change) |
 
 Never: delete an account, give or remove `it` or `board`, change the IT
 member's own account, more than 10 changes per action, `members.status`
@@ -58,12 +62,19 @@ then the lifecycle job deletes it. When the member's account is deleted,
 the member is taken out of their rows at once (member ID, old and new
 value); who, what and when stay, so IT stays accountable for the year.
 
+**The sign-up alert list** (`ppi.signup_alerts`): the account ID and when
+its one Discord alert went out, so saving the form again never alerts again.
+Kept while the account exists, deleted with it (database key). The panel can
+only add an account ID: it cannot read, change or delete the list.
+
 ## Logs outside the database
 
 | Where | What | Kept for |
 | --- | --- | --- |
 | Cloud Run request logs (IP, full URL, browser) | Every request | **Not kept**: excluded before the service is public ([setup.md](setup.md) step 7) |
-| Cloud Logging, app output | Start-up, refusals and changes as event names and counts (`panel_refused`, `panel_change` with the action and number of items, `change_undone`, `server_error` with a database error code). Never a member ID, name, email, value or token (GDPR-07) | Bucket default (30 days) |
+| Cloud Logging, app output | Start-up, refusals and changes as event names and counts (`panel_refused`, `panel_change` with the action and number of items, `change_undone`, `server_error` with a database error code; for the sign-up alert `signup_alert_sent`, `signup_alert_failed` with Discord's HTTP status, `signup_hook_refused`, `signup_hook_unavailable`). Never a member ID, name, email, value, token or the Discord webhook URL (GDPR-07) | Bucket default (30 days) |
+| Logto `logs` table | Each webhook delivery to the panel with its request body (the whole account, see above) | **30 days** (`sso-log-purge`, [SSO data map](../../sso/docs/data-map.md)) |
+| Discord, the verifiers' channel | The alert: the fixed text, the role mention and the panel link. **No personal data**; only the post time | Until deleted in Discord |
 | GitHub Actions | `it-deploy`: the image name. CI: fake test data only | GitHub's default (90 days) |
 
 ## Access
@@ -72,12 +83,13 @@ value); who, what and when stay, so IT stays accountable for the year.
 | --- | --- | --- |
 | IT members (role `it`, authenticator app) | The lists and changes above | The panel, with their own sign-in |
 | IT lead | Gives and removes `it` and `board`; resets a lost authenticator; campus email corrections (SQL, logged by hand, [corrections.md](../../sso/docs/corrections.md)) | Logto console, admin session |
-| Service account `ppi-ie-it` | The secret `ppi-ie-it-config`: the machine-to-machine Logto app (whole Management API; [`server/logto.js`](../server/logto.js) allows only the calls this page lists) and the `ppi_it_panel` role ([`sql/it-panel.sql`](../../sso/sql/it-panel.sql)) | Secret Manager, only this account |
+| Service account `ppi-ie-it` | The secret `ppi-ie-it-config` (also the Discord webhook URL and the Logto webhook signing key for the sign-up alert): the machine-to-machine Logto app (whole Management API; [`server/logto.js`](../server/logto.js) allows only the calls this page lists) and the `ppi_it_panel` role ([`sql/it-panel.sql`](../../sso/sql/it-panel.sql)) | Secret Manager, only this account |
 | GitHub / CI | Code and **fake** test data only | Public repository |
 
 ## Third parties
 
-No new ones: Google Cloud (Cloud Run, Secret Manager, Cloud Logging,
-europe-west1) and Neon (Frankfurt), as in the
+Google Cloud (Cloud Run, Secret Manager, Cloud Logging, europe-west1) and
+Neon (Frankfurt), as in the
 [SSO data map](../../sso/docs/data-map.md#third-parties-processors-and-recipients).
+**Discord** gets the sign-up alert: no personal data, only the post time.
 The page loads nothing from other sites.

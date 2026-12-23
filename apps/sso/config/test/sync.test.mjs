@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { ACCOUNT_FIELDS, ConfigError, IT_ONLY_PERMISSIONS, IT_PANEL_API, IT_ROLE, DEFAULT_FILE, LogtoApi, checkEndpoint, loadConfig, main, merge, same, sync } from '../sync.mjs';
-import { APP_ID, APP_SECRET, FakeLogto, TOKEN } from './fake-logto.mjs';
+import { APP_ID, APP_SECRET, FakeLogto, HOOK_KEY, TOKEN } from './fake-logto.mjs';
 
 const ENDPOINT = 'https://sso.example.test';
 const ENV = { LOGTO_ENDPOINT: ENDPOINT, LOGTO_CONFIG_APP_ID: APP_ID, LOGTO_CONFIG_APP_SECRET: APP_SECRET };
@@ -116,6 +116,11 @@ describe('the repo file', () => {
     }
     const panel = config.resources.find((r) => r.indicator === IT_PANEL_API);
     assert.ok(panel.accessTokenTtl <= 600, 'short-lived panel tokens');
+  });
+
+  test('one webhook: User.Data.Updated to the IT panel only, for the sign-up alert', async () => {
+    const { hooks } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    assert.deepEqual(hooks, [{ name: 'IT panel sign-up alert', events: ['User.Data.Updated'], url: 'https://it.ppiirlandia.com/hooks/logto', enabled: true }]);
   });
 
   test('self sign-up is open, with an email code and no password', async () => {
@@ -250,6 +255,15 @@ describe('loadConfig refuses bad files', () => {
     'account API unknown field': ['accountCenter:\n  enabled: true\n  fields: {birthday: Edit}\n', /fields\.birthday: unknown setting/],
     'account API bad value': ['accountCenter:\n  enabled: true\n  fields: {customData: Write}\n', /customData: must be one of Off, ReadOnly, Edit/],
     'account API extra setting': ['accountCenter:\n  enabled: true\n  customCss: "body{}"\n', /customCss: unknown setting/],
+    'webhook to another host': ['hooks:\n  - {name: h, events: [User.Data.Updated], url: "https://hooks.example.com/x", enabled: true}\n', /hooks\[0\]\.url: must be on ppiirlandia\.com/],
+    'webhook to a look-alike host': ['hooks:\n  - {name: h, events: [User.Data.Updated], url: "https://evilppiirlandia.com/x", enabled: true}\n', /url: must be on ppiirlandia\.com/],
+    'webhook over http': ['hooks:\n  - {name: h, events: [User.Data.Updated], url: "http://it.ppiirlandia.com/x", enabled: true}\n', /url: must start with https/],
+    'webhook unknown event': ['hooks:\n  - {name: h, events: [User.Updated], url: "https://it.ppiirlandia.com/x", enabled: true}\n', /events\[0\]: must be a Logto 1\.47 webhook event/],
+    'webhook no events': ['hooks:\n  - {name: h, events: [], url: "https://it.ppiirlandia.com/x", enabled: true}\n', /events: must name at least one event/],
+    'webhook headers': ['hooks:\n  - {name: h, events: [PostRegister], url: "https://it.ppiirlandia.com/x", enabled: true, headers: {a: b}}\n', /headers: unknown setting/],
+    'webhook signing key': ['hooks:\n  - {name: h, events: [PostRegister], url: "https://it.ppiirlandia.com/x", enabled: true, signingKey: k}\n', /signingKey: unknown setting/],
+    'webhook without enabled': ['hooks:\n  - {name: h, events: [PostRegister], url: "https://it.ppiirlandia.com/x"}\n', /enabled: is required/],
+    'duplicate webhook names': ['hooks:\n  - {name: h, events: [PostRegister], url: "https://it.ppiirlandia.com/x", enabled: true}\n  - {name: h, events: [PostSignIn], url: "https://it.ppiirlandia.com/y", enabled: true}\n', /hooks: has the same name twice/],
   };
   for (const [name, [text, expected]] of Object.entries(cases)) {
     test(name, () => assert.match(problemsOf(text), expected));
@@ -534,6 +548,44 @@ remove:
     const config = loadConfig("signInExperience:\n  termsOfUseUrl: ''\n");
     assert.equal((await run(fake, config)).changes, 0);
   });
+
+  const HOOKS = 'hooks:\n  - name: Panel alert\n    events: [User.Data.Updated]\n    url: https://it.ppiirlandia.com/hooks/logto\n    enabled: true\n';
+
+  test('webhooks: created with Logto making the key, then nothing changes; the key is never printed', async () => {
+    const fake = new FakeLogto();
+    const result = await run(fake, loadConfig(HOOKS), { apply: true });
+    const text = result.lines.join('\n');
+    assert.match(text, /\+ webhook "Panel alert" \(User\.Data\.Updated to https:\/\/it\.ppiirlandia\.com\/hooks\/logto\)/);
+    assert.equal(fake.hooks.length, 1);
+    assert.deepEqual(fake.hooks[0].events, ['User.Data.Updated']);
+    assert.deepEqual(fake.hooks[0].config, { url: 'https://it.ppiirlandia.com/hooks/logto' });
+    assert.equal(fake.hooks[0].enabled, true);
+    assert.ok(!text.includes(HOOK_KEY));
+    assert.equal((await run(fake, loadConfig(HOOKS))).changes, 0);
+    assert.deepEqual(fake.writes(), ['POST /api/hooks']);
+  });
+
+  test('webhooks: events, url and on/off changed in place; headers and key kept; others listed', async () => {
+    const fake = new FakeLogto();
+    fake.hooks.push(
+      { id: 'hk1', name: 'Panel alert', event: 'PostRegister', events: [], config: { url: 'https://old.ppiirlandia.com/x', headers: { 'x-extra': 'kept' } }, signingKey: `${HOOK_KEY}old`, enabled: false },
+      { id: 'hk2', name: 'Console hook', event: null, events: ['PostSignIn'], config: { url: 'https://x.ppiirlandia.com/' }, signingKey: `${HOOK_KEY}other`, enabled: true },
+    );
+    const result = await run(fake, loadConfig(HOOKS), { apply: true });
+    const text = result.lines.join('\n');
+    assert.match(text, /~ webhook "Panel alert": events, url, enabled/);
+    assert.match(text, /Not in logto\.yaml, left as they are: .*webhook "Console hook"/);
+    assert.deepEqual(fake.hooks[0], { id: 'hk1', name: 'Panel alert', event: null, events: ['User.Data.Updated'], config: { url: 'https://it.ppiirlandia.com/hooks/logto', headers: { 'x-extra': 'kept' } }, signingKey: `${HOOK_KEY}old`, enabled: true });
+    assert.equal(fake.hooks[1].enabled, true, 'a webhook not in the file is left alone');
+    assert.ok(!text.includes(HOOK_KEY));
+    assert.equal((await run(fake, loadConfig(HOOKS))).changes, 0);
+  });
+
+  test('webhooks: a file without them never asks Logto for them', async () => {
+    const fake = new FakeLogto();
+    await run(fake, loadConfig(SAMPLE));
+    assert.ok(!fake.calls.some((c) => c.includes('/hooks')));
+  });
 });
 
 describe('sync refuses conflicts before changing anything', () => {
@@ -568,6 +620,11 @@ describe('sync refuses conflicts before changing anything', () => {
   });
   test('a new role without a description', async () => {
     await conflict(new FakeLogto(), 'roles:\n  - {name: newcomer}\n', /give it a description/);
+  });
+  test('two webhooks with the same name in Logto', async () => {
+    const fake = new FakeLogto();
+    for (const id of ['hk1', 'hk2']) fake.hooks.push({ id, name: 'Panel alert', event: null, events: ['PostSignIn'], config: { url: 'https://it.ppiirlandia.com/' }, signingKey: 'k', enabled: true });
+    await conflict(fake, 'hooks:\n  - {name: Panel alert, events: [User.Data.Updated], url: "https://it.ppiirlandia.com/hooks/logto", enabled: true}\n', /2 webhooks named "Panel alert"/);
   });
   test('an IT panel permission on any role but it (MEM-15)', async () => {
     const fake = new FakeLogto();

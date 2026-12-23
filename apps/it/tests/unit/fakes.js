@@ -96,6 +96,15 @@ export class FakeStore {
     this.tables = { members: new Map(), corrections: new Map(), consents: [], changes: [] };
     this.commitFails = false;
     this.clock = 0;
+    this.signupAlerts = new Set(); // ppi.signup_alerts
+    this.claimFails = false;
+  }
+
+  async claimSignupAlert(userId) {
+    if (this.claimFails) throw Object.assign(new Error('fake Neon down'), { code: '57P01' });
+    if (this.signupAlerts.has(userId)) return false;
+    this.signupAlerts.add(userId);
+    return true;
   }
 
   member(userId, extra = {}) {

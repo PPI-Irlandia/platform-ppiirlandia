@@ -103,6 +103,15 @@ export function createStore(database, { Pool = pg.Pool } = {}) {
   return {
     end: () => pool.end(),
 
+    /** Marks the account as alerted (sign-up alert to Discord). True only
+     * the first time: Logto sends the same account again on every save.
+     * No conflict target and no "returning": the role may only add user_id
+     * (apps/sso/sql/it-panel.sql). */
+    async claimSignupAlert(userId) {
+      const result = await pool.query('insert into ppi.signup_alerts (user_id) values ($1) on conflict do nothing', [userId]);
+      return result.rowCount === 1;
+    },
+
     /** Self sign-ups the lifecycle job recorded and nobody verified yet. */
     async pendingSignups() {
       const rows = await query(`select ${MEMBER_COLUMNS}, ${VERSION} from ppi.members m

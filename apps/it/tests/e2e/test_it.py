@@ -5,7 +5,8 @@ Runs the real pieces together: PostgreSQL 17 with the ppi tables and the
 role ppi_it_panel (apps/sso/sql/ppi-members.sql, it-panel.sql), the pinned
 Logto image the way the SSO deploys it (apps/sso/scripts/render_env.sh), and
 the panel image built from apps/it with the settings from deploy/env.yaml
-plus the one secret IT_PANEL_SECRET.
+plus the one secret IT_PANEL_SECRET, and a fake Discord (a few lines of Node
+in the panel image) that records the sign-up alert's posts.
 
 Logto is set up through its Management API as apps/sso/config/logto.yaml
 describes it: the API resource with the permission it:panel, the roles, the
@@ -62,14 +63,29 @@ DB = "ppiit-db"
 SSO = "ppiit-sso"
 WEB = "ppiit-web"
 BAD = "ppiit-bad"
+DISCORD = "ppiit-discord"
 SSO_PORT = 18280
 WEB_PORT = 18290
+DISCORD_PORT = 18295
 # Inside the docker network the containers reach each other by these names,
 # on the container port 8080 (the database on 5432). From the host we connect
 # to 127.0.0.1 and send the same Host header.
 SSO_HOST = "sso.test:8080"
 WEB_HOST = "it.test:8080"
 DB_HOST = "db.test"  # settings.js allows sslmode=disable only on *.test
+DISCORD_HOST = "discord.test:8080"  # settings.js allows http:// only on *.test
+VERIFIER_ROLE = "1585396008182091857"  # apps/it/server/discord.json
+# The fake Discord: records each webhook post, GET /posts lists them.
+FAKE_DISCORD_JS = (
+    "const posts = [];"
+    "process.getBuiltinModule('node:http').createServer((req, res) => {"
+    " let body = ''; req.on('data', (c) => { body += c; }); req.on('end', () => {"
+    "  if (req.method === 'POST' && req.url.startsWith('/api/webhooks/')) {"
+    "   posts.push({ path: req.url, type: req.headers['content-type'], body }); res.writeHead(204); return res.end(); }"
+    "  if (req.url === '/posts') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(posts)); }"
+    "  res.writeHead(404); res.end(); }); })"
+    ".listen(8080, () => console.log('fake discord ready'));"
+)
 ENDPOINT = f"http://{SSO_HOST}"
 PUBLIC_URL = f"http://{WEB_HOST}"
 PLATFORM_URL = "http://platform.test:8080"
@@ -90,6 +106,9 @@ class S:
     m2m_secret = secrets.token_hex(24)
     panel_m2m_id = "ppitestit" + secrets.token_hex(4)
     panel_m2m_secret = secrets.token_hex(24)
+    # The Logto webhook's signing key and the Discord webhook token.
+    hook_key = secrets.token_urlsafe(24)
+    discord_token = secrets.token_urlsafe(51)
     mgmt_token = ""
     env: dict[str, str] = {}
     resource = ""
@@ -254,6 +273,8 @@ def panel_env(**overrides: str) -> dict[str, str]:
         "logtoAppId": S.panel_m2m_id,
         "logtoAppSecret": S.panel_m2m_secret,
         "databaseUrl": f"postgresql://ppi_it_panel:{S.panel_db_password}@{DB_HOST}:5432/logto?sslmode=disable",
+        "discordWebhookUrl": f"http://{DISCORD_HOST}/api/webhooks/123456789012345678/{S.discord_token}",
+        "logtoHookSigningKey": S.hook_key,
     })
     env.update(overrides)
     return env
@@ -274,6 +295,35 @@ def api(token: str | None, path: str, payload: object | None = None, headers: di
     h.update(headers or {})
     status, res_headers, raw = request(WEB_PORT, WEB_HOST, path, method or ("POST" if body is not None else "GET"), h, body)
     return status, res_headers, (json.loads(raw) if raw[:1] in (b"{", b"[") else raw)
+
+
+def discord_posts() -> list[dict]:
+    status, _, raw = request(DISCORD_PORT, DISCORD_HOST, "/posts")
+    assert status == 200, status
+    return json.loads(raw)
+
+
+def logto_hook(user: str, event: str = "User.Data.Updated", key: str | None = None) -> int:
+    """Logto's webhook request for one account, as Logto 1.47 sends it: the
+    whole account in "data", signed with HMAC-SHA256 of the body. (The test's
+    Logto cannot send it itself: it refuses private addresses.)"""
+    account = mgmt("GET", f"/users/{S.users[user]['id']}")
+    body = json.dumps({
+        "event": event, "createdAt": "2026-12-01T10:00:00.000Z", "hookId": "fakehook0001",
+        "deliveryId": secrets.token_hex(8), "path": "/my-account", "method": "PATCH", "status": 200, "params": {},
+        "userAgent": "fake browser", "data": account,
+    }).encode()
+    signature = hmac.new((key or S.hook_key).encode(), body, hashlib.sha256).hexdigest()
+    status, _, _ = request(WEB_PORT, WEB_HOST, "/hooks/logto", "POST", {
+        "Content-Type": "application/json", "User-Agent": "Logto (https://logto.io/)", "logto-signature-sha-256": signature,
+    }, body)
+    return status
+
+
+def activate(user: str) -> None:
+    """What B1 ("Simpan dan aktifkan akun") saves through the Account API."""
+    mgmt("PATCH", f"/users/{S.users[user]['id']}/custom-data",
+         {"customData": {"noticeRead": {"version": "1.5", "at": "2026-12-01T10:00:00.000Z"}}})
 
 
 def ok(token: str, path: str, payload: object | None = None) -> dict:
@@ -468,7 +518,7 @@ def token_for(user: str) -> str:
 
 
 def cleanup() -> None:
-    for name in (BAD, WEB, SSO, DB):
+    for name in (BAD, WEB, DISCORD, SSO, DB):
         run("docker", "rm", "-f", "-v", name, check=False)
     run("docker", "network", "rm", NET, check=False)
 
@@ -498,6 +548,9 @@ class ItPanelTests(unittest.TestCase):
                         extra=["--memory", "1g", "--entrypoint", "sh"],
                         command=["-c", 'exec node -e "$PPI_RUN_JS"'])
         S.notes.append(f"logto start: {wait_for(SSO, 'ppi-run: core ready on port 8080'):.0f}s")
+        start_container(DISCORD, IT_IMAGE, {}, DISCORD_PORT, "discord.test",
+                        extra=["--entrypoint", "node"], command=["-e", FAKE_DISCORD_JS])
+        wait_for(DISCORD, "fake discord ready")
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -749,6 +802,40 @@ class ItPanelTests(unittest.TestCase):
         self.assertEqual(status, 401)
 
     # ---------------------------------------------------------- changes --
+    # ------------------------------------------------- sign-up alert --
+    def test_25_signup_alert_once_per_account_waiting(self) -> None:
+        """apps/it/docs/signup-alert.md: one Discord post when an account
+        without a role activates in the pendataan form, never again."""
+        self.assertIn('"signupAlert":true', logs(WEB))
+        self.assertEqual(discord_posts(), [])
+        # Not activated yet, wrong signature, another event: nothing.
+        self.assertEqual(logto_hook("waiting"), 204)
+        activate("waiting")
+        self.assertEqual(logto_hook("waiting", key="wrong-key-0123456789"), 401)
+        self.assertEqual(logto_hook("waiting", event="User.Created"), 204)
+        self.assertEqual(discord_posts(), [])
+        # First activation: one post, no personal data, only the verifiers' role.
+        self.assertEqual(logto_hook("waiting"), 204)
+        posts = discord_posts()
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(posts[0]["path"], f"/api/webhooks/123456789012345678/{S.discord_token}")
+        self.assertEqual(posts[0]["type"], "application/json")
+        self.assertEqual(json.loads(posts[0]["body"]), {
+            "content": f"<@&{VERIFIER_ROLE}> \U0001f195 **Pendaftar baru menunggu verifikasi**\nLihat di Panel IT: {PUBLIC_URL}",
+            "allowed_mentions": {"parse": [], "roles": [VERIFIER_ROLE]},
+        })
+        u = S.users["waiting"]
+        for value in (u["id"], u["username"], u["name"], u["email"]):
+            self.assertNotIn(value, posts[0]["body"])
+        # Saving again (and Logto sending again): no second post.
+        self.assertEqual(logto_hook("waiting"), 204)
+        self.assertEqual(logto_hook("waiting"), 204)
+        # An account with a role (already verified or imported): no post.
+        activate("student")
+        self.assertEqual(logto_hook("student"), 204)
+        self.assertEqual(len(discord_posts()), 1)
+        self.assertEqual(rows("select user_id, at is not null as at from ppi.signup_alerts"), [{"user_id": u["id"], "at": True}])
+
     def test_30_approve_a_self_sign_up_as_student(self) -> None:
         token = token_for("it_totp")
         waiting = S.users["waiting"]["id"]
@@ -870,6 +957,7 @@ class ItPanelTests(unittest.TestCase):
         self.assertEqual(len(before), 1)
         mgmt("DELETE", f"/users/{S.users['waiting']['id']}")
         self.assertEqual(rows("select 1 from ppi.members where user_id = :'waiting'", ids()), [])
+        self.assertEqual(rows("select 1 from ppi.signup_alerts where user_id = :'waiting'", ids()), [])
         after = rows(f"select actor_id, user_id, action, field, old_value, new_value, at is not null as at from ppi.it_changes where id = {int(before[0]['id'])}")
         self.assertEqual(after, [{"actor_id": S.users["it_totp"]["id"], "user_id": None, "action": "approve_signup",
                                   "field": "role", "old_value": None, "new_value": None, "at": True}])
@@ -883,11 +971,12 @@ class ItPanelTests(unittest.TestCase):
         text = logs(WEB)
         self.assertIn('"event":"panel_change"', text)
         self.assertIn('"event":"panel_refused"', text)
+        self.assertIn('"event":"signup_alert_sent"', text)
         for u in S.users.values():
             for value in (u["id"], u["username"], u["password"], u["name"], u.get("email"), u.get("secret")):
                 if value:
                     self.assertNotIn(value, text)
-        for value in ("eyJ", S.panel_db_password, S.panel_m2m_secret, "example.test", "Fake University"):
+        for value in ("eyJ", S.panel_db_password, S.panel_m2m_secret, S.hook_key, S.discord_token, "discord.test", "example.test", "Fake University"):
             self.assertNotIn(value, text)
 
     def test_42_bad_settings_refuse_to_start(self) -> None:
@@ -900,6 +989,11 @@ class ItPanelTests(unittest.TestCase):
             ({"IT_PANEL_SECRET": json.dumps({"logtoAppId": S.spa_id, "logtoAppSecret": S.panel_m2m_secret,
                                              "databaseUrl": f"postgresql://ppi_it_panel:{S.panel_db_password}@{DB_HOST}:5432/logto?sslmode=disable"})},
              "must be the machine-to-machine app"),
+            # The Discord webhook without the Logto signing key.
+            ({"IT_PANEL_SECRET": json.dumps({"logtoAppId": S.panel_m2m_id, "logtoAppSecret": S.panel_m2m_secret,
+                                             "databaseUrl": f"postgresql://ppi_it_panel:{S.panel_db_password}@{DB_HOST}:5432/logto?sslmode=disable",
+                                             "discordWebhookUrl": f"https://discord.com/api/webhooks/123456789012345678/{S.discord_token}"})},
+             "discordWebhookUrl and logtoHookSigningKey go together"),
         )
         for overrides, message in cases:
             env = panel_env(**overrides)
@@ -910,7 +1004,7 @@ class ItPanelTests(unittest.TestCase):
             out = res.stdout + res.stderr
             self.assertNotEqual(res.returncode, 0, message)
             self.assertIn(message, out)
-            for secret in (S.db_password, S.panel_db_password, S.panel_m2m_secret):
+            for secret in (S.db_password, S.panel_db_password, S.panel_m2m_secret, S.discord_token, S.hook_key):
                 self.assertNotIn(secret, out)
 
 

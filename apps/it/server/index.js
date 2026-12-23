@@ -9,6 +9,7 @@ import { LogtoAdmin } from './logto.js';
 import { createPanel, universityDomains } from './panel.js';
 import { logEvent, startServer } from './server.js';
 import { loadSettings } from './settings.js';
+import { createSignupAlert, verifierRoleId } from './signup-alert.js';
 import { createStore } from './store.js';
 
 const root = new URL('../', import.meta.url);
@@ -26,10 +27,13 @@ function plainSvg(body) {
 let settings;
 let files;
 let domains;
+let roleId;
 try {
   settings = loadSettings();
   // Copied in at build time from apps/sso/docs/institutions.json (Dockerfile).
   domains = universityDomains(JSON.parse(readFileSync(new URL('config/institutions.json', root), 'utf8')));
+  // Who the sign-up alert mentions in Discord (not a secret).
+  roleId = verifierRoleId(JSON.parse(readFileSync(new URL('server/discord.json', root), 'utf8')));
   files = {
     html: readFileSync(new URL('web/index.html', root)),
     css: readFileSync(new URL('web/style.css', root)),
@@ -47,9 +51,19 @@ try {
 const store = createStore(settings.database);
 const logto = new LogtoAdmin({ endpoint: settings.logtoEndpoint, appId: settings.m2mAppId, appSecret: settings.m2mAppSecret });
 const panel = createPanel({ verify: createVerifier(settings), logto, store, domains, log: logEvent });
-const server = startServer({ settings, panel, files });
+// Only when the secret has the Discord webhook and the Logto signing key.
+const signupAlert = settings.signupAlert && createSignupAlert({
+  signingKey: settings.signupAlert.hookSigningKey,
+  discordUrl: settings.signupAlert.discordWebhookUrl,
+  roleId,
+  panelUrl: settings.publicUrl,
+  logto,
+  store,
+  log: logEvent,
+});
+const server = startServer({ settings, panel, files, signupAlert });
 server.listen(settings.port, () => {
-  logEvent('ready', { port: settings.port, domains: domains.length });
+  logEvent('ready', { port: settings.port, domains: domains.length, signupAlert: Boolean(signupAlert) });
 });
 
 // Cloud Run sends SIGTERM before stopping an instance.

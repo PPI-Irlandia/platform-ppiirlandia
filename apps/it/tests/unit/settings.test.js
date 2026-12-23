@@ -53,3 +53,35 @@ test('a database without TLS only on a test host', () => {
   assert.equal(databaseConfig(`postgresql://ppi_it_panel:${PASSWORD}@localhost/logto?sslmode=disable`).ssl, false);
   assert.notEqual(databaseConfig(`postgresql://ppi_it_panel:${PASSWORD}@db.example.com/logto?sslmode=disable`).ssl, false);
 });
+
+test('the sign-up alert: optional, both keys or neither, a real Discord webhook URL', () => {
+  const HOOK = 'fakeHookSigningKey0123456789abcd';
+  const TOKEN = 'fake-token-abcdefghijklmnopqrstuvwxyz0123';
+  const DISCORD = `https://discord.com/api/webhooks/123456789012345678/${TOKEN}`;
+  assert.equal(loadSettings(env()).signupAlert, null);
+  assert.deepEqual(loadSettings(env({ IT_PANEL_SECRET: secret({ discordWebhookUrl: DISCORD, logtoHookSigningKey: HOOK }) })).signupAlert,
+    { discordWebhookUrl: DISCORD, hookSigningKey: HOOK });
+  // The end-to-end tests' fake Discord.
+  assert.equal(loadSettings(env({ IT_PANEL_SECRET: secret({ discordWebhookUrl: `http://discord.test:8080/api/webhooks/123456789012345678/${TOKEN}`, logtoHookSigningKey: HOOK }) })).signupAlert.discordWebhookUrl,
+    `http://discord.test:8080/api/webhooks/123456789012345678/${TOKEN}`);
+  const bad = [
+    { discordWebhookUrl: DISCORD },
+    { logtoHookSigningKey: HOOK },
+    { discordWebhookUrl: DISCORD, logtoHookSigningKey: 'short' },
+    { discordWebhookUrl: DISCORD, logtoHookSigningKey: 12345678901234567890 },
+    { discordWebhookUrl: DISCORD, logtoHookSigningKey: `${HOOK} with spaces` },
+    { discordWebhookUrl: `http://discord.com/api/webhooks/123456789012345678/${TOKEN}`, logtoHookSigningKey: HOOK },
+    { discordWebhookUrl: `https://evil.example.com/api/webhooks/123456789012345678/${TOKEN}`, logtoHookSigningKey: HOOK },
+    { discordWebhookUrl: `https://discord.com.evil.example.com/api/webhooks/123456789012345678/${TOKEN}`, logtoHookSigningKey: HOOK },
+    { discordWebhookUrl: `https://discord.com/api/webhooks/123456789012345678/${TOKEN}?wait=true`, logtoHookSigningKey: HOOK },
+    { discordWebhookUrl: `https://discord.com/api/webhooks/123456789012345678/${TOKEN}/slack`, logtoHookSigningKey: HOOK },
+    { discordWebhookUrl: `https://user@discord.com/api/webhooks/123456789012345678/${TOKEN}`, logtoHookSigningKey: HOOK },
+    { discordWebhookUrl: `https://discord.com:8443/api/webhooks/123456789012345678/${TOKEN}`, logtoHookSigningKey: HOOK },
+    { discordWebhookUrl: 'https://discord.com/api/webhooks/123/x', logtoHookSigningKey: HOOK },
+    { discordWebhookUrl: null, logtoHookSigningKey: HOOK },
+  ];
+  for (const over of bad) {
+    assert.throws(() => loadSettings(env({ IT_PANEL_SECRET: secret(over) })),
+      (e) => !e.message.includes(TOKEN) && !e.message.includes(HOOK) && /IT_PANEL_SECRET/.test(e.message), JSON.stringify(over));
+  }
+});
