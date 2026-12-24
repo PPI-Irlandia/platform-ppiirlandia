@@ -1,88 +1,58 @@
 version: 2
+# One grouped pull request per ecosystem per week (docker, npm, GitHub
+# Actions), so a merge starts one release run and one production approval.
+# Security updates (if Dependabot alerts are on) still come one by one, so an
+# urgent fix is not held back by the weekly batch. See docs/release.md.
 updates:
-  # apps/2fauth: the official 2FAuth image and the backup image (PostgreSQL 18).
+  # Base images pinned by tag and digest:
+  # - apps/2fauth: the official 2FAuth image and supervisord build stage;
+  # - apps/2fauth/backup: PostgreSQL 18 (Neon runs 18) + age build stage;
+  # - apps/sso/backup: PostgreSQL 17 (Neon runs 17) + age build stage;
+  # - apps/platform, it, qr, shortlink: the Node base image.
   - package-ecosystem: "docker"
     directories:
       - "/apps/2fauth"
       - "/apps/2fauth/backup"
+      - "/apps/sso/backup"
+      - "/apps/platform"
+      - "/apps/it"
+      - "/apps/qr"
+      - "/apps/shortlink"
     schedule:
       interval: "weekly"
     labels:
-      - "2fauth"
       - "dependencies"
+    groups:
+      docker-weekly:
+        applies-to: version-updates
+        patterns:
+          - "*"
     ignore:
-      # Stay on PostgreSQL 18 (Neon runs 18).
+      # pg_dump must match the Neon server's major version (17 for SSO, 18 for
+      # 2FAuth); moving up is a planned change with the database.
       - dependency-name: "library/postgres"
         update-types: ["version-update:semver-major"]
-  # apps/platform: the Node base image and the npm packages (jose for the
-  # server; the Logto browser SDK and esbuild for the page script).
-  - package-ecosystem: "docker"
-    directory: "/apps/platform"
-    schedule:
-      interval: "weekly"
-    labels:
-      - "dependencies"
-    ignore:
       # Stay on the Node LTS line; moving to the next LTS is a planned change.
       - dependency-name: "library/node"
         update-types: ["version-update:semver-major"]
+  # npm packages: jose (and pg) for the servers, the Logto browser SDK and
+  # esbuild for the page scripts, yaml for the sso-config sync tool.
   - package-ecosystem: "npm"
-    directory: "/apps/platform"
+    directories:
+      - "/apps/platform"
+      - "/apps/it"
+      - "/apps/qr"
+      - "/apps/shortlink"
+      - "/apps/sso/config"
     schedule:
       interval: "weekly"
     labels:
       - "dependencies"
-  # apps/it: the IT panel (same Node base image as apps/platform; jose and pg
-  # for the server, the Logto browser SDK and esbuild for the page script).
-  - package-ecosystem: "docker"
-    directory: "/apps/it"
-    schedule:
-      interval: "weekly"
-    labels:
-      - "dependencies"
-    ignore:
-      - dependency-name: "library/node"
-        update-types: ["version-update:semver-major"]
-  - package-ecosystem: "npm"
-    directory: "/apps/it"
-    schedule:
-      interval: "weekly"
-    labels:
-      - "dependencies"
-  # apps/qr: the QR code app (same Node base image; jose for the server, the
-  # Logto browser SDK, the qr library and esbuild for the page script).
-  - package-ecosystem: "docker"
-    directory: "/apps/qr"
-    schedule:
-      interval: "weekly"
-    labels:
-      - "dependencies"
-    ignore:
-      - dependency-name: "library/node"
-        update-types: ["version-update:semver-major"]
-  - package-ecosystem: "npm"
-    directory: "/apps/qr"
-    schedule:
-      interval: "weekly"
-    labels:
-      - "dependencies"
-  # apps/shortlink: the link shortener (same Node base image; jose and pg for
-  # the server, the Logto browser SDK and esbuild for the page script).
-  - package-ecosystem: "docker"
-    directory: "/apps/shortlink"
-    schedule:
-      interval: "weekly"
-    labels:
-      - "dependencies"
-    ignore:
-      - dependency-name: "library/node"
-        update-types: ["version-update:semver-major"]
-  - package-ecosystem: "npm"
-    directory: "/apps/shortlink"
-    schedule:
-      interval: "weekly"
-    labels:
-      - "dependencies"
+    groups:
+      npm-weekly:
+        applies-to: version-updates
+        patterns:
+          - "*"
   # The workflows and the sso-config action used by the release workflow.
   - package-ecosystem: "github-actions"
     directories:
@@ -90,3 +60,10 @@ updates:
       - "/.github/actions/sso-config"
     schedule:
       interval: "weekly"
+    labels:
+      - "dependencies"
+    groups:
+      actions-weekly:
+        applies-to: version-updates
+        patterns:
+          - "*"

@@ -71,6 +71,23 @@ is fine: the newer one deploys the newer `main`. If a waiting job is held up
 by another deploy of the same app, it asks for its own approval when its turn
 comes.
 
+## Dependency updates (Dependabot)
+
+Dependabot opens at most one pull request per ecosystem each week
+(`.github/dependabot.yml`):
+
+- **docker**: the base images of every app and both backup images;
+- **npm**: the packages of platform, it, qr, shortlink and sso-config;
+- **GitHub Actions**: the pinned actions in the workflows.
+
+Each one is a normal merge: one release run and one `production` approval
+for whatever apps it touches. Merge them together, or in the same week as
+other work for the same apps, to save clicks. Backup images (`apps/*/backup`)
+are not released; the next scheduled backup run builds them. Security
+updates, when alerts are on, still come one at a time so they are not held
+back. Test-only images pinned in the tests are not watched; update them with
+the matching `FROM` line.
+
 ## Settings the admin keeps
 
 - **Environment `production`** (required reviewers, main only): as before.

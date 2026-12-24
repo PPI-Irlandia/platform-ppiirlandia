@@ -14,9 +14,11 @@ change.
 
 ## How an update happens
 
-1. **Dependabot** checks weekly and opens a pull request that changes the
-   version and digest (also for the backup image in `backup/Dockerfile` and
-   for the pinned GitHub Actions).
+1. **Dependabot** checks weekly and changes the version and digest (also
+   for the backup image in `backup/Dockerfile` and for the pinned GitHub
+   Actions). Updates come in one grouped pull request per ecosystem
+   (docker, npm, GitHub Actions) for the whole repo, so the docker one can
+   also touch other apps' images ([release.md](../../../docs/release.md)).
 2. **CI** (`2fauth-ci`) builds the images, runs all end-to-end tests with fake
    data and scans both images for known vulnerabilities (fails on fixable
    high or critical ones).
@@ -88,4 +90,5 @@ Neon branch, and update the docs in this folder.
   database server entrypoint uses. Dependabot updates both `FROM` lines;
   when Alpine ships an `age` built with a current Go, the build stage can go.
 - The test-only images (PostgreSQL and Mailpit) are pinned in
-  `tests/test_2fauth.py`; update them by hand when convenient.
+  `tests/test_2fauth.py`; Dependabot does not see them. When it updates the
+  PostgreSQL line in `backup/Dockerfile`, put the same digest in `PG_IMAGE`.

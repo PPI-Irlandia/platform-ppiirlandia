@@ -88,6 +88,9 @@ its own versions; how to update them is in
   `PG_IMAGE` in the tests together (the job refuses an older `pg_dump`).
 - age, built from its official source release, pinned by version and
   SHA-256.
+- Both `FROM` lines (Go for the age build, PostgreSQL 17) are watched by
+  Dependabot in the weekly docker pull request; it stays on PostgreSQL 17
+  (major updates are ignored).
 - The CI scan of the backup image fails on fixable high and critical
   findings (SEC-15).
 
