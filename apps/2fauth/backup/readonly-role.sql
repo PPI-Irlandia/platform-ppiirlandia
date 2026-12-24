@@ -7,7 +7,7 @@
 -- rights granted below.
 --
 -- Run it with psql 16 or newer, connected to the 2FAuth database as the role
--- that owns the 2FAuth tables (the role in ppi-ie-2fauth-db-url), with the
+-- that owns the 2FAuth tables (the role in dbUrl of ppi-ie-2fauth-config), with the
 -- new role's password in the environment variable TWOFAUTH_BACKUP_PASSWORD.
 -- Do not use the Neon SQL Editor: it keeps a query history, which would
 -- then hold the password.

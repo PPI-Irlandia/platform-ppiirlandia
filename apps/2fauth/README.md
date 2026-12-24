@@ -15,11 +15,16 @@ rebuilt process manager, no composer; see [docs/updates.md](docs/updates.md)).
 ## What this package adds
 
 - Nothing important on the container disk: sessions, cache and data in
-  PostgreSQL; keys and passwords from Secret Manager.
+  PostgreSQL; keys and passwords from **one** Secret Manager secret,
+  `ppi-ie-2fauth-config` (a JSON object, see
+  [docs/setup.md](docs/setup.md#secrets-secret-manager)).
 - At every start ([`setup.php`](setup.php)): encryption of stored 2FA
   secrets on, registration locked once an admin exists, update check and SSO
   off, old sign-in logs (90 days) and expired tokens purged.
-- Refuses to start with unsafe settings ([`start.sh`](start.sh)). It derives
+- Refuses to start with unsafe settings ([`start.sh`](start.sh)). It unpacks
+  the four secrets from that one JSON secret
+  ([`config/twofauth-config.php`](config/twofauth-config.php)) and stops,
+  naming the key but never a value, if one is missing or empty. It derives
   the OAuth public key from the private key at every start, so only the
   private key is a secret.
 - nginx ([`config/nginx.conf`](config/nginx.conf)): no access log, security
@@ -40,8 +45,9 @@ apps/2fauth/
 ├── start.sh              start wrapper: checks, migrations, setup.php
 ├── setup.php             security settings enforced at every start
 ├── passport-public-key.php  derives the OAuth public key at start
-├── config/               nginx and php-fpm settings
-├── deploy/               env.yaml (non-secret) and secrets.txt (names only)
+├── config/               nginx and php-fpm settings, twofauth-config.php
+│                         (unpacks the one JSON secret at start)
+├── deploy/               env.yaml (non-secret) and secrets.txt (one name)
 ├── backup/               backup image, backup and restore scripts, SQL role
 ├── scripts/              first_admin.py (first admin + lock check)
 ├── tests/                end-to-end tests (docker, fake data only)
