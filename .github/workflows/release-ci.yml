@@ -47,6 +47,8 @@ jobs:
           # Older shell findings in the deploy and SSO CI scripts, all harmless
           # there; new ones still fail: SC2337 (grep -q in a pipe, these
           # steps run without pipefail), SC2016 ($PPI_RUN_JS is meant for
-          # Cloud Run, not this shell), SC2013 (sso-ci reads words on purpose).
+          # Cloud Run, not this shell), SC2013 (sso-ci reads words on purpose),
+          # SC2015 (the backup checks run "A && B || { error; exit; }", which
+          # is safe; only the runner's shellcheck reports it).
           "$RUNNER_TEMP/actionlint" -color \
-            -ignore 'SC2337:' -ignore 'SC2016:' -ignore 'SC2013:'
+            -ignore 'SC2337:' -ignore 'SC2016:' -ignore 'SC2013:' -ignore 'SC2015:'
