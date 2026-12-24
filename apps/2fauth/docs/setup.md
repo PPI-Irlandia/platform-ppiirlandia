@@ -26,18 +26,150 @@ These resources are managed by the PPI Irlandia admin, not by this repo.
 
 ### Secrets (Secret Manager)
 
-The deploy workflow mounts them with the exact versions in
-[`deploy/secrets.txt`](../deploy/secrets.txt). A new version of a secret is
-only used after a pull request changes that file.
+All four 2FAuth secrets live in **one** Secret Manager secret,
+`ppi-ie-2fauth-config`, as a JSON object. Cloud Run passes it to the
+container as `TWOFAUTH_CONFIG`; at every start
+[`config/twofauth-config.php`](../config/twofauth-config.php) (run by
+`start.sh`) unpacks it into the four settings 2FAuth reads. One secret
+instead of four leaves Secret Manager slots for other apps.
 
-| Secret | Env variable | How to make the value |
+The deploy workflow mounts it with the exact version in
+[`deploy/secrets.txt`](../deploy/secrets.txt). A new version is only used
+after a pull request changes that file.
+
+| JSON key | Becomes | How to make the value |
 | --- | --- | --- |
-| `ppi-ie-2fauth-app-key` | `APP_KEY` | `echo "base64:$(openssl rand -base64 32)"`. Also put it in the offline escrow: [app-key-recovery.md](app-key-recovery.md). |
-| `ppi-ie-2fauth-db-url` | `DB_URL` | `pgsql://USER:PASSWORD@HOST:5432/twofauth?sslmode=verify-full&sslrootcert=system` |
-| `ppi-ie-2fauth-passport-private-key` | `PASSPORT_PRIVATE_KEY` | `openssl genrsa -out oauth-private.key 4096` (whole file, PEM) |
-| `ppi-ie-2fauth-mail-password` | `MAIL_PASSWORD` | Brevo SMTP key |
+| `appKey` | `APP_KEY` | `echo "base64:$(openssl rand -base64 32)"`. Also put it in the offline escrow: [app-key-recovery.md](app-key-recovery.md). |
+| `dbUrl` | `DB_URL` | `pgsql://USER:PASSWORD@HOST:5432/twofauth?sslmode=verify-full&sslrootcert=system` |
+| `passportPrivateKey` | `PASSPORT_PRIVATE_KEY` | `openssl genrsa -out oauth-private.key 4096` (whole file, PEM; JSON keeps its line breaks as `\n`) |
+| `mailPassword` | `MAIL_PASSWORD` | Brevo SMTP key |
 
-Delete the local key file after uploading it (`shred -u oauth-private.key`).
+The service **refuses to start** (fail closed) if `TWOFAUTH_CONFIG` is
+missing or not a JSON object, if a key is missing, empty or not text, if
+there is any other key (a typo such as `dbURL`), or if one of the four
+settings is also set on its own. The log line names the key, never a value.
+While the service refuses to start, the revision that was serving before
+keeps serving.
+
+**Never type or paste the values into a command line, chat or file.** Build
+the JSON in Cloud Shell from files or other secrets, and pipe it straight
+into Secret Manager, as below. `jq` and `gcloud` are already in Cloud Shell.
+
+**A new setup** (after making the four values as in the table, each in a file
+in a private folder):
+
+```sh
+set -o pipefail
+jq -cn --rawfile appKey app-key.txt --rawfile dbUrl db-url.txt \
+  --rawfile passportPrivateKey oauth-private.key --rawfile mailPassword mail-password.txt \
+  '{appKey: ($appKey | rtrimstr("\n")), dbUrl: ($dbUrl | rtrimstr("\n")),
+    passportPrivateKey: $passportPrivateKey, mailPassword: ($mailPassword | rtrimstr("\n"))}' \
+| gcloud secrets create ppi-ie-2fauth-config --project=PROJECT \
+    --replication-policy=user-managed --locations=europe-west1 --data-file=-
+shred -u app-key.txt db-url.txt oauth-private.key mail-password.txt
+```
+
+Then let the Cloud Run runtime service account read it (and nothing else):
+
+```sh
+RUNTIME_SA="$(gcloud run services describe ppi-ie-2fauth --region=europe-west1 \
+  --project=PROJECT --format='value(spec.template.spec.serviceAccountName)')"
+gcloud secrets add-iam-policy-binding ppi-ie-2fauth-config --project=PROJECT \
+  --member="serviceAccount:$RUNTIME_SA" --role=roles/secretmanager.secretAccessor
+```
+
+**Changing one value** (for example a new Brevo SMTP key, or a new database
+password): add a new version of the whole JSON with only that key changed,
+then open a pull request that changes the version number in
+`deploy/secrets.txt`. The value is read without echo and goes to `jq`
+through an environment variable, never as a command argument:
+
+```sh
+set -o pipefail
+read -rs NEW && export NEW
+gcloud secrets versions access CURRENT_VERSION --secret=ppi-ie-2fauth-config --project=PROJECT \
+  | jq -c '.mailPassword = env.NEW' \
+  | gcloud secrets versions add ppi-ie-2fauth-config --project=PROJECT --data-file=-
+unset NEW
+```
+
+After the deploy with the new version works, destroy the old version
+(`gcloud secrets versions destroy OLD_VERSION --secret=ppi-ie-2fauth-config --project=PROJECT`):
+a disabled version still counts as an active (billed) version. After that,
+roll back by fixing forward, not by pinning the old version again.
+
+### Moving from the four old secrets (once)
+
+Until this change, the service read four secrets:
+`ppi-ie-2fauth-app-key`, `ppi-ie-2fauth-db-url`,
+`ppi-ie-2fauth-passport-private-key` and `ppi-ie-2fauth-mail-password`
+(all at version 1). The deploy uses `gcloud run deploy --set-secrets`, which
+removes every secret variable not in `deploy/secrets.txt`, so the deploy
+drops the four old references by itself. The admin does the rest, in this
+order:
+
+1. **After the merge, while the deploy waits for `production` approval**,
+   copy the four values into the new secret, on the server, without printing
+   them. Use the same replication as the old secrets (check with
+   `gcloud secrets describe ppi-ie-2fauth-app-key --project=PROJECT --format='yaml(replication)'`;
+   if it is not user-managed in europe-west1, change the two flags below to
+   match):
+
+   ```sh
+   set -o pipefail
+   old() { gcloud secrets versions access 1 --project=PROJECT --secret="$1"; }
+   CONFIG="$(jq -cn \
+     --rawfile appKey <(old ppi-ie-2fauth-app-key) \
+     --rawfile dbUrl <(old ppi-ie-2fauth-db-url) \
+     --rawfile passportPrivateKey <(old ppi-ie-2fauth-passport-private-key) \
+     --rawfile mailPassword <(old ppi-ie-2fauth-mail-password) \
+     '{appKey: $appKey, dbUrl: $dbUrl, passportPrivateKey: $passportPrivateKey, mailPassword: $mailPassword}')" \
+   && printf '%s' "$CONFIG" | jq -e 'length == 4 and all(.[]; type == "string" and length > 0)' >/dev/null \
+   && printf '%s' "$CONFIG" | gcloud secrets create ppi-ie-2fauth-config --project=PROJECT \
+        --replication-policy=user-managed --locations=europe-west1 --data-file=- \
+   || echo "STOPPED: nothing created, or a value was empty"
+   unset CONFIG
+   ```
+
+   The values are copied byte for byte, so the app behaves exactly as with
+   the old secrets.
+
+2. Check that each value matches its old secret. This prints only "same" or
+   "DIFFERENT":
+
+   ```sh
+   for pair in appKey:ppi-ie-2fauth-app-key dbUrl:ppi-ie-2fauth-db-url \
+               passportPrivateKey:ppi-ie-2fauth-passport-private-key mailPassword:ppi-ie-2fauth-mail-password; do
+     a="$(gcloud secrets versions access 1 --project=PROJECT --secret=ppi-ie-2fauth-config | jq -j ".${pair%%:*}" | sha256sum)"
+     b="$(old "${pair#*:}" | sha256sum)"
+     [ "$a" = "$b" ] && echo "${pair%%:*} same" || echo "${pair%%:*} DIFFERENT"
+   done
+   ```
+
+3. Give the runtime service account read access to the new secret (the
+   `add-iam-policy-binding` command above).
+4. **Approve the deploy.** If the secret or the access is missing, the new
+   revision does not start, the old one keeps serving, and the run fails:
+   fix it, then "Re-run failed jobs".
+5. **Check the new revision**:
+   - it serves 100% of traffic and has only `TWOFAUTH_CONFIG` as a secret
+     variable:
+     `gcloud run services describe ppi-ie-2fauth --region=europe-west1 --project=PROJECT --format='yaml(spec.template.spec.containers[0].env)'`
+     (names only, never values);
+   - sign-in works and a 2FA code shows correctly (proves `APP_KEY` and
+     `DB_URL`);
+   - an API token still works (proves `PASSPORT_PRIVATE_KEY`);
+   - the admin test email arrives (proves `MAIL_PASSWORD`).
+6. **Only then delete the four old secrets**:
+   `gcloud secrets delete ppi-ie-2fauth-app-key --project=PROJECT`, and the
+   same for `ppi-ie-2fauth-db-url`, `ppi-ie-2fauth-passport-private-key` and
+   `ppi-ie-2fauth-mail-password`. Keep the offline `APP_KEY` escrow as it is
+   ([app-key-recovery.md](app-key-recovery.md)).
+
+Between steps 1 and 6 there is one secret more than before (a few hours at
+most; approved). After step 6, older revisions (and a revert of this pull
+request) point to deleted secrets and cannot start: fix forward with a new
+pull request instead.
 
 There is **no secret for the OAuth public key**. `start.sh` derives
 `PASSPORT_PUBLIC_KEY` from `PASSPORT_PRIVATE_KEY` at every start (and

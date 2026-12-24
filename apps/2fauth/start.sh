@@ -1,7 +1,8 @@
 #!/bin/sh
 # PPI Irlandia start wrapper for the official 2FAuth image.
 #
-# 1. Refuses to start with unsafe or missing settings (fail closed).
+# 1. Unpacks the secrets from TWOFAUTH_CONFIG, then refuses to start with
+#    unsafe or missing settings (fail closed).
 # 2. Runs database migrations and setup.php, which enforces the security
 #    settings (encryption on, registration locked once an admin exists, ...)
 #    on every start.
@@ -16,6 +17,25 @@ fail() {
   echo "ppi-start: $*" >&2
   exit 1
 }
+
+# The four secrets come from ONE Secret Manager secret, a JSON object passed
+# as TWOFAUTH_CONFIG (see docs/setup.md). They are never set one by one, so a
+# stale copy from an old secret can never win over the JSON.
+for name in APP_KEY DB_URL PASSPORT_PRIVATE_KEY MAIL_PASSWORD; do
+  eval "outside=\${$name+set}"
+  [ -z "$outside" ] || fail "$name must not be set directly; it comes from TWOFAUTH_CONFIG"
+done
+unset outside
+[ -n "${TWOFAUTH_CONFIG:-}" ] || fail "required setting TWOFAUTH_CONFIG is missing"
+# The PHP script prints four single-quoted shell assignments, or exits 1 with
+# a line that names the problem key (never a value).
+config_sh="$(php /usr/local/share/ppi/twofauth-config.php)" \
+  || fail "TWOFAUTH_CONFIG is not usable (see the ppi-config line above)"
+eval "$config_sh"
+unset config_sh
+export APP_KEY DB_URL PASSPORT_PRIVATE_KEY MAIL_PASSWORD
+# The app reads the four settings above; the JSON copy goes no further.
+unset TWOFAUTH_CONFIG
 
 for name in APP_KEY APP_URL PASSPORT_PRIVATE_KEY; do
   eval "value=\${$name:-}"
@@ -33,7 +53,7 @@ export PASSPORT_PUBLIC_KEY
 
 # Everything important lives in PostgreSQL, never on the container disk.
 [ "${DB_CONNECTION:-}" = "pgsql" ] || fail "DB_CONNECTION must be pgsql"
-[ -n "${DB_URL:-}" ] || [ -n "${DB_HOST:-}" ] || fail "DB_URL (or DB_HOST) is missing"
+[ -n "${DB_URL:-}" ] || fail "DB_URL is missing"
 [ "${SESSION_DRIVER:-}" = "database" ] || fail "SESSION_DRIVER must be database"
 [ "${CACHE_STORE:-}" = "database" ] || fail "CACHE_STORE must be database"
 [ "${APP_DEBUG:-}" = "false" ] || fail "APP_DEBUG must be false"

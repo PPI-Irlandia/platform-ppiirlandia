@@ -83,7 +83,7 @@ jobs:
         run: sh apps/2fauth/tests/run.sh
       - name: PHP syntax
         run: |
-          for f in apps/2fauth/setup.php apps/2fauth/passport-public-key.php apps/2fauth/tests/php/mail_tls_check.php; do
+          for f in apps/2fauth/setup.php apps/2fauth/passport-public-key.php apps/2fauth/config/twofauth-config.php apps/2fauth/tests/php/mail_tls_check.php; do
             docker run --rm -i --entrypoint php ppi-2fauth:ci -l < "$f"
           done
       - name: Scan app image (fixable high and critical)

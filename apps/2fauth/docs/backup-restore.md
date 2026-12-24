@@ -29,7 +29,7 @@ without a backup:
   and sealed, or in the password manager of the backup custodian. Not in
   Google Cloud, not in GitHub, never with a bot.
 - **APP_KEY** decrypts the 2FA secrets inside the database (2FAuth encrypts
-  them). Kept in Secret Manager (`ppi-ie-2fauth-app-key`) plus an offline
+  them). Kept in Secret Manager (`ppi-ie-2fauth-config`, key `appKey`) plus an offline
   escrow held by a **different person** from the age key custodian. See
   [app-key-recovery.md](app-key-recovery.md).
 
@@ -104,7 +104,7 @@ installation, steps 1 to 3 create them; then do steps 4 to 6.
 
    On a trusted computer with psql 16 or newer (not the Neon SQL Editor: it
    keeps a query history, which would hold the password). Use the owner
-   role from the Neon console (the role in `ppi-ie-2fauth-db-url`); psql
+   role from the Neon console (the role in `dbUrl` of `ppi-ie-2fauth-config`); psql
    asks for its password:
 
    ```sh
@@ -227,7 +227,8 @@ empty Neon branch or database first.
    nothing). It prints `ppi-restore: restore finished`.
 
 3. Point the service at the restored database (new version of
-   `ppi-ie-2fauth-db-url`, then a pull request updating
+   `ppi-ie-2fauth-config` with only `dbUrl` changed, as in
+   [setup.md](setup.md#secrets-secret-manager), then a pull request updating
    `deploy/secrets.txt`) **with the same APP_KEY**.
 4. Delete the downloaded file and any decrypted copies.
 

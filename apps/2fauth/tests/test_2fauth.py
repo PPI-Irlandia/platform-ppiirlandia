@@ -177,7 +177,28 @@ def db_url(database: str = "twofauth", rootcert: str = "/run/ppi-ci/ca.crt") -> 
             f"?sslmode=verify-full&sslrootcert={urllib.parse.quote(rootcert, safe='/')}")
 
 
-def app_env(database: str = "twofauth", app_key: str | None = None, **overrides: str) -> dict[str, str]:
+# The four secrets travel as one JSON secret, TWOFAUTH_CONFIG (deploy/secrets.txt).
+# JSON key -> the variable start.sh exports.
+CONFIG_KEYS = {
+    "appKey": "APP_KEY",
+    "dbUrl": "DB_URL",
+    "passportPrivateKey": "PASSPORT_PRIVATE_KEY",
+    "mailPassword": "MAIL_PASSWORD",
+}
+
+
+def pack_config(env: dict[str, str]) -> dict[str, str]:
+    """Moves the four secrets into TWOFAUTH_CONFIG, as Cloud Run passes them."""
+    env = dict(env)
+    config = {key: env.pop(name) for key, name in CONFIG_KEYS.items()}
+    env["TWOFAUTH_CONFIG"] = json.dumps(config)
+    return env
+
+
+def app_env(database: str = "twofauth", app_key: str | None = None, packed: bool = True,
+            **overrides: str) -> dict[str, str]:
+    """Settings for the app container. packed=False gives the four secrets as
+    plain variables, for commands that do not go through start.sh."""
     env = production_env()
     # Test-only differences from production (documented in docs/setup.md):
     # Mailpit instead of Brevo (with a fake SMTP login), and its certificate
@@ -193,7 +214,7 @@ def app_env(database: str = "twofauth", app_key: str | None = None, **overrides:
         "MAIL_PASSWORD": S.mail_password,
     })
     env.update(overrides)
-    return env
+    return pack_config(env) if packed else env
 
 
 def env_args(env: dict[str, str]) -> list[str]:
@@ -370,11 +391,11 @@ class T01Configuration(unittest.TestCase):
     def test_secret_list_is_pinned(self):
         lines = [l for l in (APP_DIR / "deploy" / "secrets.txt").read_text().splitlines() if l and not l.startswith("#")]
         names = {l.split("=", 1)[0] for l in lines}
-        self.assertEqual(names, {"APP_KEY", "DB_URL", "PASSPORT_PRIVATE_KEY", "MAIL_PASSWORD"})
-        # The public key is derived from the private key at start (start.sh).
-        # The SMTP login is a plain setting in env.yaml.
-        for line in lines:
-            self.assertRegex(line, r"^[A-Z_]+=ppi-ie-2fauth-[a-z-]+:[0-9]+$")
+        # One secret holds all four as JSON; start.sh unpacks it. The public
+        # key is derived from the private key at start (start.sh). The SMTP
+        # login is a plain setting in env.yaml.
+        self.assertEqual(len(lines), 1, lines)
+        self.assertRegex(lines[0], r"^TWOFAUTH_CONFIG=ppi-ie-2fauth-config:[0-9]+$")
         # A setting comes from exactly one place: gcloud refuses a deploy
         # that sets the same variable as both a plain value and a secret.
         self.assertFalse(names & set(production_env()), "set in both env.yaml and secrets.txt")
@@ -395,6 +416,97 @@ class T01Configuration(unittest.TestCase):
                               check=False, timeout=60)
                 self.assertNotEqual(proc.returncode, 0)
                 self.assertIn("ppi-start:", proc.stderr)
+
+    def test_config_secret_problems_are_refused_without_values(self):
+        good = {key: app_env(packed=False)[name] for key, name in CONFIG_KEYS.items()}
+        # A made-up value used as an unknown key: its name must not be printed
+        # either (a value pasted in the wrong place could end up as a key).
+        stray = "fake-stray-" + secrets.token_hex(8)
+        fakes = {
+            "APP_KEY": S.app_key.split(":", 1)[1],
+            "database password": S.db_app_password,
+            "OAuth private key": S.passport_private.splitlines()[1],
+            "SMTP password": S.mail_password,
+            "stray key": stray,
+        }
+
+        def config(**changes) -> str:
+            data = {**good, **changes}
+            return json.dumps({k: v for k, v in data.items() if v is not None})
+
+        cases: dict[str, tuple[dict[str, str | None], str]] = {
+            "no TWOFAUTH_CONFIG": ({"TWOFAUTH_CONFIG": None}, "TWOFAUTH_CONFIG is missing"),
+            "empty TWOFAUTH_CONFIG": ({"TWOFAUTH_CONFIG": ""}, "TWOFAUTH_CONFIG is missing"),
+            "not JSON": ({"TWOFAUTH_CONFIG": "{appKey: " + good["appKey"]}, "is not valid JSON"),
+            "JSON list": ({"TWOFAUTH_CONFIG": json.dumps(list(good.values()))}, "must be a JSON object"),
+            "JSON text": ({"TWOFAUTH_CONFIG": json.dumps(good["mailPassword"])}, "must be a JSON object"),
+            "unknown key": ({"TWOFAUTH_CONFIG": json.dumps({**good, stray: good["appKey"]})}, "1 unknown key(s)"),
+            "NUL in a value": ({"TWOFAUTH_CONFIG": config(dbUrl=good["dbUrl"] + "\0x")}, "key dbUrl contains a NUL"),
+            "also set directly": ({"APP_KEY": S.app_key}, "APP_KEY must not be set directly"),
+        }
+        for key in CONFIG_KEYS:
+            cases[f"{key} missing"] = ({"TWOFAUTH_CONFIG": config(**{key: None})}, f"key {key} is missing")
+            cases[f"{key} empty"] = ({"TWOFAUTH_CONFIG": config(**{key: ""})}, f"key {key} is empty")
+            cases[f"{key} blank"] = ({"TWOFAUTH_CONFIG": config(**{key: "  \n"})}, f"key {key} is empty")
+            cases[f"{key} not text"] = ({"TWOFAUTH_CONFIG": json.dumps({**good, key: 12345})}, f"key {key} must be text")
+            cases[f"{key} nested"] = ({"TWOFAUTH_CONFIG": json.dumps({**good, key: {"v": good[key]}})},
+                                      f"key {key} must be text")
+        for label, (changes, message) in cases.items():
+            with self.subTest(case=label):
+                env = app_env()
+                for name, value in changes.items():
+                    if value is None:
+                        env.pop(name, None)
+                    else:
+                        env[name] = value
+                proc = docker("run", "--rm", *env_args(env), APP_IMAGE, check=False, timeout=60)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn("ppi-start:", proc.stderr)
+                self.assertIn(message, proc.stderr)
+                self.assertEqual(proc.stdout, "")
+                for fake, needle in fakes.items():
+                    self.assertNotIn(needle, proc.stderr, f"{fake} printed")
+
+    def test_config_values_arrive_exactly(self):
+        # The same two lines start.sh runs. Quotes, $, backticks, backslashes,
+        # newlines (inside and at the end, like a PEM file) and non-ASCII text
+        # must arrive byte for byte and never run as shell code.
+        marker = f"/tmp/ppi-ran-{secrets.token_hex(4)}"
+        tricky = {
+            "appKey": f"base64:it's $HOME `touch {marker}` $(touch {marker}) \\ \"q\" ' '' end ",
+            "dbUrl": f"pgsql://u:p'w$x@h:5432/d?a=1&b='2'; touch {marker}",
+            "passportPrivateKey": S.passport_private,  # multi-line, ends with a newline
+            "mailPassword": "Fake-Łódź-🔑-\t-\n-'-\"-\\",
+        }
+        self.assertTrue(S.passport_private.endswith("\n") and S.passport_private.count("\n") > 10)
+        script = ('eval "$(php /usr/local/share/ppi/twofauth-config.php)" && '
+                  'printf "%s\\0" "$APP_KEY" "$DB_URL" "$PASSPORT_PRIVATE_KEY" "$MAIL_PASSWORD" && '
+                  f'! test -e {marker}')
+        proc = docker("run", "--rm", "--entrypoint", "sh", "-e", f"TWOFAUTH_CONFIG={json.dumps(tricky)}",
+                      APP_IMAGE, "-c", script, check=False, timeout=60)
+        self.assertEqual(proc.returncode, 0, "unpacking failed or a value ran as a command")
+        self.assertEqual(proc.stderr, "")
+        self.assertEqual(proc.stdout.split("\0")[:-1], list(tricky.values()))
+
+    def test_config_json_is_not_passed_to_the_app(self):
+        # start.sh exports the four settings and drops TWOFAUTH_CONFIG, so the
+        # JSON copy is in none of the app's processes. Prints names only.
+        script = r"""
+for d in /proc/[0-9]*; do
+  c="$(cat "$d/comm" 2>/dev/null)" || continue
+  case "$c" in
+    php-fpm*|nginx|supervisord) ;;
+    *) [ "${d#/proc/}" = 1 ] || continue ;;
+  esac
+  echo "process $c"
+  tr '\0' '\n' < "$d/environ" 2>/dev/null | grep -E '^[A-Za-z_][A-Za-z0-9_]*=' | cut -d= -f1
+done
+"""
+        out = docker("exec", APP, "sh", "-c", script).stdout.splitlines()
+        self.assertTrue(any(line.startswith("process php-fpm") for line in out), out[:5])
+        names = {line for line in out if not line.startswith("process ")}
+        self.assertNotIn("TWOFAUTH_CONFIG", names)
+        self.assertTrue({"APP_KEY", "DB_URL", "PASSPORT_PRIVATE_KEY", "MAIL_PASSWORD"} <= names)
 
     def test_public_key_is_derived_from_private_key(self):
         def derive(private: str) -> subprocess.CompletedProcess:
@@ -439,7 +551,7 @@ class T01Configuration(unittest.TestCase):
         def migrate_status(url: str) -> int:
             return docker("run", "--rm", "--network", NET, "--entrypoint", "php",
                           "-v", f"{S.tmp / 'certs' / 'ca.crt'}:/run/ppi-ci/ca.crt:ro",
-                          *env_args(app_env(DB_URL=url)), APP_IMAGE, "artisan", "migrate:status",
+                          *env_args(app_env(packed=False, DB_URL=url)), APP_IMAGE, "artisan", "migrate:status",
                           check=False, timeout=60).returncode
         self.assertEqual(migrate_status(db_url()), 0, "verify-full with the right CA must connect")
         # The test CA is not in the public CA store, so this must be refused.
