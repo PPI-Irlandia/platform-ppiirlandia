@@ -1,6 +1,6 @@
 // Every word the QR page shows (Bahasa Indonesia). The texts below were
-// approved by the IT lead on 23 Dec 2026 (task #qr); change them only with
-// a new approval. MESSAGES reuses the platform's approved texts
+// approved by the IT lead on 23 Dec 2026 (task #qr), and "logo" on 24 Dec
+// 2026 (task #qr, PR #37); change them only with a new approval. MESSAGES reuses the platform's approved texts
 // (apps/platform/web/common.js and index.html) for sign-in and errors.
 
 export const TEXTS = Object.freeze({
@@ -8,6 +8,7 @@ export const TEXTS = Object.freeze({
   link: 'Link',
   name: 'Nama QR (opsional)',
   nameHelp: 'Maks. 60 karakter. Kosong = nama domain link.',
+  logo: 'Logo PPI di tengah',
   make: 'Buat QR',
   png: 'Unduh PNG',
   svg: 'Unduh SVG',

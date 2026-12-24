@@ -14,6 +14,7 @@ test('the approved wording, word for word', () => {
     link: 'Link',
     name: 'Nama QR (opsional)',
     nameHelp: 'Maks. 60 karakter. Kosong = nama domain link.',
+    logo: 'Logo PPI di tengah',
     make: 'Buat QR',
     png: 'Unduh PNG',
     svg: 'Unduh SVG',
@@ -41,7 +42,7 @@ test('the approved wording, word for word', () => {
 
 test('the page shows the same words as labels.js', () => {
   const html = web('index.html');
-  for (const key of ['title', 'link', 'name', 'nameHelp', 'make', 'png', 'svg', 'share', 'back', 'signOut', 'history', 'search', 'rename', 'clear', 'clearConfirm', 'empty', 'deviceOnly']) {
+  for (const key of ['title', 'link', 'name', 'nameHelp', 'logo', 'make', 'png', 'svg', 'share', 'back', 'signOut', 'history', 'search', 'rename', 'clear', 'clearConfirm', 'empty', 'deviceOnly']) {
     assert.ok(html.includes(TEXTS[key]), key);
   }
   assert.ok(html.includes(`>${MESSAGES.cancel}<`));
@@ -70,6 +71,13 @@ test('no inline script or style in the page (the CSP allows neither)', () => {
   const html = web('index.html');
   assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/);
   assert.doesNotMatch(html, /\sstyle=|<style|\son[a-z]+=/i);
+});
+
+test('"Logo PPI di tengah" is an on/off switch, on by default, with its label', () => {
+  const html = web('index.html');
+  assert.ok(html.includes('<input id="with-logo" name="with-logo" type="checkbox" role="switch" checked>'));
+  assert.ok(html.includes('<label for="with-logo">Logo PPI di tengah</label>'));
+  assert.ok(web('main.js').includes("byId('with-logo').checked"));
 });
 
 test('favicon from this site and a link back to the platform', () => {

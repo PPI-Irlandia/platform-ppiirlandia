@@ -47,6 +47,15 @@ test('stores only name, link, colour and time', () => {
   assert.deepEqual(JSON.parse(storage.getItem('ppi-qr:history:fakemember01')), [entry(1)]);
 });
 
+test('a QR made without the logo is kept as colour null; other colours are refused', () => {
+  const storage = new FakeStorage();
+  const h = createHistory(storage, 'fakemember01');
+  h.add(entry(1, { colour: null }));
+  assert.equal(h.list()[0].colour, null);
+  assert.deepEqual(JSON.parse(storage.getItem('ppi-qr:history:fakemember01')), [entry(1, { colour: null })]);
+  for (const colour of [undefined, '', 'sky-blue', 'none', false]) assert.equal(checkEntry(entry(2, { colour })), null, String(colour));
+});
+
 test('rename (empty = domain), delete one, clear all', () => {
   const storage = new FakeStorage();
   const h = createHistory(storage, 'fakemember01');

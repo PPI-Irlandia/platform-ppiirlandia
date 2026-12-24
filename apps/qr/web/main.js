@@ -114,10 +114,11 @@ function canvasBlob(canvas) {
   });
 }
 
-/** Draws the QR code for an entry { name, link, colour } and shows it. */
+/** Draws the QR code for an entry { name, link, colour } and shows it
+ * (colour null: without the logo). */
 async function show(entry) {
   const { domain } = checkLink(entry.link);
-  const model = buildQr(entry.link, await loadLogo(entry.colour));
+  const model = buildQr(entry.link, entry.colour ? await loadLogo(entry.colour) : null);
   const pixels = rasterise(model);
   const canvas = byId('preview');
   canvas.width = pixels.width;
@@ -129,7 +130,7 @@ async function show(entry) {
   const png = await canvasBlob(canvas);
   const svg = new Blob([toSvg(model, domain)], { type: 'image/svg+xml' });
   current = { ...entry, domain, png, svg };
-  lastColour = entry.colour;
+  if (entry.colour) lastColour = entry.colour;
   byId('result-name').textContent = entry.name;
   byId('result-link').textContent = entry.link;
   // Web Share with the PNG file: phones (and some desktops) only.
@@ -245,7 +246,11 @@ async function make(event) {
   }
   showError('');
   const list = history.list();
-  const colour = pickColour(lastColour ?? list[0]?.colour ?? null, cryptoRandom);
+  // "Logo PPI di tengah" off: no logo (colour null). On: a new colour,
+  // never the same as the last logo shown or made.
+  const colour = byId('with-logo').checked
+    ? pickColour(lastColour ?? list.find((e) => e.colour)?.colour ?? null, cryptoRandom)
+    : null;
   const entry = {
     name: cleanName(byId('name').value, checked.domain),
     link: checked.link,

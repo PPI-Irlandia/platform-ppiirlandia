@@ -21,4 +21,5 @@ for svg in out/*.svg; do
   fi
 done
 echo "$((total - failed)) of $total QR codes read back as their link"
-[ "$total" -eq 20 ] && [ "$failed" -eq 0 ]
+# 10 colours + no logo, each with a short and a long link.
+[ "$total" -eq 22 ] && [ "$failed" -eq 0 ]

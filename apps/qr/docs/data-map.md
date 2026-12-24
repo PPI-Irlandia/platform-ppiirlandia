@@ -43,11 +43,14 @@ One history per account and browser: another account signed in on the same
 browser sees its own list only. The page says "Riwayat hanya disimpan di
 perangkat ini." Nobody at PPI can see, copy or restore it.
 
+A QR made with "Logo PPI di tengah" switched off is stored with no logo
+colour (`null`); nothing else is added.
+
 ## What members download or share
 
 PNG and SVG files made in the browser (download, or the phone's own share
-sheet through the Web Share API). They hold the QR code, the PPI logo and
-the link's domain printed under the code; the file name comes from the QR
+sheet through the Web Share API). They hold the QR code, the PPI logo (unless
+"Logo PPI di tengah" was switched off) and the link's domain printed under the code; the file name comes from the QR
 name. They go where the member puts them; PPI receives nothing.
 
 ## Retention and deletion

@@ -1,4 +1,5 @@
-// Draws a QR code with the PPI logo in the centre and the link's domain
+// Draws a QR code with the PPI logo in the centre (or without it, when the
+// member switches "Logo PPI di tengah" off) and the link's domain
 // underneath. Pure functions: the page (main.js) turns the result into the
 // preview, the PNG and the SVG; the tests decode it again.
 //
@@ -7,7 +8,9 @@
 // error correction ("high", about 30% of the code may be damaged), so the
 // logo square, 20% of the code's width (4% of its area, about 6% with its
 // white margin), never stops a phone from reading it. tests/unit/qr.test.js and the CI decode
-// test (tests/decode) check that every colour reads back.
+// test (tests/decode) check that every colour, and the code without a logo,
+// reads back. Without a logo nothing is cleared: the code is the plain grid
+// (same error correction, so the same size either way).
 
 import encodeQR from 'qr';
 
@@ -26,6 +29,8 @@ const FONT = 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
  * The drawing, in module units: a grid of dark modules (quiet zone
  * included), the white square in the middle where the logo goes, the logo's
  * squares, and the band under the code for the domain.
+ * `logo` is parseLogo()'s squares, or null for a code without a logo (then
+ * `box` and `logoBox` are null and no module is cleared).
  * Throws if the link does not fit in a QR code (checkLink keeps it short
  * enough).
  */
@@ -33,6 +38,13 @@ export function buildQr(link, logo) {
   const grid = encodeQR(link, 'raw', { ecc: 'high', border: BORDER });
   const n = grid.length;
   const size = n - 2 * BORDER;
+  const band = Math.max(3, Math.round(n * 0.12));
+  if (logo === null) {
+    return Object.freeze({
+      n, size, dark: grid.map((row) => row.map(Boolean)), box: null, logoBox: null, logo: null, band, width: n, height: n + band,
+    });
+  }
+  if (!Array.isArray(logo)) throw new Error('logo must be squares or null');
   // The logo: exactly LOGO_SHARE of the code's width, centred. The cleared
   // square around it lines up with the module grid: the smallest one that
   // leaves at least half a module of white on each side (same parity as the
@@ -43,7 +55,6 @@ export function buildQr(link, logo) {
   const boxStart = BORDER + (size - box) / 2;
   const inBox = (x, y) => x >= boxStart && x < boxStart + box && y >= boxStart && y < boxStart + box;
   const dark = grid.map((row, y) => row.map((on, x) => on && !inBox(x, y)));
-  const band = Math.max(3, Math.round(n * 0.12));
   return Object.freeze({
     n,
     size,
@@ -92,7 +103,12 @@ export function toSvg(model, domain) {
   const scale = pixelScale(model);
   const { box, logoBox } = model;
   const modules = runs(model).map(([x, y, len]) => `M${x} ${y}h${len}v1h-${len}z`).join('');
-  const logo = model.logo.map((r) => `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${r.fill}"/>`).join('');
+  const logo = model.logo ? [
+    `<rect x="${box.x}" y="${box.y}" width="${box.size}" height="${box.size}" fill="#ffffff"/>`,
+    `<svg x="${num(logoBox.x)}" y="${num(logoBox.y)}" width="${num(logoBox.size)}" height="${num(logoBox.size)}" viewBox="0 0 ${LOGO_SIZE} ${LOGO_SIZE}" shape-rendering="crispEdges">`,
+    ...model.logo.map((r) => `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${r.fill}"/>`),
+    '</svg>',
+  ].join('') : '';
   const font = fontSize(model);
   const room = model.size;
   // Squeeze a long domain into the code's width instead of cutting it.
@@ -101,8 +117,7 @@ export function toSvg(model, domain) {
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${model.width} ${model.height}" width="${model.width * scale}" height="${model.height * scale}">`,
     `<rect width="${model.width}" height="${model.height}" fill="#ffffff"/>`,
     `<path fill="#000000" shape-rendering="crispEdges" d="${modules}"/>`,
-    `<rect x="${box.x}" y="${box.y}" width="${box.size}" height="${box.size}" fill="#ffffff"/>`,
-    `<svg x="${num(logoBox.x)}" y="${num(logoBox.y)}" width="${num(logoBox.size)}" height="${num(logoBox.size)}" viewBox="0 0 ${LOGO_SIZE} ${LOGO_SIZE}" shape-rendering="crispEdges">${logo}</svg>`,
+    logo,
     `<text x="${num(model.width / 2)}" y="${num(textBaseline(model))}" text-anchor="middle" font-family="${FONT}" font-size="${num(font)}" font-weight="600" fill="${INK}"${squeeze}>${escapeXml(domain)}</text>`,
     '</svg>',
   ].join('');
@@ -130,6 +145,7 @@ export function rasterise(model, scale = pixelScale(model)) {
     }
   };
   for (const [x, y, len] of runs(model)) fill(x * scale, y * scale, (x + len) * scale, (y + 1) * scale, [0, 0, 0]);
+  if (!model.logo) return { width, height, data };
   const { logoBox } = model;
   const k = (logoBox.size * scale) / LOGO_SIZE;
   const left = logoBox.x * scale;
