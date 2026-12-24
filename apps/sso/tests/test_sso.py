@@ -633,6 +633,8 @@ class SsoTests(unittest.TestCase):
             res = psql(sql_file("it-panel.sql"), user="logto")
             self.assertIn("Done: ppi.it_changes and ppi.signup_alerts ready; ppi_it_panel can use", res.stdout)
             self.assertIn("Now run lifecycle-role.sql again", res.stderr)
+            # No short links yet (test 46 runs shortlink.sql): no right on them.
+            self.assertIn("shortlink.links is missing: the IT panel gets no right on short links", res.stderr)
             # Filled only when made: later activations are the panel's.
             query("update users set custom_data = '{\"noticeRead\": {\"version\": \"1.5\"}}' where id = 'fake-sa-new'", user="logto")
         self.assertEqual(query("select string_agg(user_id, ',' order by user_id) from ppi.signup_alerts where user_id like 'fake-sa-%'"), "fake-sa-old")
@@ -657,7 +659,7 @@ class SsoTests(unittest.TestCase):
                 " and privilege_type <> 'SELECT' or (table_name = 'it_changes' and grantee = 'ppi_lifecycle')"
             ),
             "ppi_it_panel it_changes.action INSERT,ppi_it_panel it_changes.actor_id INSERT,ppi_it_panel it_changes.field INSERT,"
-            "ppi_it_panel it_changes.new_value INSERT,ppi_it_panel it_changes.old_value INSERT,ppi_it_panel it_changes.user_id INSERT,"
+            "ppi_it_panel it_changes.link_code INSERT,ppi_it_panel it_changes.new_value INSERT,ppi_it_panel it_changes.old_value INSERT,ppi_it_panel it_changes.user_id INSERT,"
             "ppi_lifecycle it_changes.at SELECT,ppi_lifecycle it_changes.id SELECT",
         )
         self.assertEqual(
@@ -1016,6 +1018,294 @@ class SsoTests(unittest.TestCase):
             psql("revoke pg_read_all_settings from ppi_sso_backup;")
         psql(sql_file("backup-role.sql"), user="logto")
 
+    def test_46_shortlink_role(self) -> None:
+        """sql/shortlink.sql (apps/shortlink, privacy notice v1.7), then
+        it-panel.sql and backup-role.sql again, in the documented order."""
+        self.assertEqual(query("select to_regclass('shortlink.links') is null"), "t")
+        for i in range(2):  # safe to run again
+            res = psql(sql_file("shortlink.sql"), user="logto")
+            self.assertIn("Done: shortlink.links ready; ppi_shortlink can read links", res.stdout)
+            if i == 0:
+                self.assertIn("Now run it-panel.sql again", res.stderr)
+                self.assertIn("Now run backup-role.sql again", res.stderr)
+            else:
+                self.assertIn("Role ppi_shortlink exists; keeping its password.", res.stderr)
+        res = psql(sql_file("it-panel.sql"), user="logto")
+        self.assertIn("Done: ppi.it_changes and ppi.signup_alerts ready; ppi_it_panel can use", res.stdout)
+        self.assertNotIn("shortlink.links is missing", res.stderr)
+        psql(sql_file("backup-role.sql"), user="logto")
+        res = psql(sql_file("shortlink.sql"), user="logto")
+        self.assertNotIn("Now run it-panel.sql again", res.stderr)
+        self.assertNotIn("Now run backup-role.sql again", res.stderr)
+        # Reruns of the other role files keep every role's rights.
+        psql(sql_file("ppi-members.sql"), user="logto")
+        psql(sql_file("lifecycle-role.sql"), user="logto")
+
+        self.assertEqual(
+            query(
+                "select rolcanlogin::text || rolsuper::text || rolinherit::text || rolcreaterole::text"
+                " || rolcreatedb::text || rolreplication::text || rolbypassrls::text || rolconnlimit"
+                " from pg_roles where rolname = 'ppi_shortlink'"
+            ),
+            "truefalsefalsefalsefalsefalsefalse3",
+        )
+        self.assertEqual(query("select count(*) from pg_auth_members m join pg_roles r on r.oid = m.member where r.rolname = 'ppi_shortlink'"), "0")
+        self.assertEqual(query("show search_path", user="ppi_shortlink"), "pg_catalog")
+        self.assertEqual(query("show statement_timeout", user="ppi_shortlink"), "30s")
+        # Exactly these rights on the table (and the backup's read).
+        self.assertEqual(
+            query("select string_agg(grantee || ' ' || privilege_type, ',' order by grantee, privilege_type) from information_schema.role_table_grants"
+                  " where table_schema = 'shortlink' and table_name = 'links'"
+                  " and grantee in ('ppi_shortlink', 'ppi_it_panel', 'ppi_sso_backup', 'ppi_lifecycle', 'ppi_member_data', 'PUBLIC')"),
+            "ppi_it_panel SELECT,ppi_shortlink SELECT,ppi_sso_backup SELECT",
+        )
+        self.assertEqual(
+            query(
+                "select string_agg(grantee || ' ' || column_name || ' ' || privilege_type, ',' order by grantee, column_name, privilege_type)"
+                " from information_schema.column_privileges where table_schema = 'shortlink' and table_name = 'links'"
+                " and grantee in ('ppi_shortlink', 'ppi_it_panel', 'ppi_sso_backup', 'ppi_lifecycle', 'ppi_member_data', 'PUBLIC')"
+                " and privilege_type <> 'SELECT'"
+            ),
+            "ppi_it_panel disabled_at UPDATE,ppi_it_panel disabled_reason UPDATE,ppi_shortlink clicks UPDATE,"
+            "ppi_shortlink code INSERT,ppi_shortlink creator_id INSERT,ppi_shortlink target INSERT",
+        )
+
+        # The app's own steps (apps/shortlink), with made-up accounts.
+        query(
+            "insert into users (tenant_id, id, primary_email) values"
+            " ('default', 'fake-sl-a', 'fake-sl-a@example.com'), ('default', 'fake-sl-b', 'fake-sl-b@example.com');",
+            user="logto",
+        )
+        # (A CTE, so psql prints the result and no command tag.)
+        self.assertEqual(
+            query(
+                "with added as (insert into shortlink.links (code, target, creator_id) values"
+                " ('fake-sl-one', 'https://example.org/one', 'fake-sl-a'),"
+                " ('fake-sl-two', 'https://example.org/two', 'fake-sl-a'),"
+                " ('fake-sl-three', 'https://example.org/three', 'fake-sl-b')"
+                " returning clicks, created_at, disabled_at, disabled_reason)"
+                " select count(*) from added where clicks = 0 and created_at > now() - interval '1 minute'"
+                " and disabled_at is null and disabled_reason is null",
+                user="ppi_shortlink",
+            ),
+            "3",
+        )
+        for _ in range(3):
+            self.assertEqual(
+                query(
+                    "with hit as (update shortlink.links set clicks = clicks + 1"
+                    " where code = 'fake-sl-one' and target is not null and disabled_at is null returning target)"
+                    " select target from hit",
+                    user="ppi_shortlink",
+                ),
+                "https://example.org/one",
+            )
+        self.assertEqual(
+            query("select string_agg(code || ' ' || clicks, ',' order by code) from shortlink.links where creator_id = 'fake-sl-a'", user="ppi_shortlink"),
+            "fake-sl-one 3,fake-sl-two 0",
+        )
+        # A used code is refused, and so is a code outside a-z, 0-9 and "-",
+        # a target that is too long, or an unknown account.
+        for sql, error in (
+            ("insert into shortlink.links (code, target, creator_id) values ('fake-sl-one', 'https://example.org/x', 'fake-sl-a')", "links_pkey"),
+            ("insert into shortlink.links (code, target, creator_id) values ('Fake-SL', 'https://example.org/x', 'fake-sl-a')", "links_code_check"),
+            ("insert into shortlink.links (code, target, creator_id) values ('ab', 'https://example.org/x', 'fake-sl-a')", "links_code_check"),
+            ("insert into shortlink.links (code, target, creator_id) values ('fake-sl-', 'https://example.org/x', 'fake-sl-a')", "links_code_check"),
+            ("insert into shortlink.links (code, target, creator_id) values ('fake-sl-long', 'https://example.org/' || repeat('x', 500), 'fake-sl-a')", "links_target_check"),
+            ("insert into shortlink.links (code, target, creator_id) values ('fake-sl-none', 'https://example.org/x', 'fake-sl-none')", "links_creator_id_fkey"),
+            # Clicks only go up, and never become empty.
+            ("update shortlink.links set clicks = clicks - 1 where code = 'fake-sl-one'", "the click count only goes up"),
+            ("update shortlink.links set clicks = 0 where code = 'fake-sl-one'", "the click count only goes up"),
+            ("update shortlink.links set clicks = null where code = 'fake-sl-one'", "links_tombstone"),
+        ):
+            res = psql(sql, user="ppi_shortlink", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn(error, res.stderr, sql)
+        # Nothing else: no other column, no delete, no IT-panel columns, no
+        # Logto or member tables.
+        for sql in (
+            "update shortlink.links set target = 'https://example.org/x' where code = 'fake-sl-one'",
+            "update shortlink.links set creator_id = null where code = 'fake-sl-one'",
+            "update shortlink.links set created_at = now() where code = 'fake-sl-one'",
+            "update shortlink.links set disabled_at = null, disabled_reason = null where code = 'fake-sl-one'",
+            "update shortlink.links set disabled_at = now(), disabled_reason = 'x' where code = 'fake-sl-one'",
+            "insert into shortlink.links (code, target, creator_id, clicks) values ('fake-sl-x', 'https://example.org/x', 'fake-sl-a', 99)",
+            "insert into shortlink.links (code, target, creator_id, created_at) values ('fake-sl-x', 'https://example.org/x', 'fake-sl-a', now() - interval '2 days')",
+            "insert into shortlink.links (code, target, creator_id, disabled_at, disabled_reason) values ('fake-sl-x', 'https://example.org/x', 'fake-sl-a', now(), 'x')",
+            "delete from shortlink.links where code = 'fake-sl-one'",
+            "truncate shortlink.links",
+            "create table shortlink.x (id int)",
+            "select shortlink.links_guard()",
+            "select count(*) from public.users",
+            "select count(*) from ppi.members",
+            "select count(*) from ppi.it_changes",
+            "set role logto",
+        ):
+            res = psql(sql, user="ppi_shortlink", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn("permission denied", res.stderr, sql)
+
+        # Delete: only the member's own live link, and only the code stays.
+        self.assertEqual(query("select shortlink.delete_link('fake-sl-one', 'fake-sl-b')", user="ppi_shortlink"), "f")
+        self.assertEqual(query("select shortlink.delete_link('fake-sl-nope', 'fake-sl-a')", user="ppi_shortlink"), "f")
+        self.assertEqual(query("select shortlink.delete_link('fake-sl-one', 'fake-sl-a')", user="ppi_shortlink"), "t")
+        self.assertEqual(query("select shortlink.delete_link('fake-sl-one', 'fake-sl-a')", user="ppi_shortlink"), "f")
+        self.assertEqual(
+            query(
+                "select row(target, creator_id, created_at, clicks, disabled_at, disabled_reason) is null"
+                " from shortlink.links where code = 'fake-sl-one'"
+            ),
+            "t",
+        )
+        # The tombstone keeps the code: it cannot be taken again, even by the
+        # same account, and counting a click on it changes nothing.
+        res = psql("insert into shortlink.links (code, target, creator_id) values ('fake-sl-one', 'https://example.org/new', 'fake-sl-a')", user="ppi_shortlink", check=False)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("links_pkey", res.stderr)
+        self.assertEqual(
+            query(
+                "with hit as (update shortlink.links set clicks = clicks + 1 where code = 'fake-sl-one' and target is not null returning 1)"
+                " select count(*) from hit",
+                user="ppi_shortlink",
+            ),
+            "0",
+        )
+        res = psql("update shortlink.links set clicks = 1 where code = 'fake-sl-one'", user="ppi_shortlink", check=False)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("links_tombstone", res.stderr)
+
+        # The guard stops even the owner (and so a wrong SQL fix).
+        for sql, error in (
+            ("update shortlink.links set target = 'https://example.org/other' where code = 'fake-sl-two'", "the target and the time of a link never change"),
+            ("update shortlink.links set created_at = now() - interval '1 day' where code = 'fake-sl-two'", "the target and the time of a link never change"),
+            ("update shortlink.links set code = 'fake-sl-moved' where code = 'fake-sl-two'", "a code never changes"),
+            ("update shortlink.links set creator_id = 'fake-sl-b' where code = 'fake-sl-two'", "the creator of a link never changes"),
+            ("update shortlink.links set clicks = 0 where code = 'fake-sl-three'", None),  # still 0: allowed
+            ("update shortlink.links set target = 'https://example.org/back', created_at = now(), clicks = 0 where code = 'fake-sl-one'", "a deleted link never comes back"),
+            ("update shortlink.links set target = null where code = 'fake-sl-two'", "links_tombstone"),
+        ):
+            res = psql(sql, user="logto", check=False)
+            if error is None:
+                self.assertEqual(res.returncode, 0, res.stderr[-500:])
+                continue
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn(error, res.stderr, sql)
+
+        # The IT panel: lists every link, disables with a reason (logged),
+        # enables again; nothing else.
+        self.assertEqual(query("select count(*) from shortlink.links where code like 'fake-sl-%'", user="ppi_it_panel"), "3")
+        psql(
+            "update shortlink.links set disabled_at = now(), disabled_reason = 'Fake reason: spam test' where code = 'fake-sl-three';"
+            " insert into ppi.it_changes (actor_id, action, link_code) values ('fake-it-actor', 'disable_link', 'fake-sl-three');",
+            user="ppi_it_panel",
+        )
+        self.assertEqual(
+            query("select disabled_reason || ' ' || target from shortlink.links where code = 'fake-sl-three'", user="ppi_shortlink"),
+            "Fake reason: spam test https://example.org/three",
+        )
+        # The app cannot undo it (no right on those columns, nor through
+        # delete_link: a deleted link only keeps its code).
+        res = psql("update shortlink.links set disabled_at = null, disabled_reason = null where code = 'fake-sl-three'", user="ppi_shortlink", check=False)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("permission denied", res.stderr)
+        psql(
+            "update shortlink.links set disabled_at = null, disabled_reason = null where code = 'fake-sl-three';"
+            " insert into ppi.it_changes (actor_id, action, link_code) values ('fake-it-actor', 'enable_link', 'fake-sl-three');",
+            user="ppi_it_panel",
+        )
+        self.assertEqual(
+            query("select string_agg(action || ' ' || link_code || ' ' || (user_id is null and field is null and old_value is null and new_value is null)::text, ','"
+                  " order by id) from ppi.it_changes where link_code like 'fake-sl-%'"),
+            "disable_link fake-sl-three true,enable_link fake-sl-three true",
+        )
+        for sql, error in (
+            ("update shortlink.links set disabled_at = now() where code = 'fake-sl-three'", "links_disabled"),
+            ("update shortlink.links set disabled_at = now(), disabled_reason = '' where code = 'fake-sl-three'", "links_disabled_reason_check"),
+            ("update shortlink.links set disabled_at = now(), disabled_reason = 'Fake' where code = 'fake-sl-one'", "links_tombstone"),
+            # A link row names a link and nothing else; other rows no link.
+            ("insert into ppi.it_changes (actor_id, action, link_code, field) values ('fake-it-actor', 'disable_link', 'fake-sl-three', 'role')", "it_changes_link_check"),
+            ("insert into ppi.it_changes (actor_id, action) values ('fake-it-actor', 'enable_link')", "it_changes_link_check"),
+            ("insert into ppi.it_changes (actor_id, action, link_code) values ('fake-it-actor', 'set_automatic', 'fake-sl-three')", "it_changes_link_check"),
+            ("insert into ppi.it_changes (actor_id, action, link_code) values ('fake-it-actor', 'disable_link', 'Fake SL')", "it_changes_link_code_check"),
+        ):
+            res = psql(sql, user="ppi_it_panel", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn(error, res.stderr, sql)
+        for sql in (
+            "update shortlink.links set target = 'https://example.org/x' where code = 'fake-sl-three'",
+            "update shortlink.links set clicks = clicks + 1 where code = 'fake-sl-three'",
+            "update shortlink.links set creator_id = null where code = 'fake-sl-three'",
+            "insert into shortlink.links (code, target) values ('fake-sl-it', 'https://example.org/x')",
+            "delete from shortlink.links where code = 'fake-sl-three'",
+            "truncate shortlink.links",
+            "select shortlink.delete_link('fake-sl-three', 'fake-sl-b')",
+            "create table shortlink.x (id int)",
+        ):
+            res = psql(sql, user="ppi_it_panel", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn("permission denied", res.stderr, sql)
+
+        # The daily backup reads every link and changes none.
+        self.assertEqual(
+            query("select count(*) from shortlink.links", user="ppi_sso_backup"),
+            query("select count(*) from shortlink.links", user="logto"),
+        )
+        for sql in (
+            "update shortlink.links set clicks = clicks + 1",
+            "select shortlink.delete_link('fake-sl-two', 'fake-sl-a')",
+        ):
+            res = psql(f"begin read write; {sql}; rollback;", user="ppi_sso_backup", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn("permission denied", res.stderr, sql)
+
+        # A deleted account: its ID goes at once, the link keeps working.
+        query("delete from users where id = 'fake-sl-b'", user="logto")
+        self.assertEqual(
+            query("select coalesce(creator_id, 'none') || ' ' || target || ' ' || clicks from shortlink.links where code = 'fake-sl-three'"),
+            "none https://example.org/three 0",
+        )
+        self.assertEqual(query("select shortlink.delete_link('fake-sl-three', 'fake-sl-b')", user="ppi_shortlink"), "f")
+
+        # The file's own checks stop it when the role could do more.
+        for widen, undo, message in (
+            ("grant select (id) on public.users to ppi_shortlink;", "revoke select (id) on public.users from ppi_shortlink;",
+             "ppi_shortlink can use a column it must not: public.users.id SELECT"),
+            ("grant delete on ppi.it_changes to ppi_shortlink;", "revoke delete on ppi.it_changes from ppi_shortlink;",
+             "ppi_shortlink can delete or empty tables: ppi.it_changes"),
+            ("grant create on schema ppi to ppi_shortlink;", "revoke create on schema ppi from ppi_shortlink;",
+             "ppi_shortlink can create objects in: ppi"),
+        ):
+            psql(widen, user="logto")
+            try:
+                res = psql(sql_file("shortlink.sql"), user="logto", check=False)
+                self.assertNotEqual(res.returncode, 0, message)
+                self.assertIn(message, res.stderr)
+            finally:
+                psql(undo, user="logto")
+        psql("grant pg_read_all_settings to ppi_shortlink;")
+        try:
+            res = psql(sql_file("shortlink.sql"), user="logto", check=False)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("ppi_shortlink must not be a member of any role", res.stderr)
+        finally:
+            psql("revoke pg_read_all_settings from ppi_shortlink;")
+        # The IT panel's checks too (through PUBLIC: it-panel.sql resets the
+        # panel's own grants first).
+        psql("grant update (target) on shortlink.links to public;", user="logto")
+        try:
+            res = psql(sql_file("it-panel.sql"), user="logto", check=False)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("ppi_it_panel can change a short link column it must not: links.target UPDATE", res.stderr)
+        finally:
+            psql("revoke update (target) on shortlink.links from public;", user="logto")
+        for name in ("shortlink.sql", "it-panel.sql", "backup-role.sql"):
+            psql(sql_file(name), user="logto")
+
+        # Leaves no log rows for the tests after it; the links (live, deleted
+        # and without a creator) stay for the backup test (91).
+        query("delete from users where id = 'fake-sl-a'; delete from ppi.it_changes;", user="logto")
+        self.assertEqual(query("select count(*) from shortlink.links where code like 'fake-sl-%' and target is not null"), "2")
+
     # ------------------------------------------------------------ logging --
     def test_50_no_email_or_request_lines_in_logs(self) -> None:
         request(CORE_PORT, f"/sign-in?login_hint={FAKE_EMAIL}", CORE_HOST)
@@ -1143,6 +1433,10 @@ class SsoTests(unittest.TestCase):
             json.loads(query("select oidc_client_metadata->'redirectUris' from applications where tenant_id = 'default' and name = 'E2E dashboard'")),
             ["https://dash.sso.test/callback"],
         )
+        self.assertEqual(
+            query("select custom_client_metadata->>'alwaysIssueRefreshToken' from applications where tenant_id = 'default' and name = 'E2E dashboard'"),
+            "true",
+        )
         self.assertEqual(query("select type from applications where tenant_id = 'default' and name = 'E2E server app'"), "Traditional")
         self.assertEqual(
             query("select string_agg(s.name, ',' order by s.name) from scopes s join resources r on r.id = s.resource_id where r.tenant_id = 'default' and r.indicator = 'https://apps.sso.test/api'"),
@@ -1226,6 +1520,8 @@ class SsoTests(unittest.TestCase):
         self.assertIn("Check only: nothing was changed.", out)
         self.assertIn('+ application "PPI Platform" (SPA)', out)
         self.assertIn('+ application "PPI Akun" (SPA)', out)
+        self.assertIn('+ application "PPI QR" (SPA)', out)
+        self.assertIn('+ application "PPI Shortlink" (SPA)', out)
         self.assertIn("Not in logto.yaml, left as they are:", out)
         self.assertIn('application "E2E dashboard"', out)
         self.assertIn('+ role "alumni-network"', out)
@@ -1688,10 +1984,11 @@ class SsoTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr[-2000:])
             tables = query(
                 "select format('%I.%I', schemaname, tablename) from pg_tables"
-                " where schemaname in ('public', 'ppi') order by 1"
+                " where schemaname in ('public', 'ppi', 'shortlink') order by 1"
             ).splitlines()
             self.assertGreater(len(tables), 40)
             self.assertIn("ppi.members", tables)
+            self.assertIn("shortlink.links", tables)
             self.assertEqual(res.stdout, f"ppi-sso-restore: restore finished ({len(tables)} tables)\n")
 
             # Every row of every table, the row-level security rules and the
@@ -1703,9 +2000,9 @@ class SsoTests(unittest.TestCase):
             rules = (
                 "select string_agg(x, '|' order by x) from ("
                 " select format('%s.%s %s %s', n.nspname, c.relname, c.relrowsecurity, c.relacl) as x"
-                " from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public', 'ppi')"
+                " from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public', 'ppi', 'shortlink')"
                 " union all select format('%s.%s %s %s %s %s', schemaname, tablename, policyname, permissive, cmd, qual)"
-                " from pg_policies where schemaname in ('public', 'ppi')) t"
+                " from pg_policies where schemaname in ('public', 'ppi', 'shortlink')) t"
             )
             for sql in (rows, rules):
                 self.assertEqual(query(sql, db="ppi_restore"), query(sql))
@@ -1722,7 +2019,7 @@ class SsoTests(unittest.TestCase):
             res = docker(*restore_args, check=False, timeout=600, env=restore_env)
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("decryption failed", res.stderr)
-            self.assertEqual(query("select count(*) from pg_tables where schemaname in ('public', 'ppi')", db="ppi_restore"), "0")
+            self.assertEqual(query("select count(*) from pg_tables where schemaname in ('public', 'ppi', 'shortlink')", db="ppi_restore"), "0")
 
 
 # ------------------------------------------------ Management API helpers --

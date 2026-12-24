@@ -10,7 +10,9 @@
 //   GET /api/members?q=         members, filtered by name or email
 //   GET /api/corrections        corrections waiting for IT
 //   GET /api/changes?user=&actor=  the change log
-//   POST /api/approve, /api/role, /api/type, /api/decide   changes (JSON)
+//   GET /api/links?q=           short links, filtered by code or target
+//   POST /api/approve, /api/role, /api/type, /api/decide, /api/link-status
+//                               changes (JSON)
 //   POST /hooks/logto           Logto's webhook for the sign-up alert
 //                               (signup-alert.js; signed, no gate; 404 when
 //                               the alert is not set up)
@@ -31,7 +33,9 @@ const MAX_BODY = 16 * 1024;
 const HOOK_ROUTE = '/hooks/logto';
 // Logto's request carries the whole account (custom data included).
 const MAX_HOOK_BODY = 64 * 1024;
-const POSTS = Object.freeze({ '/api/approve': 'approve', '/api/role': 'setRole', '/api/type': 'setType', '/api/decide': 'decide' });
+const POSTS = Object.freeze({
+  '/api/approve': 'approve', '/api/role': 'setRole', '/api/type': 'setType', '/api/decide': 'decide', '/api/link-status': 'linkStatus',
+});
 
 export function securityHeaders(settings) {
   return {
@@ -149,6 +153,7 @@ export function createApp({ settings, panel, files, signupAlert = null, log = lo
       case '/api/pending': return json(req, res, 200, { pending: await panel.pending() });
       case '/api/members': return json(req, res, 200, { members: await panel.members(query.get('q') ?? '') });
       case '/api/corrections': return json(req, res, 200, { corrections: await panel.corrections() });
+      case '/api/links': return json(req, res, 200, { links: await panel.links(query.get('q') ?? '') });
       case '/api/changes': return json(req, res, 200, { changes: await panel.changes({ userId: query.get('user') || null, actorId: query.get('actor') || null }) });
       default: return text(req, res, 404, 'Not found');
     }

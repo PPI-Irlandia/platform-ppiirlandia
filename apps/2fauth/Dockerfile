@@ -57,6 +57,7 @@ COPY --chown=1000:1000 --chmod=0444 config/nginx.conf /etc/nginx/nginx.conf
 COPY --chmod=0444 config/zz-ppi.conf /etc/php84/php-fpm.d/zz-ppi.conf
 COPY --chmod=0444 setup.php /usr/local/share/ppi/setup.php
 COPY --chmod=0444 passport-public-key.php /usr/local/share/ppi/passport-public-key.php
+COPY --chmod=0444 config/twofauth-config.php /usr/local/share/ppi/twofauth-config.php
 COPY --chmod=0555 start.sh /usr/local/bin/ppi-start.sh
 COPY --from=supervisord --chmod=0555 /out/supervisord /usr/local/bin/supervisord
 

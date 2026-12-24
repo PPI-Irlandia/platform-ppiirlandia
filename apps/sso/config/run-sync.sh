@@ -1,8 +1,9 @@
 #!/bin/sh
-# Runs sync.mjs in the sso-config workflow (MODE=check or MODE=apply).
+# Runs sync.mjs for the sso-config action (.github/actions/sso-config), used
+# by the release and sso-config workflows (MODE=check or MODE=apply).
 # Reads the Logto address from apps/sso/deploy/env.yaml, needs
-# LOGTO_CONFIG_APP_ID and LOGTO_CONFIG_APP_SECRET from the `production`
-# environment. Writes the output to the job log and the run's summary page;
+# LOGTO_CONFIG_APP_ID and LOGTO_CONFIG_APP_SECRET from the job's environment
+# (`production` for apply, `sso-preview` for the check). Writes the output to the job log and the run's summary page;
 # with GITHUB_OUTPUT set, also writes changes=true|false.
 # The script hides the secret and the token; the output names apps, roles
 # and permissions only (no member data).

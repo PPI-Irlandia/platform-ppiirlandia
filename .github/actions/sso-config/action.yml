@@ -1,0 +1,84 @@
+# Runs apps/sso/config/sync.mjs against the live Logto: "check" shows what
+# would change, "apply" makes the changes (apps/sso/docs/settings-as-code.md).
+# Used by the release workflow (preview and apply jobs) and by sso-config.yml
+# (Run workflow by hand). The calling job checks out the repo first and passes
+# the config app's ID and secret from its environment.
+#
+# check without the secret (the `sso-preview` environment has none): shows
+# the change to logto.yaml in this merge instead of a live comparison, and
+# reports changes=true so that apply runs (apply is safe to repeat).
+name: sso-config
+description: Check or apply the Logto settings in apps/sso/config/logto.yaml
+
+inputs:
+  mode:
+    description: "check or apply"
+    required: true
+  app-id:
+    description: "SSO_CONFIG_APP_ID of the job's environment (may be empty for check)"
+    required: false
+    default: ""
+  app-secret:
+    description: "SSO_CONFIG_APP_SECRET of the job's environment (may be empty for check)"
+    required: false
+    default: ""
+  diff-base:
+    description: "commit to compare logto.yaml with when check runs without the secret"
+    required: false
+    default: ""
+
+outputs:
+  changes:
+    description: "true when Logto differs from logto.yaml (or when that could not be checked)"
+    value: ${{ steps.live.outputs.changes || steps.file.outputs.changes }}
+
+runs:
+  using: composite
+  steps:
+    - name: Mode
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+      run: |
+        case "$MODE" in check | apply) ;; *) echo "::error::mode must be check or apply"; exit 2 ;; esac
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: "26"
+    - name: Install (exact versions, no install scripts)
+      shell: bash
+      working-directory: apps/sso/config
+      run: npm ci --ignore-scripts --no-fund
+    - name: Check the file (no network)
+      if: inputs.mode == 'check'
+      shell: bash
+      working-directory: apps/sso/config
+      run: node sync.mjs --validate
+    - name: The file change in this merge (no live comparison)
+      id: file
+      if: inputs.mode == 'check' && (inputs.app-id == '' || inputs.app-secret == '')
+      shell: bash
+      env:
+        BASE: ${{ inputs.diff-base }}
+      run: |
+        set -eu
+        {
+          echo "### Logto settings: check (file only)"
+          echo "This environment has no config app secret, so Logto itself was not compared."
+          echo "The **apply** job will make Logto match logto.yaml."
+          if [ -n "$BASE" ] && git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            echo '```diff'
+            git diff --no-color "$BASE" HEAD -- apps/sso/config/logto.yaml
+            echo '```'
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"
+        echo "::notice::No config app secret here: showing the file change only (apps/sso/docs/settings-as-code.md)."
+        echo "changes=true" >> "$GITHUB_OUTPUT"
+    - name: Compare with Logto, or apply
+      id: live
+      if: inputs.mode == 'apply' || (inputs.app-id != '' && inputs.app-secret != '')
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        LOGTO_CONFIG_APP_ID: ${{ inputs.app-id }}
+        LOGTO_CONFIG_APP_SECRET: ${{ inputs.app-secret }}
+      run: sh apps/sso/config/run-sync.sh

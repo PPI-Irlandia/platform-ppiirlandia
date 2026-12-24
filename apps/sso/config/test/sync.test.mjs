@@ -40,6 +40,7 @@ applications:
     redirectUris: [https://apps.example.test/callback]
     postLogoutRedirectUris: [https://apps.example.test/]
     allowTokenExchange: false
+    alwaysIssueRefreshToken: true
 `;
 
 function problemsOf(text) {
@@ -85,12 +86,60 @@ describe('the repo file', () => {
     for (const a of config.applications) assert.notEqual(a.type, 'MachineToMachine');
   });
 
-  test('alumni-network opens no app (MEM-08)', async () => {
+  test('alumni-network opens only the apps IT named: the QR app and the link shortener (MEM-08)', async () => {
     const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
     const role = config.roles.find((r) => r.name === 'alumni-network');
     assert.ok(role, 'alumni-network role is in the file');
     assert.ok(role.permissions, 'its app permissions are managed from the file');
-    for (const r of config.resources) assert.deepEqual(role.permissions[r.indicator], [], `no permissions of ${r.indicator}`);
+    for (const r of config.resources) {
+      const expected = r.indicator === 'https://platform.ppiirlandia.com/apps' ? ['app:qr', 'app:shortlink'] : [];
+      assert.deepEqual(role.permissions[r.indicator], expected, `permissions of ${r.indicator}`);
+    }
+  });
+
+  test('every role gets the QR app and the link shortener, and keeps its other apps', async () => {
+    const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    const apps = 'https://platform.ppiirlandia.com/apps';
+    const expected = {
+      student: ['app:qr', 'app:shortlink'],
+      alumni: ['app:qr', 'app:shortlink'],
+      'alumni-network': ['app:qr', 'app:shortlink'],
+      board: ['app:2fauth', 'app:qr', 'app:shortlink'],
+      it: ['app:it', 'app:qr', 'app:shortlink'],
+    };
+    assert.deepEqual(config.roles.map((r) => r.name).sort(), Object.keys(expected).sort());
+    for (const r of config.roles) assert.deepEqual(r.permissions?.[apps], expected[r.name], r.name);
+    const qr = config.applications.find((a) => a.name === 'PPI QR');
+    assert.deepEqual(qr, {
+      ...qr,
+      type: 'SPA',
+      redirectUris: ['https://qr.ppiirlandia.com/callback'],
+      postLogoutRedirectUris: ['https://qr.ppiirlandia.com/'],
+      allowTokenExchange: false,
+      alwaysIssueRefreshToken: true,
+    });
+    const shortlink = config.applications.find((a) => a.name === 'PPI Shortlink');
+    assert.deepEqual(shortlink, {
+      ...shortlink,
+      type: 'SPA',
+      redirectUris: ['https://s.ppiirlandia.com/callback'],
+      postLogoutRedirectUris: ['https://s.ppiirlandia.com/'],
+      allowTokenExchange: false,
+      alwaysIssueRefreshToken: true,
+    });
+    const permission = config.resources.find((r) => r.indicator === apps).permissions.find((p) => p.name === 'app:shortlink');
+    assert.ok(permission, 'app:shortlink is a permission of PPI Platform apps');
+  });
+
+  test('the five member apps get a refresh token that ends with the Logto session', async () => {
+    const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    const names = ['PPI Platform', 'PPI Akun', 'PPI IT', 'PPI QR', 'PPI Shortlink'];
+    for (const name of names) {
+      const app = config.applications.find((a) => a.name === name);
+      assert.ok(app, name);
+      assert.equal(app.type, 'SPA', name);
+      assert.equal(app.alwaysIssueRefreshToken, true, name);
+    }
   });
 
   test('the Account API allows members only their customData, sign-in email and name', async () => {
@@ -108,7 +157,7 @@ describe('the repo file', () => {
     const it = config.roles.find((r) => r.name === IT_ROLE);
     assert.ok(it?.permissions, 'role it is in the file with its permissions');
     assert.deepEqual(it.permissions[IT_PANEL_API], ['it:panel']);
-    assert.deepEqual(it.permissions['https://platform.ppiirlandia.com/apps'], ['app:it']);
+    assert.deepEqual(it.permissions['https://platform.ppiirlandia.com/apps'], ['app:it', 'app:qr', 'app:shortlink']);
     for (const r of config.roles.filter((x) => x.name !== IT_ROLE)) {
       for (const [ind, names] of Object.entries(r.permissions ?? {})) {
         for (const n of names) assert.ok(!IT_ONLY_PERMISSIONS.includes(`${ind} ${n}`), `${r.name}: ${n}`);
@@ -208,6 +257,8 @@ describe('loadConfig refuses bad files', () => {
     'machine-to-machine app': ['applications:\n  - {name: a, type: MachineToMachine, redirectUris: [], postLogoutRedirectUris: []}\n', /type: must be one of SPA, Traditional, Native/],
     'missing app fields': ['applications:\n  - {name: a}\n', /type: is required/],
     'cors with a path': ['applications:\n  - {name: a, type: SPA, redirectUris: [], postLogoutRedirectUris: [], corsAllowedOrigins: ["https://a.example.test/x"]}\n', /only scheme and host/],
+    'refresh flag not a yes/no': ['applications:\n  - {name: a, type: SPA, redirectUris: [], postLogoutRedirectUris: [], alwaysIssueRefreshToken: "yes"}\n', /alwaysIssueRefreshToken: must be true or false/],
+    'refresh flag on a native app': ['applications:\n  - {name: a, type: Native, redirectUris: [], postLogoutRedirectUris: [], alwaysIssueRefreshToken: true}\n', /alwaysIssueRefreshToken: works only for SPA and Traditional apps/],
     'duplicate app names': ['applications:\n  - {name: a, type: SPA, redirectUris: [], postLogoutRedirectUris: []}\n  - {name: a, type: Native, redirectUris: [], postLogoutRedirectUris: []}\n', /applications: has the same name twice/],
     'duplicate roles': ['roles:\n  - {name: r, description: d}\n  - {name: r, description: e}\n', /roles: has the same name twice/],
     'duplicate list entry': ['applications:\n  - {name: a, type: SPA, redirectUris: ["https://a.example.test/cb", "https://a.example.test/cb"], postLogoutRedirectUris: []}\n', /twice/],
@@ -325,6 +376,7 @@ describe('sync against a fake Logto', () => {
     assert.equal(app.type, 'SPA');
     assert.deepEqual(app.oidcClientMetadata.redirectUris, ['https://apps.example.test/callback']);
     assert.equal(app.customClientMetadata.allowTokenExchange, false);
+    assert.equal(app.customClientMetadata.alwaysIssueRefreshToken, true);
     assert.equal(fake.sie.color.primaryColor, '#0A5C36');
     assert.equal(fake.sie.color.darkPrimaryColor, '#8768F8', 'other colour settings stay');
 
@@ -411,9 +463,9 @@ describe('sync against a fake Logto', () => {
       customClientMetadata: { rotateRefreshToken: true, refreshTokenTtlInDays: 14, allowTokenExchange: false },
     });
     const result = await run(fake, loadConfig(SAMPLE), { apply: true });
-    assert.match(result.lines.join('\n'), /application "Example dashboard": redirectUris/);
+    assert.match(result.lines.join('\n'), /application "Example dashboard": redirectUris, alwaysIssueRefreshToken/);
     assert.deepEqual(app.oidcClientMetadata, { redirectUris: ['https://apps.example.test/callback'], postLogoutRedirectUris: ['https://apps.example.test/'], backchannelLogoutUri: 'https://apps.example.test/bc' });
-    assert.deepEqual(app.customClientMetadata, { rotateRefreshToken: true, refreshTokenTtlInDays: 14, allowTokenExchange: false });
+    assert.deepEqual(app.customClientMetadata, { rotateRefreshToken: true, refreshTokenTtlInDays: 14, allowTokenExchange: false, alwaysIssueRefreshToken: true });
   });
 
   test('remove deletes only what it names, permissions before resources', async () => {

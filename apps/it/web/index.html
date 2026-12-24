@@ -32,6 +32,17 @@
         <button id="confirm-no" type="button"></button>
       </div>
     </dialog>
+    <dialog id="reason" aria-labelledby="reason-text">
+      <p id="reason-text"></p>
+      <label id="reason-label" for="reason-input"></label>
+      <input id="reason-input" type="text" maxlength="200" autocomplete="off" aria-describedby="reason-help reason-error">
+      <p id="reason-help" class="muted"></p>
+      <p id="reason-error" class="notice error" role="alert" hidden></p>
+      <div class="actions">
+        <button id="reason-yes" type="button" class="primary"></button>
+        <button id="reason-no" type="button"></button>
+      </div>
+    </dialog>
   </main>
   <noscript><p>Halaman ini memerlukan JavaScript untuk proses masuk.</p></noscript>
 </body>

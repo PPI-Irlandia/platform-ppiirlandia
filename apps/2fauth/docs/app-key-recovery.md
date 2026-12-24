@@ -15,7 +15,7 @@ another APP_KEY cannot produce the right codes (`T07BackupRestore`).
 
 | Copy | Where | Who |
 | --- | --- | --- |
-| Live | Secret Manager `ppi-ie-2fauth-app-key`, version pinned in `deploy/secrets.txt` | Cloud Run reads it at start; project owners |
+| Live | Secret Manager `ppi-ie-2fauth-config` (JSON key `appKey`), version pinned in `deploy/secrets.txt` | Cloud Run reads it at start; project owners |
 | Escrow | Offline: in a password manager vault or printed and sealed | Two named board or IT members, **not** the age backup key custodian |
 
 Never put APP_KEY in the backup bucket, GitHub, chat, email or a ticket.
@@ -30,8 +30,9 @@ checked (not the value).
 Compare fingerprints, never the key itself:
 
 ```sh
-# From Secret Manager (prints only a hash):
-gcloud secrets versions access 1 --secret=ppi-ie-2fauth-app-key --project=PROJECT | sha256sum
+# From Secret Manager (prints only a hash; VERSION as in deploy/secrets.txt):
+gcloud secrets versions access VERSION --secret=ppi-ie-2fauth-config --project=PROJECT \
+  | jq -j .appKey | sha256sum
 # From the escrow copy, typed or pasted without echo:
 read -rs KEY && printf '%s' "$KEY" | sha256sum; unset KEY
 ```
@@ -43,10 +44,23 @@ changes anything.
 
 **The Secret Manager version was deleted or disabled:**
 
-1. Add the escrow value as a new version:
-   `read -rs KEY && printf '%s' "$KEY" | gcloud secrets versions add ppi-ie-2fauth-app-key --data-file=- --project=PROJECT; unset KEY`
-2. Open a pull request that changes the version number of `APP_KEY` in
-   `deploy/secrets.txt`. After review and merge, the deploy uses it.
+1. Add a new version of the JSON secret with the escrow value as `appKey`.
+   Start from the newest version that still exists (it has the other three
+   values) and type the key without echo:
+
+   ```sh
+   set -o pipefail
+   read -rs KEY && export KEY
+   gcloud secrets versions access LATEST_GOOD_VERSION --secret=ppi-ie-2fauth-config --project=PROJECT \
+     | jq -c '.appKey = env.KEY' \
+     | gcloud secrets versions add ppi-ie-2fauth-config --project=PROJECT --data-file=-
+   unset KEY
+   ```
+
+   If no version exists any more, build a new JSON as in
+   [setup.md](setup.md#secrets-secret-manager), with the escrow APP_KEY.
+2. Open a pull request that changes the version number of `TWOFAUTH_CONFIG`
+   in `deploy/secrets.txt`. After review and merge, the deploy uses it.
 3. Check that a user can sign in and see their codes.
 
 **The escrow is lost but Secret Manager still has it:** make a new escrow copy

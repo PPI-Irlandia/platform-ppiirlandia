@@ -5,6 +5,13 @@
 // everything (MEM-15: "the browser decides nothing"), the page only shows its
 // answers and sends what IT picked.
 //
+// Sign-in works as in every PPI app (signin.js): straight to Logto when not
+// signed in, back to this page, no offline_access, and a session check at
+// Logto when the page opens or comes back into view. Browser storage: the
+// Logto SDK's keys "logto:<app ID>:…", sessionStorage "ppi-it:signin" (page
+// to open after the sign-in, when this tab last went to Logto) and
+// localStorage "ppi-it:scopes" (the scopes asked for).
+//
 // Every value from the server goes into the page as text (textContent or
 // text nodes), never as HTML.
 
@@ -12,12 +19,15 @@ import LogtoClient from '@logto/browser';
 
 import {
   ACCEPT_CONFIRM, ALL, BUTTONS, COLUMNS, EMPTY, HEADINGS, INTROS, MANUAL_BADGE, MAX_CHANGES, MESSAGES, OUTSIDE_LIST,
-  PANEL_ROLES, REFUSE_CONFIRM, TABS, TYPE_LABELS,
-  actionLabel, approveConfirm, bulkRoleText, failureText, fieldLabel, formatDate, formatDateTime, formatMonth,
-  levelLabel, programmeLabel, resultText, roleLabel, rolesText, selectedText, statusLabel, tabText, typeLabel, valueText,
+  PANEL_ROLES, REASON_HELP, REFUSE_CONFIRM, TABS, TYPE_LABELS,
+  actionLabel, approveConfirm, bulkRoleText, clicksText, disableConfirm, enableConfirm, failureText, fieldLabel,
+  formatDate, formatDateTime, formatMonth, levelLabel, linkLogText, linkStatusText, programmeLabel, reasonOk,
+  resultText, roleLabel, rolesText, selectedText, shortLink, statusLabel, tabText, typeLabel, valueText,
 } from './labels.js';
+import { clientConfig, createSignIn, sessionEnded } from './signin.js';
 
 const ACR_MFA = 'urn:logto:acr:mfa';
+const SCOPES = ['it:panel'];
 
 const byId = (id) => document.getElementById(id);
 
@@ -72,27 +82,41 @@ const state = {
   selectedMembers: new Set(),
   bulkRole: 'student',
   openMember: null,
+  links: [],
+  linkSearch: '',
 };
 
 let client;
+let session;
 let config;
 
 function signIn(again = false) {
-  return client.signIn({
-    redirectUri: `${window.location.origin}/callback`,
-    extraParams: { acr_values: ACR_MFA },
-    // "Masuk ulang": a fresh sign-in, so Logto asks for the authenticator
-    // (or sets one up). consent keeps the refresh token (offline_access).
-    ...(again ? { prompt: ['login', 'consent'] } : {}),
-  });
+  // "Masuk ulang": a fresh sign-in, so Logto asks for the authenticator (or
+  // sets one up); consent, as in every sign-in, lets Logto add missing
+  // permissions. The refresh token comes without offline_access
+  // (alwaysIssueRefreshToken) and ends with the Logto session.
+  return session.start(again ? { prompt: ['login', 'consent'] } : {});
+}
+
+/** To Logto at once ("Memuat…"). After a sign-in in this tab that did not
+ * get in less than a minute ago: the gate `kind` with its button. */
+async function goSignIn(kind) {
+  byId('sign-out').hidden = true;
+  showGate('loading');
+  try {
+    if (await session.auto()) return;
+    showGate(kind);
+  } catch {
+    showGate('error');
+  }
 }
 
 async function api(path, body) {
   let token;
   try {
     token = await client.getAccessToken(config.resource);
-  } catch {
-    throw new Stop('sessionEnded');
+  } catch (error) {
+    throw new Stop(sessionEnded(error) ? 'sessionEnded' : 'error');
   }
   const res = await fetch(path, body === undefined
     ? { headers: { Authorization: `Bearer ${token}` } }
@@ -133,7 +157,17 @@ function showGate(kind) {
 
 async function stopOn(error) {
   if (error instanceof Stop) {
-    if (error.kind === 'sessionEnded') await client.clearAllTokens().catch(() => {});
+    if (error.kind === 'sessionEnded') {
+      await client.clearAllTokens().catch(() => {});
+      await goSignIn('sessionEnded');
+      return true;
+    }
+    // Without the panel's permission: sign in once more (prompt consent)
+    // before "Akses ditolak", in case Logto left it out of the grant.
+    if (error.kind === 'denied') {
+      showGate('loading');
+      if (await session.retry().catch(() => false)) return true;
+    }
     showGate(error.kind);
     return true;
   }
@@ -169,6 +203,48 @@ function confirmDialog(text, yesLabel) {
     byId('confirm-no').onclick = () => done(false);
     dialog.showModal();
     byId('confirm-no').focus();
+  });
+}
+
+/** Asks for a disable reason. Resolves with the trimmed reason, or null
+ * when IT cancels. The server checks the reason again. */
+function reasonDialog(text, yesLabel) {
+  const dialog = byId('reason');
+  const input = byId('reason-input');
+  const error = byId('reason-error');
+  byId('reason-text').textContent = text;
+  byId('reason-label').textContent = HEADINGS.reason;
+  byId('reason-help').textContent = REASON_HELP;
+  error.textContent = '';
+  error.hidden = true;
+  input.value = '';
+  const yes = byId('reason-yes');
+  const no = byId('reason-no');
+  yes.textContent = yesLabel;
+  no.textContent = MESSAGES.cancel;
+  return new Promise((resolve) => {
+    const done = (answer) => {
+      dialog.removeEventListener('close', onClose);
+      yes.onclick = null;
+      no.onclick = null;
+      if (dialog.open) dialog.close();
+      resolve(answer);
+    };
+    const onClose = () => done(null);
+    dialog.addEventListener('close', onClose);
+    yes.onclick = () => {
+      const reason = reasonOk(input.value);
+      if (reason === null) {
+        error.textContent = MESSAGES.reasonNeeded;
+        error.hidden = false;
+        input.focus();
+        return;
+      }
+      done(reason);
+    };
+    no.onclick = () => done(null);
+    dialog.showModal();
+    input.focus();
   });
 }
 
@@ -208,7 +284,7 @@ async function change(path, body) {
     return results;
   } catch (error) {
     if (await stopOn(error)) return null;
-    notice(error instanceof ApiError && error.code === 'too_many' ? MESSAGES.tooMany : MESSAGES.notSaved, 'error');
+    notice(error instanceof ApiError ? failureText(error.code) : MESSAGES.notSaved, 'error');
     return null;
   } finally {
     state.busy = false;
@@ -415,20 +491,76 @@ function renderChanges() {
       h('td', {}, formatDateTime(r.at)),
       h('td', {}, r.actor ?? MESSAGES.deletedAccount),
       h('td', {}, actionLabel(r.action)),
-      h('td', {}, r.userId === null || r.member === null ? MESSAGES.deletedAccount : r.member),
+      h('td', {}, r.linkCode ? linkLogText(r.linkCode) : r.userId === null || r.member === null ? MESSAGES.deletedAccount : r.member),
       h('td', {}, r.field ? fieldLabel(r.field) : '—'),
       h('td', {}, valueText(r.field, r.oldValue)),
       h('td', {}, valueText(r.field, r.newValue))))),
   ];
 }
 
-const RENDER = { pending: renderPending, members: renderMembers, corrections: renderCorrections, changes: renderChanges };
+function renderLinks() {
+  const setStatus = async (l, disable) => {
+    let body;
+    if (disable) {
+      const reason = await reasonDialog(disableConfirm(l.code), BUTTONS.disableLink);
+      if (reason === null) return;
+      body = { disable: true, reason, items: [{ code: l.code }] };
+    } else {
+      if (!(await confirmDialog(enableConfirm(l.code), BUTTONS.enableLink))) return;
+      body = { disable: false, items: [{ code: l.code }] };
+    }
+    await change('/api/link-status', body);
+    render();
+  };
+  const input = h('input', { type: 'search', name: 'q', placeholder: BUTTONS.searchLinks, 'aria-label': BUTTONS.searchLinks, maxlength: '100', value: state.linkSearch });
+  const body = [
+    h('p', { class: 'intro' }, INTROS.links),
+    h('form', {
+      class: 'search',
+      role: 'search',
+      onsubmit: async (event) => {
+        event.preventDefault();
+        state.linkSearch = input.value.trim();
+        await loadLinks().catch(handleLoadError);
+        render();
+      },
+    }, input, h('button', { type: 'submit', disabled: state.busy }, BUTTONS.search)),
+  ];
+  if (!state.links.length) {
+    body.push(h('p', { class: 'empty' }, EMPTY.links));
+    return body;
+  }
+  // The target is shown as text only, never as a link: IT reads it before
+  // anyone opens it.
+  body.push(table([...COLUMNS.links, ''], state.links.map((l) => h('tr', {},
+    h('td', {}, shortLink(l.code)),
+    h('td', { class: 'target' }, l.target),
+    h('td', {}, formatDate(l.createdAt)),
+    h('td', {}, clicksText(l.clicks)),
+    h('td', {}, l.creatorDeleted
+      ? MESSAGES.deletedAccount
+      : [l.creatorName ?? '—', h('div', { class: 'muted' }, l.creatorEmail ?? '—')]),
+    h('td', {}, linkStatusText(l)),
+    h('td', { class: 'row-actions' }, h('button', {
+      type: 'button',
+      class: l.disabled ? null : 'primary',
+      'data-focus': `link-${l.code}`,
+      disabled: state.busy,
+      onclick: () => setStatus(l, !l.disabled),
+    }, l.disabled ? BUTTONS.enableLink : BUTTONS.disableLink))))));
+  return body;
+}
+
+const RENDER = {
+  pending: renderPending, members: renderMembers, corrections: renderCorrections, changes: renderChanges, links: renderLinks,
+};
 
 function render() {
   const tabs = {
     pending: tabText(TABS.pending, state.pending.length),
     members: TABS.members,
     corrections: tabText(TABS.corrections, state.corrections.length),
+    links: TABS.links,
     changes: TABS.changes,
   };
   byId('tabs').replaceChildren(...Object.entries(tabs).map(([key, label]) => h('button', {
@@ -466,6 +598,11 @@ async function loadMembers() {
   for (const id of state.selectedMembers) if (!ids.has(id)) state.selectedMembers.delete(id);
 }
 
+async function loadLinks() {
+  const q = state.linkSearch ? `?q=${encodeURIComponent(state.linkSearch)}` : '';
+  state.links = (await api(`/api/links${q}`)).links;
+}
+
 async function loadChanges() {
   const params = new URLSearchParams();
   if (state.changeFilter.user) params.set('user', state.changeFilter.user);
@@ -479,7 +616,7 @@ async function loadChanges() {
 }
 
 async function load() {
-  const [pending, corrections] = await Promise.all([api('/api/pending'), api('/api/corrections'), loadMembers(), loadChanges()]);
+  const [pending, corrections] = await Promise.all([api('/api/pending'), api('/api/corrections'), loadMembers(), loadChanges(), loadLinks()]);
   state.pending = pending.pending;
   state.corrections = corrections.corrections;
   const waiting = new Set(state.pending.map((p) => p.userId));
@@ -497,35 +634,57 @@ async function handleLoadError(error) {
 async function main() {
   showGate('loading');
   config = await (await fetch('/config.json')).json();
-  client = new LogtoClient({
+  client = new LogtoClient(clientConfig({
     endpoint: config.endpoint,
     appId: config.appId,
     resources: [config.resource],
-    scopes: ['it:panel'],
+    scopes: SCOPES,
+  }));
+  session = createSignIn({
+    client,
+    key: 'ppi-it:signin',
+    scopesKey: 'ppi-it:scopes',
+    scopes: SCOPES,
+    callbackPath: '/callback',
+    extraParams: { acr_values: ACR_MFA },
   });
   const home = `${window.location.origin}/`;
   const signOut = byId('sign-out');
   signOut.textContent = BUTTONS.signOut;
-  signOut.addEventListener('click', () => { client.signOut(home).catch(() => window.location.assign(home)); });
+  signOut.addEventListener('click', () => {
+    session.forget();
+    client.signOut(home).catch(() => window.location.assign(home));
+  });
 
   if (window.location.pathname === '/callback') {
     try {
-      await client.handleSignInCallback(window.location.href);
+      await session.callback();
     } catch {
       window.history.replaceState(null, '', '/');
       showGate('error');
-      return;
     }
-    window.location.replace('/');
     return;
   }
-  if (!(await client.isAuthenticated())) {
-    showGate('signedOut');
+  if (await session.needsSignIn()) {
+    await goSignIn('signedOut');
+    return;
+  }
+  // A new token from Logto, not the one kept here: signed out in another
+  // PPI app means signed out here.
+  const checked = await session.check(config.resource);
+  if (checked.ended) {
+    await goSignIn('sessionEnded');
+    return;
+  }
+  if (checked.unavailable) {
+    showGate('error');
     return;
   }
   signOut.hidden = false;
   try {
     state.me = await api('/api/session');
+    session.done();
+    session.watch(config.resource, () => { goSignIn('sessionEnded'); });
     byId('me').textContent = state.me.name ?? '';
     byId('gate').hidden = true;
     byId('panel').hidden = false;

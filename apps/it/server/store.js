@@ -1,6 +1,6 @@
 // Every SQL statement of the IT panel, as the Neon role ppi_it_panel
-// (apps/sso/sql/it-panel.sql: read the ppi member tables, change a few
-// columns, add change-log rows; no delete anywhere). The role's search_path
+// (apps/sso/sql/it-panel.sql: read the ppi member tables and the short
+// links, change a few columns, add change-log rows; no delete anywhere). The role's search_path
 // is pg_catalog, so every name carries its schema. Values always travel as
 // parameters ($1), never inside the SQL text.
 
@@ -44,6 +44,23 @@ const CORRECTION_COLUMNS = Object.freeze({
   programme_length: 'programme_length = $2',
 });
 
+/** Columns of shortlink.links the panel reads (apps/sso/sql/shortlink.sql).
+ * A deleted link keeps only its code (target null) and is never shown. */
+const LINK_COLUMNS = 'l.code, l.target, l.creator_id, l.created_at, l.clicks, l.disabled_at, l.disabled_reason';
+
+function link(row) {
+  return row && {
+    code: row.code,
+    target: row.target,
+    creatorId: row.creator_id,
+    createdAt: row.created_at,
+    // bigint arrives as text; a short link's clicks fit a JS number.
+    clicks: Number(row.clicks),
+    disabledAt: row.disabled_at,
+    disabledReason: row.disabled_reason,
+  };
+}
+
 function transactionApi(client) {
   const q = (text, values) => client.query(text, values);
   return {
@@ -77,9 +94,23 @@ function transactionApi(client) {
         where id = $1 and decided_at is null`, [id, accepted]);
       return r.rowCount;
     },
-    async log({ actorId, userId, action, field = null, oldValue = null, newValue = null }) {
-      await q(`insert into ppi.it_changes (actor_id, user_id, action, field, old_value, new_value)
-        values ($1, $2, $3, $4, $5, $6)`, [actorId, userId, action, field, oldValue, newValue]);
+    /** A short link that is not deleted, locked until the transaction ends. */
+    async lockLink(code) {
+      const { rows } = await q(`select ${LINK_COLUMNS} from shortlink.links l
+        where l.code = $1 and l.target is not null for update`, [code]);
+      return link(rows[0]) ?? null;
+    },
+    /** Disables the link with a reason, or enables it again (reason null).
+     * The role may change only these two columns. */
+    async setLinkStatus(code, reason) {
+      const r = await q(`update shortlink.links
+        set disabled_at = case when $2::text is null then null else now() end, disabled_reason = $2::text
+        where code = $1 and target is not null`, [code, reason]);
+      return r.rowCount;
+    },
+    async log({ actorId, userId = null, action, field = null, oldValue = null, newValue = null, linkCode = null }) {
+      await q(`insert into ppi.it_changes (actor_id, user_id, action, field, old_value, new_value, link_code)
+        values ($1, $2, $3, $4, $5, $6, $7)`, [actorId, userId, action, field, oldValue, newValue, linkCode]);
     },
   };
 }
@@ -153,13 +184,23 @@ export function createStore(database, { Pool = pg.Pool } = {}) {
       }));
     },
 
+    /** Short links that are not deleted, newest first; `q` finds part of
+     * the code or the target (plain text, no pattern characters). */
+    async links({ q = '', limit = 200 } = {}) {
+      const rows = await query(`select ${LINK_COLUMNS} from shortlink.links l
+        where l.target is not null
+          and ($1::text = '' or strpos(l.code, lower($1)) > 0 or strpos(lower(l.target), lower($1)) > 0)
+        order by l.created_at desc, l.code limit $2`, [q, limit]);
+      return rows.map(link);
+    },
+
     /** The newest change-log rows, optionally for one member or one IT member. */
     async changes({ userId = null, actorId = null, limit = 200 } = {}) {
-      const rows = await query(`select id, at, actor_id, user_id, action, field, old_value, new_value from ppi.it_changes
+      const rows = await query(`select id, at, actor_id, user_id, action, field, old_value, new_value, link_code from ppi.it_changes
         where ($1::text is null or user_id = $1) and ($2::text is null or actor_id = $2)
         order by at desc, id desc limit $3`, [userId, actorId, limit]);
       return rows.map((r) => ({
-        id: Number(r.id), at: r.at, actorId: r.actor_id, userId: r.user_id, action: r.action, field: r.field, oldValue: r.old_value, newValue: r.new_value,
+        id: Number(r.id), at: r.at, actorId: r.actor_id, userId: r.user_id, action: r.action, field: r.field, oldValue: r.old_value, newValue: r.new_value, linkCode: r.link_code,
       }));
     },
 

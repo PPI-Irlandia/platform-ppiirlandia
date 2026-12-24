@@ -144,6 +144,10 @@ resources:
         description: Show 2FAuth on the dashboard
       - name: "app:it"
         description: Show the IT panel on the dashboard (role it only, MEM-15)
+      - name: "app:qr"
+        description: Show the QR code app on the dashboard (every role; also checked by qr.ppiirlandia.com)
+      - name: "app:shortlink"
+        description: Show the link shortener on the dashboard (every role; also checked by s.ppiirlandia.com)
   # The IT panel's API at it.ppiirlandia.com (apps/it). Its server also checks
   # the role it, the authenticator app and that it was used at sign-in, on
   # every request. Short tokens: a removed role stops working within
@@ -164,19 +168,34 @@ roles:
   # `permissions:` the role keeps whatever is ticked in the console.
   # Roles decide only which apps someone can open. Membership type (Anggota
   # Biasa / Luar Biasa) is member data, not a role (../docs/member-data.md).
+  #
+  # The QR code app (app:qr, apps/qr) and the link shortener (app:shortlink,
+  # apps/shortlink) are for every role, set here for all five. A new account
+  # waiting for verification has no role, so no tile and neither app.
   - name: student
     description: Active Indonesian students in Ireland
+    permissions:
+      https://platform.ppiirlandia.com/apps: ["app:qr", "app:shortlink"]
   - name: alumni
     description: Former students (limited apps)
-  - name: alumni-network
-    description: Jaringan Alumni, after membership ends (no apps, MEM-08)
     permissions:
-      # Empty on purpose: removes any tick made in the console. Add an alumni
-      # app here only after IT approves it (guardrail MEM-08).
-      https://platform.ppiirlandia.com/apps: []
+      https://platform.ppiirlandia.com/apps: ["app:qr", "app:shortlink"]
+  - name: alumni-network
+    description: Jaringan Alumni, after membership ends (QR app and link shortener only, MEM-08)
+    permissions:
+      # Only the apps IT named for alumni-network (guardrail MEM-08): the QR
+      # code app (IT lead, 23 Dec 2026, task #qr) and the link shortener (IT
+      # lead, 24 Dec 2026, task #shortlink: "Tile for all 5 roles"). This list
+      # also removes any other tick made in the console. Add an app here only
+      # after IT names it.
+      https://platform.ppiirlandia.com/apps: ["app:qr", "app:shortlink"]
       https://it.ppiirlandia.com/api: []
   - name: board
     description: PPI Irlandia board
+    permissions:
+      # app:2fauth was ticked in the console; managed from here since the QR
+      # app, so a console tick on this resource is now removed.
+      https://platform.ppiirlandia.com/apps: ["app:2fauth", "app:qr", "app:shortlink"]
   # Given and removed only in the Logto console, by the IT lead (guardrail
   # MEM-15); the IT panel can never change the roles it or board. The script
   # refuses the IT panel's permissions on any other role, here or in Logto.
@@ -185,9 +204,13 @@ roles:
   - name: it
     description: PPI IT team (IT panel)
     permissions:
-      https://platform.ppiirlandia.com/apps: ["app:it"]
+      https://platform.ppiirlandia.com/apps: ["app:it", "app:qr", "app:shortlink"]
       https://it.ppiirlandia.com/api: ["it:panel"]
 
+# alwaysIssueRefreshToken: Logto gives these apps a refresh token without the
+# scope offline_access. Such a token belongs to the member's Logto session: it
+# stops working when they sign out of any PPI app, so one sign-out ends them
+# all. The apps never ask for offline_access (../../platform/docs/sign-in.md).
 applications:
   - name: PPI Platform
     type: SPA
@@ -198,6 +221,7 @@ applications:
       - https://platform.ppiirlandia.com/
     # Must stay off (apps/platform/docs/access-rules.md).
     allowTokenExchange: false
+    alwaysIssueRefreshToken: true
   - name: PPI Akun
     type: SPA
     description: Consent screen and settings at platform.ppiirlandia.com/akun/
@@ -211,6 +235,7 @@ applications:
     postLogoutRedirectUris:
       - https://platform.ppiirlandia.com/
     allowTokenExchange: false
+    alwaysIssueRefreshToken: true
   - name: PPI IT
     type: SPA
     description: IT panel at it.ppiirlandia.com (role it only)
@@ -222,6 +247,32 @@ applications:
     postLogoutRedirectUris:
       - https://it.ppiirlandia.com/
     allowTokenExchange: false
+    alwaysIssueRefreshToken: true
+  - name: PPI QR
+    type: SPA
+    description: QR code app at qr.ppiirlandia.com (every role)
+    # Asks only for the permission app:qr of PPI Platform apps; the QR code
+    # itself is made in the browser. Its app ID goes into the Cloud Run
+    # setting QR_APP_ID of the service ppi-ie-qr (../../qr/docs/setup.md).
+    redirectUris:
+      - https://qr.ppiirlandia.com/callback
+    postLogoutRedirectUris:
+      - https://qr.ppiirlandia.com/
+    allowTokenExchange: false
+    alwaysIssueRefreshToken: true
+  - name: PPI Shortlink
+    type: SPA
+    description: Link shortener at s.ppiirlandia.com (every role)
+    # Asks only for the permission app:shortlink of PPI Platform apps; the
+    # redirects themselves (s.ppiirlandia.com/<code>) need no sign-in. Its
+    # app ID goes into the Cloud Run setting SHORTLINK_APP_ID of the service
+    # ppi-ie-shortlink (../../shortlink/docs/setup.md).
+    redirectUris:
+      - https://s.ppiirlandia.com/callback
+    postLogoutRedirectUris:
+      - https://s.ppiirlandia.com/
+    allowTokenExchange: false
+    alwaysIssueRefreshToken: true
 
 # Webhooks: Logto calls these addresses after an event. Each call carries the
 # account's profile (name, email, custom data), so only PPI's own services

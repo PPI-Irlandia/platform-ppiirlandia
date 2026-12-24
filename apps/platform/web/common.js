@@ -16,6 +16,7 @@ const GIVE_UP_MS = 90_000;
 const NOT_READY = new Set([502, 503, 504]);
 
 export const MESSAGES = Object.freeze({
+  loading: 'Memuat…', // as in index.html and akun.html
   unreachable: 'Layanan masuk tidak dapat dihubungi. Coba lagi nanti.',
   unavailable: 'Layanan masuk sedang tidak tersedia. Coba lagi nanti.',
   sessionEnded: 'Sesi Anda telah berakhir. Silakan masuk kembali.',

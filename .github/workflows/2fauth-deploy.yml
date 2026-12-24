@@ -1,32 +1,37 @@
-# Deploys apps/2fauth to Cloud Run after a human merges to main.
-# Runs only when apps/2fauth changes, so other apps are never redeployed.
+# Deploys apps/2fauth to Cloud Run. Started by the release workflow
+# (release.yml) after a human merges a change that reaches the service, or by
+# hand: Actions > 2fauth-deploy > Run workflow. Waits for `production` approval.
 # Uses Workload Identity Federation: no Google keys are stored in GitHub.
 # It never changes who may call the service (no --allow-unauthenticated).
 name: 2fauth-deploy
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "apps/2fauth/**"
-      - ".github/workflows/2fauth-deploy.yml"
+  # The release workflow calls this after a merge (one approval for all apps).
+  workflow_call:
+    inputs:
+      wait_for:
+        description: "Comma-separated jobs of the release run that must finish first"
+        type: string
+        default: ""
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: 2fauth-deploy
-  cancel-in-progress: false
-
 jobs:
   deploy:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Longer in a release run: the wait for the SSO and Logto settings counts.
+    timeout-minutes: ${{ inputs.wait_for != '' && 80 || 30 }}
     environment: production
+    # One deploy of this app at a time; a newer one replaces a waiting one.
+    concurrency:
+      group: 2fauth-deploy
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
+      actions: read # the wait step reads this run's job states
     env:
       PROJECT: ${{ vars.GCP_PROJECT_ID }}
       REGION: europe-west1
@@ -35,6 +40,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Release run only: everything was approved with one click; go after
+      # the SSO deploy and the Logto settings (.github/release/wait-for-job.sh).
+      - name: Wait for the jobs that go first
+        if: inputs.wait_for != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAIT_FOR: ${{ inputs.wait_for }}
+        run: |
+          set -eu
+          IFS=','
+          set -f
+          # shellcheck disable=SC2086 # split on commas on purpose
+          sh .github/release/wait-for-job.sh $WAIT_FOR
 
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:

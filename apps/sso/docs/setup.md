@@ -68,8 +68,9 @@ Step 8 adds a second environment, `sso-purge`.
 
 ## 2. First deploy (both services private)
 
-A human merges the pull request, then approves the `sso-deploy` run (it waits
-for `production`). The workflow:
+A human merges the pull request, then approves the `release` run; its
+`sso-deploy` job waits for `production` ([docs/release.md](../../../docs/release.md)).
+The workflow:
 
 1. checks that both services exist and that the admin service is not public,
 2. deploys `ppi-ie-sso`. On its first start it creates Logto's tables
@@ -156,7 +157,7 @@ option B. Do not create the first admin on an address IAP does not protect.
    [`deploy/env.yaml`](../deploy/env.yaml) to exactly that address (the
    other `run.app` address form will be refused with "Misdirected request").
    Both services must have the same value, and the file is shared, so one
-   change covers both. Merge and approve the deploy.
+   change covers both. Merge and approve the release run.
 4. Do the checks of option A step 2 and 3 on the `run.app` address.
 
 If the console was already used with the old address, sign out first. The
@@ -387,6 +388,22 @@ psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/lifecycle-role.sql   # again: 
 
 Then reset the password of `ppi_it_panel` in Neon and copy it only into the
 secret `ppi-ie-it-config`.
+
+### 8e. Link shortener (notice v1.7)
+
+The short links and their role, then the shortener's service:
+[apps/shortlink/docs/setup.md](../../shortlink/docs/setup.md). As `logto`
+with `psql`, in this order (the IT panel and the backup get their rights on
+the new table only when their files run after it):
+
+```sh
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/shortlink.sql
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/it-panel.sql
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/backup-role.sql
+```
+
+Then reset the password of `ppi_shortlink` in Neon and copy it only into the
+secret `ppi-ie-shortlink-config`.
 
 ## 9. Email and branding
 

@@ -331,7 +331,7 @@ class PlatformTests(unittest.TestCase):
                 "type": "SPA",
                 "oidcClientMetadata": {"redirectUris": [f"{PUBLIC_URL}{callback}"], "postLogoutRedirectUris": [f"{PUBLIC_URL}/"]},
                 # Test only (see module docstring). Off in production.
-                "customClientMetadata": {"allowTokenExchange": True},
+                "customClientMetadata": {"allowTokenExchange": True, "alwaysIssueRefreshToken": True},
             })
             self.assertEqual(app["type"], "SPA")  # type: ignore[index]
             return app["id"]  # type: ignore[index,return-value]
@@ -437,7 +437,7 @@ class PlatformTests(unittest.TestCase):
         def authorize(redirect_uri: str) -> tuple[int, str]:
             query = urllib.parse.urlencode({
                 "client_id": S.spa_id, "redirect_uri": redirect_uri, "response_type": "code",
-                "scope": "openid offline_access profile app:2fauth", "resource": S.resource,
+                "scope": "openid profile app:2fauth", "resource": S.resource,
                 "code_challenge": challenge, "code_challenge_method": "S256", "state": "fake-state",
                 "prompt": "consent",
             })
@@ -618,7 +618,7 @@ class PlatformTests(unittest.TestCase):
         self.assertIn(f"connect-src 'self' {ENDPOINT}", headers["content-security-policy"])
         status, _, body = web("/config.json")
         self.assertEqual(json.loads(body), {"endpoint": ENDPOINT, "appId": S.spa_id, "accountAppId": S.akun_id,
-                                            "resource": S.resource, "scopes": ["app:2fauth", "app:it"]})
+                                            "resource": S.resource, "scopes": ["app:2fauth", "app:it", "app:qr", "app:shortlink"]})
         status, headers, body = web("/app.js")
         self.assertEqual(status, 200)
         self.assertGreater(len(body), 10_000)
@@ -631,8 +631,9 @@ class PlatformTests(unittest.TestCase):
         status, _, body = web("/akun.js")
         self.assertEqual(status, 200)
         self.assertGreater(len(body), 10_000)
-        status, _, _ = web("/icons/2fauth.svg")
-        self.assertEqual(status, 200)
+        for icon in ("2fauth", "shortlink"):
+            status, _, _ = web(f"/icons/{icon}.svg")
+            self.assertEqual(status, 200, icon)
         # The PPI logo files reach the image through the "brand" build context.
         for name in ("sky-blue", "coral", "tangerine", "sunshine", "lime", "mint", "teal", "indigo", "violet", "magenta", "pink"):
             status, headers, body = web(f"/brand/ppi-8bit-{name}.svg")

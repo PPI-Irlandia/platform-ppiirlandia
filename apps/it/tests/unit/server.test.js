@@ -22,6 +22,8 @@ before(async () => {
   fake = setup();
   fake.logto.add('newbie000001');
   fake.store.member('newbie000001');
+  fake.logto.add('creator00001', { name: 'Fake Sari', email: 'sari@example.com' });
+  fake.store.link('rapat-umum', { creatorId: 'creator00001', target: 'https://example.com/agenda-rapat' });
   server = startServer({ settings: SETTINGS, panel: fake.panel, files, log: (event, fields) => logged.push({ event, ...fields }) });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -76,13 +78,55 @@ test('unknown paths 404, wrong methods 405, plain http redirects', async () => {
 });
 
 test('every /api route needs a token, even unknown ones', async () => {
-  for (const path of ['/api/session', '/api/pending', '/api/members', '/api/corrections', '/api/changes', '/api/nothing']) {
+  for (const path of ['/api/session', '/api/pending', '/api/members', '/api/corrections', '/api/changes', '/api/links', '/api/nothing']) {
     const res = await fetch(base + path);
     assert.equal(res.status, 401, path);
     assert.equal(res.headers.get('www-authenticate'), 'Bearer');
   }
   const res = await fetch(`${base}/api/approve`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   assert.equal(res.status, 401);
+  const link = await fetch(`${base}/api/link-status`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(link.status, 401);
+});
+
+test('short links: IT only, GET for the list, POST for changes', async () => {
+  fake.logto.add('student00001', { roles: ['student'], totp: true });
+  const notIt = { authorization: `Bearer ${await token('student00001')}` };
+  assert.equal((await fetch(`${base}/api/links`, { headers: notIt })).status, 403);
+  const refusedChange = await fetch(`${base}/api/link-status`, {
+    method: 'POST',
+    headers: { ...notIt, 'content-type': 'application/json', origin: SETTINGS.publicUrl },
+    body: JSON.stringify({ disable: true, reason: 'Spam', items: [{ code: 'rapat-umum' }] }),
+  });
+  assert.equal(refusedChange.status, 403);
+  assert.equal(fake.store.tables.links.get('rapat-umum').disabledAt, null);
+  assert.equal((await fetch(`${base}/api/link-status`, { headers: await auth() })).status, 405);
+  assert.equal((await fetch(`${base}/api/links`, { method: 'POST', headers: await auth() })).status, 405);
+});
+
+test('short links through the API: list, disable, enable; the log has no code, target or reason', async () => {
+  const headers = await auth();
+  const { links } = await (await fetch(`${base}/api/links?q=AGENDA`, { headers })).json();
+  assert.deepEqual(links.map((l) => [l.code, l.creatorName, l.creatorEmail]), [['rapat-umum', 'Fake Sari', 'sari@example.com']]);
+  assert.equal((await post('/api/link-status', { disable: true, reason: 'Spam', items: [{ code: 'rapat-umum' }] }, { origin: 'https://evil.example.com' })).status, 403);
+  assert.equal((await post('/api/link-status', '{}', { 'content-type': 'text/plain' })).status, 415);
+  const bad = await post('/api/link-status', { disable: true, reason: '', items: [{ code: 'rapat-umum' }] });
+  assert.equal(bad.status, 400);
+  assert.deepEqual(await bad.json(), { error: 'bad_reason' });
+  const off = await post('/api/link-status', { disable: true, reason: 'Penipuan berhadiah', items: [{ code: 'rapat-umum' }] });
+  assert.deepEqual(await off.json(), { results: [{ code: 'rapat-umum', result: 'ok' }] });
+  const [listed] = (await (await fetch(`${base}/api/links`, { headers })).json()).links;
+  assert.equal(listed.disabled, true);
+  assert.equal(listed.disabledReason, 'Penipuan berhadiah');
+  const on = await post('/api/link-status', { disable: false, items: [{ code: 'rapat-umum' }] });
+  assert.deepEqual(await on.json(), { results: [{ code: 'rapat-umum', result: 'ok' }] });
+  const { changes } = await (await fetch(`${base}/api/changes`, { headers })).json();
+  assert.deepEqual(changes.slice(0, 2).map((r) => [r.action, r.linkCode, r.userId]), [['enable_link', 'rapat-umum', null], ['disable_link', 'rapat-umum', null]]);
+  assert.deepEqual(logged.filter((e) => e.event === 'panel_change' && e.action === 'linkStatus'),
+    [{ event: 'panel_change', action: 'linkStatus', items: 1, ok: 1 }, { event: 'panel_change', action: 'linkStatus', items: 1, ok: 1 }]);
+  for (const secret of ['rapat-umum', 'agenda-rapat', 'Penipuan', 'creator00001', 'sari@example.com']) {
+    assert.ok(!JSON.stringify(logged).includes(secret), `no ${secret} in the log`);
+  }
 });
 
 test('a token from a sign-in without the authenticator app is refused', async () => {
@@ -129,7 +173,7 @@ test('approve through the API: result per item, log without IDs', async () => {
   const res = await post('/api/approve', { role: 'student', items: [{ userId: 'newbie000001', version: pending.pending[0].version }] });
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { results: [{ userId: 'newbie000001', result: 'ok' }] });
-  const entry = logged.find((e) => e.event === 'panel_change');
+  const entry = logged.find((e) => e.event === 'panel_change' && e.action === 'approve');
   assert.deepEqual(entry, { event: 'panel_change', action: 'approve', items: 1, ok: 1 });
   assert.ok(!JSON.stringify(logged).includes('newbie000001'));
 });

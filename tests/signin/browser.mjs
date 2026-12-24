@@ -1,0 +1,217 @@
+// Headless Chrome for the sign-in end-to-end test (signin.e2e.mjs), driven
+// through Chrome's DevTools protocol over Node's own WebSocket, like
+// apps/sso/tests/render_check.mjs. No packages.
+//
+// Each Browser.person() is a separate browser profile (cookies, localStorage)
+// as one member's device; each tab has its own sessionStorage, as in a real
+// browser. A Tab records every page it showed and every sign-in request
+// (/oidc/auth) it sent, so a test can tell a silent sign-in from a form.
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function findChrome() {
+  const names = process.env.CHROME ? [process.env.CHROME] : ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'];
+  for (const name of names) {
+    try {
+      execFileSync(name, ['--version'], { stdio: 'ignore', timeout: 20_000 });
+      return name;
+    } catch {
+      // try the next one
+    }
+  }
+  throw new Error('no Chrome found (set CHROME or install google-chrome)');
+}
+
+class Cdp {
+  constructor(url) {
+    this.ws = new WebSocket(url);
+    this.nextId = 1;
+    this.pending = new Map();
+    this.listeners = new Set();
+    this.ws.addEventListener('message', (event) => {
+      const msg = JSON.parse(event.data);
+      if (msg.id) {
+        const waiter = this.pending.get(msg.id);
+        if (!waiter) return;
+        this.pending.delete(msg.id);
+        if (msg.error) waiter.reject(new Error(`${waiter.method}: ${msg.error.message}`));
+        else waiter.resolve(msg.result);
+        return;
+      }
+      for (const listener of this.listeners) listener(msg);
+    });
+  }
+
+  open() {
+    return new Promise((resolve, reject) => {
+      this.ws.addEventListener('open', resolve, { once: true });
+      this.ws.addEventListener('error', () => reject(new Error('could not connect to Chrome')), { once: true });
+    });
+  }
+
+  send(method, params = {}, sessionId = undefined) {
+    const id = this.nextId++;
+    this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject, method }));
+  }
+}
+
+export class Tab {
+  constructor(cdp, targetId, sessionId) {
+    this.cdp = cdp;
+    this.targetId = targetId;
+    this.sessionId = sessionId;
+    /** Every page the tab showed (main frame, after redirects). */
+    this.pages = [];
+    /** Every page request (with each redirect hop). */
+    this.requests = [];
+    this.listener = (msg) => {
+      if (msg.sessionId !== sessionId) return;
+      if (msg.method === 'Page.frameNavigated' && !msg.params.frame.parentId) this.pages.push(msg.params.frame.url);
+      if (msg.method === 'Network.requestWillBeSent' && msg.params.type === 'Document') this.requests.push(msg.params.request.url);
+    };
+    cdp.listeners.add(this.listener);
+  }
+
+  send(method, params) {
+    return this.cdp.send(method, params, this.sessionId);
+  }
+
+  /** Sign-in requests sent to Logto's /oidc/auth (not the resume step). */
+  signInRequests(ssoOrigin) {
+    return this.requests.filter((url) => {
+      const u = new URL(url);
+      return u.origin === ssoOrigin && u.pathname === '/oidc/auth';
+    }).length;
+  }
+
+  /** Pages of Logto the person saw (sign-in form, code entry, ...). */
+  logtoPages(ssoOrigin) {
+    return this.pages.filter((url) => url.startsWith(`${ssoOrigin}/`));
+  }
+
+  go(url) {
+    return this.send('Page.navigate', { url });
+  }
+
+  /** Runs `expression` in the page (awaits a promise) and returns its value. */
+  async eval(expression) {
+    const { result, exceptionDetails } = await this.send('Runtime.evaluate', {
+      expression, returnByValue: true, awaitPromise: true,
+    });
+    if (exceptionDetails) {
+      throw new Error(exceptionDetails.exception?.description?.split('\n')[0] ?? exceptionDetails.text);
+    }
+    return result.value;
+  }
+
+  /** Waits until `expression` is truthy in the page; returns its value. */
+  async waitFor(expression, what, timeoutMs = 90_000) {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      try {
+        const value = await this.eval(expression);
+        if (value) return value;
+      } catch {
+        // between two pages: no document to ask yet
+      }
+      if (Date.now() > deadline) {
+        const where = await this.eval('location.href').catch(() => '?');
+        const text = await this.eval('document.body ? document.body.innerText.slice(0, 300) : ""').catch(() => '');
+        throw new Error(`${what}: not reached in ${timeoutMs / 1000}s. At ${where}\nPage text: ${text}\nPages: ${this.pages.join(' -> ')}`);
+      }
+      await sleep(250);
+    }
+  }
+
+  async front() {
+    await this.send('Page.bringToFront');
+  }
+
+  async close() {
+    this.cdp.listeners.delete(this.listener);
+    await this.cdp.send('Target.closeTarget', { targetId: this.targetId }).catch(() => {});
+  }
+}
+
+class Person {
+  constructor(cdp, contextId) {
+    this.cdp = cdp;
+    this.contextId = contextId;
+  }
+
+  /** A new tab (fresh sessionStorage) on `url`. */
+  async open(url) {
+    const { targetId } = await this.cdp.send('Target.createTarget', { url: 'about:blank', browserContextId: this.contextId });
+    const { sessionId } = await this.cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    const tab = new Tab(this.cdp, targetId, sessionId);
+    await tab.send('Page.enable');
+    await tab.send('Network.enable');
+    await tab.go(url);
+    return tab;
+  }
+
+  async close() {
+    await this.cdp.send('Target.disposeBrowserContext', { browserContextId: this.contextId }).catch(() => {});
+  }
+}
+
+export class Browser {
+  /** `domain`: Chrome resolves *.<domain> to 127.0.0.1. `origins`: http://
+   * test origins Chrome treats as secure (the Logto SDK needs Web Crypto). */
+  static async start({ domain, origins }) {
+    const chrome = findChrome();
+    const profile = await mkdtemp(path.join(tmpdir(), 'ppi-signin-'));
+    const proc = spawn(chrome, [
+      '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+      // CI runners have no user namespaces for Chrome's sandbox; this Chrome
+      // opens only the local test containers.
+      '--no-sandbox',
+      '--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable',
+      '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+      `--host-resolver-rules=MAP *.${domain} 127.0.0.1`,
+      `--unsafely-treat-insecure-origin-as-secure=${origins.join(',')}`,
+      'about:blank',
+    ], { stdio: 'ignore' });
+    let port;
+    for (let i = 0; i < 100 && !port; i++) {
+      await sleep(200);
+      port = await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8').catch(() => undefined);
+    }
+    if (!port) {
+      proc.kill('SIGKILL');
+      throw new Error('Chrome did not start');
+    }
+    const [number, wsPath] = port.trim().split('\n');
+    const cdp = new Cdp(`ws://127.0.0.1:${number}${wsPath}`);
+    await cdp.open();
+    return new Browser(cdp, proc, profile);
+  }
+
+  constructor(cdp, proc, profile) {
+    this.cdp = cdp;
+    this.proc = proc;
+    this.profile = profile;
+  }
+
+  /** A new person: an empty browser profile. */
+  async person() {
+    const { browserContextId } = await this.cdp.send('Target.createBrowserContext');
+    return new Person(this.cdp, browserContextId);
+  }
+
+  async close() {
+    try {
+      this.cdp.ws.close();
+    } catch {
+      // already closed
+    }
+    this.proc.kill('SIGKILL');
+    await sleep(300);
+    await rm(this.profile, { recursive: true, force: true });
+  }
+}

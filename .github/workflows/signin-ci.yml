@@ -1,0 +1,58 @@
+# Sign-in across the member apps (platform, account pages, QR app, IT panel)
+# in headless Chrome against the pinned Logto: tests/signin. Runs when one of
+# the apps, the Logto settings or runtime they sign in with, or the test
+# changes, and weekly on main. Made-up data only; deploys nothing.
+name: signin-ci
+
+on:
+  pull_request:
+    paths:
+      - "apps/platform/**"
+      - "apps/qr/**"
+      - "apps/it/**"
+      - "apps/sso/config/logto.yaml"
+      - "apps/sso/deploy/**"
+      - "apps/sso/scripts/render_env.sh"
+      - "apps/sso/runtime/**"
+      - "apps/sso/sql/ppi-members.sql"
+      - "apps/sso/sql/it-panel.sql"
+      - "apps/sso/sql/shortlink.sql"
+      - "assets/brand/**"
+      - "tests/signin/**"
+      - ".github/workflows/signin-ci.yml"
+  schedule:
+    - cron: "17 7 * * 1" # Mondays 07:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signin-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Node version from the platform's Dockerfile
+        id: node
+        run: |
+          set -eu
+          version="$(sed -n 's#^FROM docker.io/library/node:\([0-9.]*\)-.*#\1#p' apps/platform/Dockerfile | sort -u)"
+          [ "$(printf '%s\n' "$version" | wc -l)" = 1 ] || { echo "Both stages must use the same Node image"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+      - name: Syntax and shell scripts
+        run: |
+          node --check tests/signin/browser.mjs
+          node --check tests/signin/signin.e2e.mjs
+          shellcheck tests/signin/run.sh
+      - name: Sign-in end to end (headless Chrome, Logto, fake data only)
+        run: sh tests/signin/run.sh

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Buat Kode QR · PPI Irlandia</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" type="image/svg+xml" href="/brand/ppi-8bit-sky-blue.svg">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Buat Kode QR</h1>
+    <nav>
+      <a href="https://platform.ppiirlandia.com">Kembali ke platform</a>
+      <button id="sign-out" type="button" hidden>Keluar</button>
+    </nav>
+  </header>
+  <main>
+    <section id="gate" class="gate"><p role="status">Memuat…</p></section>
+    <div id="app" hidden>
+      <section class="card">
+        <form id="make" novalidate>
+          <label for="link">Link</label>
+          <input id="link" name="link" type="url" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" required aria-describedby="link-error">
+          <p id="link-error" class="error" role="alert" hidden></p>
+          <label for="name">Nama QR (opsional)</label>
+          <input id="name" name="name" type="text" maxlength="60" autocomplete="off" aria-describedby="name-help">
+          <p id="name-help" class="help">Maks. 60 karakter. Kosong = nama domain link.</p>
+          <div class="switch">
+            <input id="with-logo" name="with-logo" type="checkbox" role="switch" checked>
+            <label for="with-logo">Logo PPI di tengah</label>
+          </div>
+          <button type="submit" class="primary">Buat QR</button>
+        </form>
+      </section>
+
+      <section id="result" class="card result" aria-live="polite" hidden>
+        <canvas id="preview" role="img" width="1" height="1"></canvas>
+        <p id="result-name" class="result-name"></p>
+        <p id="result-link" class="result-link"></p>
+        <div class="actions">
+          <button id="png" type="button" class="primary">Unduh PNG</button>
+          <button id="svg" type="button">Unduh SVG</button>
+          <button id="share" type="button" hidden>Bagikan</button>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="history-title">
+        <h2 id="history-title">Riwayat</h2>
+        <p class="help">Riwayat hanya disimpan di perangkat ini.</p>
+        <input id="search" type="search" placeholder="Cari nama atau link" aria-label="Cari nama atau link" autocomplete="off">
+        <ul id="history-list" class="history"></ul>
+        <p id="history-empty" class="empty">Belum ada riwayat.</p>
+        <button id="clear" type="button" hidden>Hapus riwayat</button>
+      </section>
+    </div>
+
+    <dialog id="confirm" aria-labelledby="confirm-text">
+      <p id="confirm-text">Hapus semua riwayat di perangkat ini?</p>
+      <div class="actions">
+        <button id="confirm-yes" type="button" class="primary">Hapus riwayat</button>
+        <button id="confirm-no" type="button">Batal</button>
+      </div>
+    </dialog>
+
+    <dialog id="rename" aria-labelledby="rename-label">
+      <label id="rename-label" for="rename-name">Nama QR (opsional)</label>
+      <input id="rename-name" type="text" maxlength="60" autocomplete="off" aria-describedby="rename-help">
+      <p id="rename-help" class="help">Maks. 60 karakter. Kosong = nama domain link.</p>
+      <div class="actions">
+        <button id="rename-yes" type="button" class="primary">Ganti nama</button>
+        <button id="rename-no" type="button">Batal</button>
+      </div>
+    </dialog>
+  </main>
+  <noscript><p>Halaman ini memerlukan JavaScript untuk proses masuk.</p></noscript>
+</body>
+</html>

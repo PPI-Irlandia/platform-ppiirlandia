@@ -3,7 +3,7 @@
 // tests/unit/notice.test.js can check them without a browser.
 //
 // Shape and rules: apps/sso/docs/member-data.md, sections 1a, 1b and 2.
-// Wording shown to members: apps/sso/docs/privacy-notice/v1.5.md (B1, B3, C,
+// Wording shown to members: apps/sso/docs/privacy-notice/v1.7.md (B1, B3, C,
 // D), word for word.
 //
 // customData is what the member says, never proof (anyone can send their own
@@ -14,7 +14,7 @@
 
 /** The privacy notice version the pages show. Raise it only together with
  * new approved wording (guardrail MEM-01). */
-export const NOTICE_VERSION = '1.5';
+export const NOTICE_VERSION = '1.7';
 
 /**
  * Optional data (consent, GDPR 6(1)(a), MEM-02). `since`: the notice
@@ -87,6 +87,10 @@ export const PLATFORM_SCOPES_KEY = 'ppi-platform:scopes';
 /** Browser storage key of the account pages: the scopes asked for at
  * sign-in, to sign in again when they change (no personal data). */
 export const ACCOUNT_SCOPES_KEY = 'ppi-akun:scopes';
+/** sessionStorage keys of web/signin.js: the page to open after the sign-in
+ * and when the tab last went to Logto (no personal data). */
+export const PLATFORM_SIGNIN_KEY = 'ppi-platform:signin';
+export const ACCOUNT_SIGNIN_KEY = 'ppi-akun:signin';
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 

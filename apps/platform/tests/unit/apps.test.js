@@ -20,6 +20,19 @@ test('the committed apps.json and icons are valid', () => {
   const it = apps.find((a) => a.id === 'it');
   assert.equal(it.permission, 'app:it');
   assert.equal(it.url, 'https://it.ppiirlandia.com/');
+  // The QR code app: every role holds app:qr (sso/config).
+  const qr = apps.find((a) => a.id === 'qr');
+  assert.equal(qr.permission, 'app:qr');
+  assert.equal(qr.name, 'Kode QR');
+  assert.equal(qr.description, 'Buat kode QR dengan logo PPI');
+  assert.equal(qr.url, 'https://qr.ppiirlandia.com/');
+  // The link shortener: every role holds app:shortlink (sso/config), and
+  // s.ppiirlandia.com checks it again.
+  const shortlink = apps.find((a) => a.id === 'shortlink');
+  assert.equal(shortlink.permission, 'app:shortlink');
+  assert.equal(shortlink.name, 'Link Pendek');
+  assert.equal(shortlink.description, 'Buat link pendek s.ppiirlandia.com');
+  assert.equal(shortlink.url, 'https://s.ppiirlandia.com/');
 });
 
 test('permission is always app:<id>', () => {

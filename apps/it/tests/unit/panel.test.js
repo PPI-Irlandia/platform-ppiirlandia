@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { correctionValue, isUniversityEmail, managedRole, MAX_CHANGES, PanelError } from '../../server/panel.js';
+import { correctionValue, isUniversityEmail, linkReason, managedRole, MAX_CHANGES, PanelError } from '../../server/panel.js';
 import { setup, token } from './fakes.js';
 
 const ME = 'itadmin00001';
@@ -333,5 +333,122 @@ describe('change log', () => {
     assert.equal(row.actor, 'Fake IT Admin');
     assert.equal(row.member, null);
     await refused(panel.changes({ userId: "x' or 1=1" }), 400, 'bad_request');
+  });
+});
+
+describe('short links (#shortlink)', () => {
+  function withLinks() {
+    const ctx = setup();
+    ctx.logto.add('creator00001', { name: 'Fake Sari', email: 'sari@example.com' });
+    ctx.store.link('rapat-umum', { creatorId: 'creator00001', target: 'https://example.com/Agenda', clicks: 7 });
+    ctx.store.link('abc123', { creatorId: 'gone00000001' }); // account deleted in Logto, row not yet set null
+    ctx.store.link('orphan', { creatorId: null }); // creator_id set null after the account was deleted
+    ctx.store.link('dihapus', { target: null, createdAt: null, clicks: null }); // deleted: only the code is kept
+    return ctx;
+  }
+
+  test('list: links that are not deleted, newest first, with the creator\'s name and email', async () => {
+    const { panel } = withLinks();
+    const list = await panel.links('');
+    assert.deepEqual(list.map((l) => l.code), ['orphan', 'abc123', 'rapat-umum']);
+    const rapat = list.find((l) => l.code === 'rapat-umum');
+    assert.deepEqual(rapat, {
+      code: 'rapat-umum',
+      target: 'https://example.com/Agenda',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      clicks: 7,
+      disabled: false,
+      disabledAt: null,
+      disabledReason: null,
+      creatorName: 'Fake Sari',
+      creatorEmail: 'sari@example.com',
+      creatorDeleted: false,
+    });
+    for (const code of ['abc123', 'orphan']) {
+      const l = list.find((x) => x.code === code);
+      assert.equal(l.creatorDeleted, true, code);
+      assert.equal(l.creatorName, null);
+      assert.equal(l.creatorEmail, null);
+      assert.ok(!('creatorId' in l), 'the page never gets the creator ID');
+    }
+  });
+
+  test('search by part of the code or the target, any case', async () => {
+    const { panel } = withLinks();
+    assert.deepEqual((await panel.links('RAPAT')).map((l) => l.code), ['rapat-umum']);
+    assert.deepEqual((await panel.links('agenda')).map((l) => l.code), ['rapat-umum']);
+    assert.deepEqual((await panel.links('dihapus')).map((l) => l.code), []);
+  });
+
+  test('disable with a reason, then enable again: both logged with the code only', async () => {
+    const { panel, store } = withLinks();
+    assert.deepEqual(await panel.linkStatus(ME, { disable: true, reason: '  Spam penipuan  ', items: [{ code: 'rapat-umum' }] }),
+      [{ code: 'rapat-umum', result: 'ok' }]);
+    const l = store.tables.links.get('rapat-umum');
+    assert.equal(l.disabledReason, 'Spam penipuan');
+    assert.notEqual(l.disabledAt, null);
+    assert.equal(l.target, 'https://example.com/Agenda', 'the target never changes');
+    assert.deepEqual(await panel.linkStatus(ME, { disable: false, items: [{ code: 'rapat-umum' }] }), [{ code: 'rapat-umum', result: 'ok' }]);
+    assert.equal(store.tables.links.get('rapat-umum').disabledAt, null);
+    assert.equal(store.tables.links.get('rapat-umum').disabledReason, null);
+    const rows = store.tables.changes.map(({ id, at, ...rest }) => rest);
+    assert.deepEqual(rows, [
+      { actorId: ME, userId: null, action: 'disable_link', field: null, oldValue: null, newValue: null, linkCode: 'rapat-umum' },
+      { actorId: ME, userId: null, action: 'enable_link', field: null, oldValue: null, newValue: null, linkCode: 'rapat-umum' },
+    ]);
+    assert.ok(!JSON.stringify(store.tables.changes).includes('Spam'), 'the reason is not in the change log');
+    const [newest] = await panel.changes();
+    assert.equal(newest.linkCode, 'rapat-umum');
+    assert.equal(newest.member, null);
+  });
+
+  test('already as asked: unchanged, nothing logged', async () => {
+    const { panel, store } = withLinks();
+    assert.deepEqual(await panel.linkStatus(ME, { disable: false, items: [{ code: 'rapat-umum' }] }), [{ code: 'rapat-umum', result: 'unchanged' }]);
+    store.link('mati', { disabledAt: '2026-12-02', disabledReason: 'Spam' });
+    assert.deepEqual(await panel.linkStatus(ME, { disable: true, reason: 'Lagi', items: [{ code: 'mati' }] }), [{ code: 'mati', result: 'unchanged' }]);
+    assert.equal(store.tables.links.get('mati').disabledReason, 'Spam');
+    assert.equal(store.tables.changes.length, 0);
+  });
+
+  test('a deleted or unknown link: not found, nothing logged', async () => {
+    const { panel, store } = withLinks();
+    const results = await panel.linkStatus(ME, { disable: true, reason: 'Spam', items: [{ code: 'dihapus' }, { code: 'tidak-ada' }] });
+    assert.deepEqual(results, [{ code: 'dihapus', result: 'not_found' }, { code: 'tidak-ada', result: 'not_found' }]);
+    assert.equal(store.tables.links.get('dihapus').target, null, 'a deleted link stays deleted');
+    assert.equal(store.tables.changes.length, 0);
+  });
+
+  test('bad codes, reasons and bodies are refused', async () => {
+    const { panel, store } = withLinks();
+    for (const code of ['Rapat-Umum', 'ab', '-abc', 'abc-', 'a'.repeat(31), "x' or 1=1", 42, null]) {
+      assert.deepEqual(await panel.linkStatus(ME, { disable: true, reason: 'Spam', items: [{ code }] }), [{ code: null, result: 'bad_request' }], String(code));
+    }
+    for (const reason of [undefined, null, '', '   ', 'x'.repeat(201), 'baris\nkedua', 'tab\there', 5]) {
+      await refused(panel.linkStatus(ME, { disable: true, reason, items: [{ code: 'rapat-umum' }] }), 400, 'bad_reason');
+    }
+    await refused(panel.linkStatus(ME, { disable: false, reason: 'Spam', items: [{ code: 'rapat-umum' }] }), 400, 'bad_request');
+    await refused(panel.linkStatus(ME, { disable: 'yes', items: [{ code: 'rapat-umum' }] }), 400, 'bad_request');
+    await refused(panel.linkStatus(ME, { disable: true, reason: 'Spam', items: [] }), 400, 'bad_request');
+    const many = Array.from({ length: MAX_CHANGES + 1 }, (_, i) => ({ code: `kode${i}` }));
+    await refused(panel.linkStatus(ME, { disable: true, reason: 'Spam', items: many }), 400, 'too_many');
+    assert.equal(store.tables.changes.length, 0);
+    assert.equal(store.tables.links.get('rapat-umum').disabledAt, null);
+  });
+
+  test('reasons: trimmed, 1 to 200 characters (emoji count as one), one line', () => {
+    assert.equal(linkReason(' Spam '), 'Spam');
+    assert.equal(linkReason('🙂'.repeat(200)), '🙂'.repeat(200));
+    assert.equal(linkReason('🙂'.repeat(201)), null);
+    assert.equal(linkReason('x'.repeat(200)), 'x'.repeat(200));
+    assert.equal(linkReason('a\u007fb'), null);
+  });
+
+  test('Neon cannot commit: nothing saved, the result says failed', async () => {
+    const { panel, store } = withLinks();
+    store.commitFails = true;
+    assert.deepEqual(await panel.linkStatus(ME, { disable: true, reason: 'Spam', items: [{ code: 'rapat-umum' }] }), [{ code: 'rapat-umum', result: 'failed' }]);
+    assert.equal(store.tables.links.get('rapat-umum').disabledAt, null);
+    assert.equal(store.tables.changes.length, 0);
   });
 });

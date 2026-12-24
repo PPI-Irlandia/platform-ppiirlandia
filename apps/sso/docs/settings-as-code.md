@@ -3,20 +3,24 @@
 Logto's apps, API resources and permissions, roles, sign-in page
 settings and Account API switches are written in [`config/logto.yaml`](../config/logto.yaml). A change
 is a pull request: reviewed, tested, merged, then applied by the
-`sso-config` workflow after approval. Anyone (the builder too) can propose a
-change; only a human merges and approves it.
+`release` workflow after approval ([docs/release.md](../../../docs/release.md)).
+Anyone (the builder too) can propose a change; only a human merges and
+approves it.
 
 ```
 pull request ─> CI (tests, file check) ─> human merges
-   ─> sso-config "check": approve ─> run summary shows what would change
-   ─> sso-config "apply": approve only if the check looks right ─> Logto updated
+   ─> release "preview" (sso-config check, no approval)
+        ─> run summary shows what would change
+   ─> one approval in production, only if the preview looks right
+        ─> sso-deploy (if it changed too) ─> "sso-config apply" ─> Logto updated
+        ─> then the app deploys of the same merge
 ```
 
 ## What it manages, and what never
 
 | In `logto.yaml` | Never (stays in the console) |
 | --- | --- |
-| Apps of type SPA, Traditional, Native: name, description, redirect and sign-out URIs, CORS origins, token exchange | Users, their roles, their data, activity logs |
+| Apps of type SPA, Traditional, Native: name, description, redirect and sign-out URIs, CORS origins, token exchange, "Always issue refresh token" (SPA and Traditional) | Users, their roles, their data, activity logs |
 | API resources, their permissions and token lifetime | Secrets of apps, the Brevo SMTP key, connectors ([email.md](email.md)) |
 | User roles, their descriptions, and (if listed) their permissions | Machine-to-machine apps and roles, Logto's own Management API |
 | Sign-in page: sign-in mode, privacy and terms links, logo and favicon, colours, custom CSS (no external files), languages, sign-in and sign-up methods | Admin console accounts, MFA, IAP |
@@ -33,8 +37,11 @@ Rules the script enforces:
   takes it away from every member who has it.
 - **Role permissions** are compared only for the API resources listed under
   that role. A role without `permissions:` keeps whatever is ticked in the
-  console. Today only `alumni-network` lists them, with an empty list, so it
-  opens no app (MEM-08); the other roles' ticks stay a console job
+  console. Today all five roles list them, so every app tick on the
+  dashboard's resource comes from the file: every role has the QR app
+  (`app:qr`) and the link shortener (`app:shortlink`), board also
+  `app:2fauth`, it also `app:it` and `it:panel`, and `alumni-network` only
+  the QR app and the link shortener, which IT named for it (MEM-08)
   ([access-rules.md](../../platform/docs/access-rules.md)).
 - **Account API:** every field the file does not name is set to `Off`, also
   fields a newer Logto adds. Only `customData` and `email` may be anything
@@ -58,11 +65,11 @@ Rules the script enforces:
   the script **stops** if a role the file does not list is a default role:
   every new account would get it (MEM-14).
 - App settings the file does not mention (for example refresh-token
-  settings) are kept.
+  rotation) are kept.
 - Things are matched **by name** (apps, roles) or **API identifier**
   (resources). A name in the file that does not match the console exactly
-  shows as a new item (`+`) in the check. Do not approve the apply then: fix
-  the name in the file first.
+  shows as a new item (`+`) in the check. Do not approve the release then
+  (reject it): fix the name in the file first.
 - The script refuses a bad file before it calls Logto (unknown settings,
   `http://` addresses, duplicates, permissions that do not exist, ...).
 - It never prints the secret, the access token, Logto's error messages
@@ -84,18 +91,42 @@ Rules the script enforces:
    Put the secret nowhere else: not in the repo, chat, Secret Manager or the
    bot server.
 3. First run: **Actions** > `sso-config` > **Run workflow** on `main`, mode
-   `check`. Approve it and read the run's summary page. If it shows changes
+   `check`, and read the run's summary page. If it shows changes
    you did not expect (for example `+ application "PPI Platform"` because
    the console name is different), fix `logto.yaml` in a pull request first.
 
 **Risk.** Logto OSS has no narrower key: the `Logto Management API access`
-role can change every setting and every account. That is why the secret
+role can change every setting and every account. That is why this secret
 lives only in the `production` environment, where every run waits for a
-reviewer, and why the script itself only changes the items listed above.
+reviewer (the preview has its own, optional one: below), and why the script itself only changes the items listed above.
 If the secret may have leaked: delete it in the console (app
 `ppi-config-ci` > **Endpoints & Credentials**), make a new one and replace
 `SSO_CONFIG_APP_SECRET`. To turn the whole thing off, delete the app
 `ppi-config-ci`.
+
+### The automatic preview
+
+The release run's preview (sso-config **check**) runs without approval in
+the GitHub environment **`sso-preview`** (no reviewers, deployment branches:
+`main` only). It only reads Logto (`sync.mjs --check`) and only runs from
+`main`, after a reviewed merge.
+
+- **Without secrets in `sso-preview`**: the preview shows the change to
+  `logto.yaml` in the merge, not a live comparison, and the apply always
+  runs after approval (it changes nothing if Logto already matches).
+- **With a live preview**: create a **separate** Machine-to-Machine app,
+  `ppi-config-preview`, with the same `Logto Management API access` role,
+  and put its App ID and secret in `sso-preview` as `SSO_CONFIG_APP_ID` and
+  `SSO_CONFIG_APP_SECRET`. Never reuse the `production` secret there.
+
+**Risk of the live preview.** Logto OSS has no read-only key: the preview
+app's secret can change every setting and every account, the same as
+`ppi-config-ci`. In `sso-preview` it is used without a reviewer's click, so
+any workflow merged to `main` that names this environment could use it. A
+separate app does not make it weaker, but it can be deleted on its own
+(**Applications** > `ppi-config-preview` > delete) without stopping apply,
+and its use shows in Logto under its own name. If that risk is not
+acceptable, leave `sso-preview` without secrets.
 
 ## Making a change
 
@@ -125,7 +156,8 @@ remove:
 ```
 
 CI checks the file on every pull request (`node sync.mjs --validate`). After
-the merge, approve the `check` job, read its summary, then approve `apply`.
+the merge, read the release run's **preview** summary, then approve the run
+(one click for the apply and the app deploys of the same merge).
 If Logto is cold (about 30 s to start), the script waits up to 90 s.
 
 Run by hand (IT, with the two values in the environment, never on the bot

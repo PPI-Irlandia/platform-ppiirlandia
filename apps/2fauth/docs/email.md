@@ -11,7 +11,7 @@ test email. Nothing else.
 | Certificate check | on (`MAIL_VERIFY_SSL_PEER=true`) | `deploy/env.yaml` |
 | From | `PPI Irlandia <noreply@ppiirlandia.com>` | `deploy/env.yaml` |
 | SMTP login | `MAIL_USERNAME` (not a secret: useless without the SMTP key) | `deploy/env.yaml` |
-| SMTP key | `MAIL_PASSWORD` | Secret Manager (`ppi-ie-2fauth-mail-password`) |
+| SMTP key | `MAIL_PASSWORD` | Secret Manager (`ppi-ie-2fauth-config`, JSON key `mailPassword`) |
 
 `ppiirlandia.com` is authenticated in Brevo and the sender exists.
 
@@ -73,6 +73,7 @@ there, including the required Cloud Run request log exclusion
 Use an EU-hosted SMTP provider with a data processing agreement and click
 tracking turned off if possible. Change `MAIL_URL` (keep
 `require_tls=true`) and `MAIL_USERNAME` in `deploy/env.yaml`, add a new
-version of the `MAIL_PASSWORD` secret and pin it in `deploy/secrets.txt`,
+version of `ppi-ie-2fauth-config` with only `mailPassword` changed (see
+[setup.md](setup.md#secrets-secret-manager)) and pin it in `deploy/secrets.txt`,
 update [data-map.md](data-map.md),
 then send the admin test email from the admin settings.

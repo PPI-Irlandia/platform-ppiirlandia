@@ -11,7 +11,7 @@ alumni-network, board) may use. The member data model shared by all apps:
 
 > **Before any real member data** (see [README](../README.md#blockers-before-any-real-member-data)):
 >
-> 1. ~~Lawful basis~~: decided in the approved notice (now v1.5), below.
+> 1. ~~Lawful basis~~: decided in the approved notice (now v1.7; section 3 gained the short links in v1.7), below.
 > 2. ~~Privacy notice~~: the newest version is live at
 >    `https://sso.ppiirlandia.com/ppi/privacy`, each version at
 >    `/ppi/privacy/v<version>` ([runtime/privacy/](../runtime/privacy/),
@@ -28,12 +28,13 @@ alumni-network, board) may use. The member data model shared by all apps:
 > - the import of initial data, by the IT lead only (MEM-13; tool:
 >   [tools/import/](../tools/import/README.md)).
 
-## Lawful basis (privacy notice v1.5, §3)
+## Lawful basis (privacy notice v1.7, §3)
 
 | Data | Basis |
 | --- | --- |
 | Name, campus email, university, study level, expected graduation, programme length (under 1 year / 1 year or more, notice v1.5), membership status and role, sign-in activity log | Legitimate interest of the association (GDPR 6(1)(f)); the member confirms reading the notice, never "agrees" (MEM-02) |
 | Alternative email (optional, e.g. Gmail), to sign in and to be contacted, also after graduating | Legitimate interest (GDPR 6(1)(f)) |
+| Short links the member makes (code, target, time made, click count) and the creator's account ID, to run `s.ppiirlandia.com`, show "Link saya" and prevent misuse (since v1.7) | Legitimate interest (GDPR 6(1)(f)) |
 | Phone number (to be contacted about activities and account verification, since v1.2), county of residence, Jaringan Alumni status | Consent (GDPR 6(1)(a)): separate unticked box each, stored with notice version and time, withdrawable in Settings. Phone consents given under v1.0 or v1.1 are asked again, because the purpose grew |
 
 Organisation basis: AD Pasal 18, ART Pasal 4 and 21. Never collected:
@@ -56,6 +57,7 @@ passwords).
 | Official consent record: choice, given or withdrawn, notice version, device time, recorded time | Members | `ppi.member_consents` | Proof of consent (GDPR 7(1)) | With the account |
 | IT change log: who (the IT member's account ID), for which member, what (action, field, old and new value), when. One row per change IT makes in the IT panel or by SQL ([corrections.md](corrections.md)). *Defined in [`sql/it-panel.sql`](../sql/it-panel.sql)* | Members (the member changed), IT members (who changed it) | `ppi.it_changes` | IT stays accountable for every change (MEM-15, notice v1.4) | **1 year** (lifecycle job). When the member's account is deleted, the member is taken out of the row at once (member ID, old and new value); who, what and when stay for the year |
 | Sign-up alert list: the account ID and when its one Discord alert went out ([signup-alert.md](../../it/docs/signup-alert.md)). *Defined in [`sql/it-panel.sql`](../sql/it-panel.sql)* | Members who signed up | `ppi.signup_alerts` | Alert the verifiers once per new sign-up waiting for verification, never twice | With the account (deleted with it, database key) |
+| Short links: code, target, time made, click count (a number only: no IP address or visitor data), the creator's account ID, and the IT panel's disabled time and reason ([member-data.md](member-data.md) section 3a). *Defined in [`sql/shortlink.sql`](../sql/shortlink.sql)* | Members who make short links | `shortlink.links` | Running `s.ppiirlandia.com`, "Link saya", preventing misuse (notice v1.7) | **Until the member deletes the link**; then only the code stays, so it is never reused. When the account is deleted, the creator ID goes at once (database key) and the link keeps working |
 | Anonymous statistics: university, study level, graduation year (empty when unknown), county (only with consent); one row added by the lifecycle job for each account it deletes | Nobody (no link back) | `ppi.member_stats` | Organisation statistics (MEM-11) | Permanent |
 | Admin: username, password hash | Admin | `users` (tenant `admin`) | Console sign-in | Until deleted |
 | Activity log: event, time, **IP address, browser (user agent), email** for code requests and sign-ins | Members, admin, anyone trying to sign in | `logs` | Security monitoring and support (SEC-17). [Recorded GDPR-07 exception](../../../GUARDRAIL-EXCEPTIONS.md#gdpr-07-logto-activity-log-in-the-database) | **30 days** (daily purge) |
@@ -83,7 +85,7 @@ that sign sign-in tokens and the Brevo SMTP key ([backup-plan.md](backup-plan.md
 
 | Where | What | Kept for |
 | --- | --- | --- |
-| Cloud Run request logs (IP, full URL, browser) | Every request (SSO, platform and IT panel) | **Not kept**: excluded before the service is public ([setup.md](setup.md) step 5) |
+| Cloud Run request logs (IP, full URL, browser) | Every request (SSO, platform, IT panel and link shortener) | **Not kept**: excluded before the service is public ([setup.md](setup.md) step 5) |
 | Cloud Logging, app output | Start-up and error messages. `run.js` removes Logto's request lines, email addresses and the base-role password before they are written | Bucket default (30 days). Treat as personal data: an unexpected error could still contain some |
 | GitHub Actions | `sso-log-purge`: only the number of deleted rows. `sso-config`: names of apps, roles, permissions and sign-in settings, never users, secrets or Logto's error messages. `sso-backup`: the backup file name and size | GitHub's default (90 days) |
 
@@ -102,9 +104,11 @@ that sign sign-in tokens and the Brevo SMTP key ([backup-plan.md](backup-plan.md
 | `ppi-config-ci` app (GitHub Actions, `sso-config`) | Logto Management API, all of it (Logto OSS has no narrower key). The script only reads and changes apps, API resources, roles, sign-in and Account API settings, never users ([settings-as-code.md](settings-as-code.md)) | `SSO_CONFIG_APP_SECRET`, only in the `production` environment; every run needs a reviewer |
 | `ppi_member_data` role (Neon) | The five `ppi` tables only (no delete of members, consents only added), never Logto's tables. Password reset by the admin session only when a tool needs it ([`sql/ppi-members.sql`](../sql/ppi-members.sql)) | Connection string, held only where it is used |
 | IT panel (`it.ppiirlandia.com`, Cloud Run `ppi-ie-it`, [apps/it](../../it/README.md)): accounts with the role `it` and an authenticator app (MEM-15) | Lists waiting sign-ups and members (name, sign-in email, roles, `ppi.members` fields; never phone, county or `custom_data`), pending corrections and the change log. Gives and removes only `student`, `alumni`, `alumni-network`; sets verification, eligibility, membership type and override, and the four study fields of a correction. Never deletes accounts, never touches `it` or `board`, at most 10 changes per action, never the IT member's own account. Its server uses a machine-to-machine Logto app (Management API, all of it; the panel's code allows only those calls) and the `ppi_it_panel` role ([`sql/it-panel.sql`](../sql/it-panel.sql)) | Secret Manager secret `ppi-ie-it-config`, readable only by the service account `ppi-ie-it` |
+| Link shortener (`s.ppiirlandia.com`, Cloud Run `ppi-ie-shortlink`, [apps/shortlink](../../shortlink)): every member with `app:shortlink` (all five roles) | Their own links only, through their sign-in. Its server uses the `ppi_shortlink` role: reads `shortlink.links`, adds links (code, target, creator), counts clicks, deletes a member's own link (keeping the code); never disables or re-enables links, never Logto's tables or `ppi` ([`sql/shortlink.sql`](../sql/shortlink.sql)) | Secret Manager secret `ppi-ie-shortlink-config`, readable only by the service account `ppi-ie-shortlink` |
+| IT panel, short links (notice v1.7 section 5) | Every link that is not deleted, with the creator's name and sign-in email; disables a misused link with a reason and enables it again, each logged in `ppi.it_changes`. Never changes a target, never adds or deletes links (`ppi_it_panel`, [`sql/it-panel.sql`](../sql/it-panel.sql)) | As the IT panel above |
 | KPU import tool, run by the IT lead on their own computer (MEM-13) | With a temporary Logto app (deleted the same day): finds, creates and names accounts, adds `student` / `alumni`; with `ppi_member_data`: the `ppi` rows. Takes only name, campus email, university, study level, expected graduation; prints counts only ([tools/import/README.md](../tools/import/README.md)) | The KPU file stays on that computer and is deleted after the import |
 | Lifecycle job (GitHub Actions `sso-lifecycle`, daily 13:00 Dublin time): `ppi-lifecycle-ci` app and the `ppi_lifecycle` role (Neon) | Logto Management API, all of it (Logto OSS has no narrower key); the script reads users, roles and `custom_data`, writes `custom_data` and deletes unverified sign-ups after 3 months, never anything else. `ppi_lifecycle`: the five `ppi` tables only, statistics add-only, never Logto's tables ([`sql/lifecycle-role.sql`](../sql/lifecycle-role.sql)). Dry run until IT switches it on; more than 5 deletions wait for a person; logs counts only ([tools/lifecycle/README.md](../tools/lifecycle/README.md)) | `SSO_LIFECYCLE_APP_ID`, `SSO_LIFECYCLE_APP_SECRET`, `SSO_LIFECYCLE_DB_URL`, only in the `sso-lifecycle` environment, runs only from `main` |
-| Backup job (GitHub Actions `sso-backup`, daily 20:30 Dublin time): `ppi_sso_backup` role (Neon) and the `ppi-ie-sso-backup` service account | `ppi_sso_backup`: reads every table (both tenants and `ppi`, with BYPASSRLS because of Logto's row-level security), changes nothing ([`sql/backup-role.sql`](../sql/backup-role.sql)). The dump is encrypted in memory to the IT lead's age key before it is written. The service account can only add files to the backup bucket (no list, read, delete or overwrite) ([backup-restore.md](backup-restore.md)) | `SSO_BACKUP_DB_URL`, only in the `sso-backup` environment, runs only from `main`; Google access through Workload Identity, only from that environment |
+| Backup job (GitHub Actions `sso-backup`, daily 20:30 Dublin time): `ppi_sso_backup` role (Neon) and the `ppi-ie-sso-backup` service account | `ppi_sso_backup`: reads every table (both tenants, `ppi` and `shortlink`, with BYPASSRLS because of Logto's row-level security), changes nothing ([`sql/backup-role.sql`](../sql/backup-role.sql)). The dump is encrypted in memory to the IT lead's age key before it is written. The service account can only add files to the backup bucket (no list, read, delete or overwrite) ([backup-restore.md](backup-restore.md)) | `SSO_BACKUP_DB_URL`, only in the `sso-backup` environment, runs only from `main`; Google access through Workload Identity, only from that environment |
 | IT lead (age key holder) | Decrypts a backup, for a restore or a restore test on a temporary Neon branch | age private key, offline |
 | GitHub / CI | Code and **fake** test data only | Public repository |
 
@@ -138,6 +142,7 @@ usage reporting. No analytics.
 | Phone, county | Until consent is withdrawn |
 | IT change log | 1 year (the member is taken out at once when their account is deleted) |
 | Sign-up alert list (account ID) | With the account |
+| Short links | Until the member deletes them; then only the code stays. The creator ID goes at once when the account is deleted; the link keeps working |
 | Anonymous statistics | Permanent |
 | Encrypted backups | 30 days |
 | Activity logs (IP, email) | 30 days |

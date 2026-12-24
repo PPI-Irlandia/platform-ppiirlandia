@@ -27,10 +27,16 @@ browser ──sign in (PKCE, scopes custom_data email roles)──> sso.ppiirlan
   (`/akun/pengaturan`) changes all of it, and switches the sign-in email
   (part D). A later graduation, a different study level or a different
   programme length (notice v1.5) waits for IT (MEM-02). The information bar (part C) shows once per browser. Wording: the
-  approved notice v1.5, word for word (`tests/unit/wording.test.js`). Data
+  approved notice v1.7, word for word (`tests/unit/wording.test.js`). Data
   model: [member-data.md](../sso/docs/member-data.md).
 - **No database, no secrets, no cookies.** Who sees what lives in Logto:
   roles and their permissions ([docs/access-rules.md](docs/access-rules.md)).
+- **Sign-in** ([docs/sign-in.md](docs/sign-in.md)): not signed in, the
+  dashboard and the account pages go straight to Logto and come back to the
+  page opened. No `offline_access`: signing out of any PPI app (dashboard,
+  akun, QR, IT panel) signs out of all of them; a page checks the Logto
+  session when it opens. Same module, `web/signin.js`, in QR and the IT
+  panel.
 - **Deny by default.** No token, a wrong token or no permission: no apps.
 - App list: [`config/apps.json`](config/apps.json), one icon per app in
   [`web/icons/`](web/icons). The server refuses to start if either is wrong.
@@ -78,8 +84,10 @@ tests set them up in Docker.
 
 ## Deploy
 
-`platform-deploy` runs after a human merges a change in `apps/platform` or
-`assets/brand` to `main`, and waits for approval in the `production` environment. It builds the
+`platform-deploy` runs in the release run ([docs/release.md](../../docs/release.md))
+after a human merges a change that the image holds (`apps/platform` server,
+pages, settings, `assets/brand`, the institution list; not tests or docs),
+and waits for approval in the `production` environment. It builds the
 image (base image through the Docker Hub mirror, same digest), pushes it to
 `ppi-ie-apps` and deploys the existing service `ppi-ie-platform` as the
 runtime account `ppi-ie-platform`. It never creates the service, never makes

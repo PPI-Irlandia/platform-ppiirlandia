@@ -13,7 +13,7 @@ Controller: PPI Irlandia. Contact for data questions: ppi.irlandia@ppi.id
 
 Member data model and lawful basis: [member-data.md](../../sso/docs/member-data.md)
 (this service follows it; it has no data model of its own).
-Wording shown to members: [privacy notice v1.5](../../sso/docs/privacy-notice/v1.5.md),
+Wording shown to members: [privacy notice v1.7](../../sso/docs/privacy-notice/v1.7.md),
 parts B1, B3, C, D and E, word for word (guardrail MEM-01).
 
 ## Personal data held by this service: none
@@ -35,8 +35,8 @@ official member record, kept by IT and the lifecycle job).
 
 | Logto app | Pages | Asks Logto for | Gets |
 | --- | --- | --- | --- |
-| PPI Platform (`LOGTO_APP_ID`) | `/` dashboard | `openid profile offline_access roles` + `app:<id>` permissions of the API resource | ID token, and an access token with the member ID and allowed `app:<id>` permissions (1 hour). Only when the member has no apps: the role names from Logto's userinfo endpoint, held in the page's memory to choose message E1 or E2 |
-| PPI Akun (`ACCOUNT_APP_ID`) | `/akun/` pendataan form, `/akun/pengaturan` settings | `openid profile offline_access custom_data email roles` | ID token, and an access token for Logto's Account API and verification codes. The role names from Logto's userinfo endpoint, held in the page's memory to show "terverifikasi" or "menunggu verifikasi" and to offer the switcher |
+| PPI Platform (`LOGTO_APP_ID`) | `/` dashboard | `openid profile roles` + `app:<id>` permissions of the API resource | ID token, and an access token with the member ID and allowed `app:<id>` permissions (1 hour). Only when the member has no apps: the role names from Logto's userinfo endpoint, held in the page's memory to choose message E1 or E2 |
+| PPI Akun (`ACCOUNT_APP_ID`) | `/akun/` pendataan form, `/akun/pengaturan` settings | `openid profile custom_data email roles` | ID token, and an access token for Logto's Account API and verification codes. The role names from Logto's userinfo endpoint, held in the page's memory to show "terverifikasi" or "menunggu verifikasi" and to offer the switcher |
 
 Only PPI Akun asks for `custom_data` and `email`, so the dashboard's tokens
 carry roles only (guardrail MEM-06, privacy notice section 5). Logto's Account
@@ -44,7 +44,9 @@ API lets a member change **only their own** `customData`, **name** and
 **sign-in email** (with a code to the current address and a code to the new
 one); every other field is Off ([logto.yaml](../../sso/config/logto.yaml)).
 The page asks for these scopes at sign-in and signs in again (usually without
-a prompt) when the list changes.
+a prompt) when the list changes. Neither app asks for `offline_access`: the
+refresh token ends with the member's Logto session, so signing out of any
+PPI app signs out of all of them ([sign-in.md](sign-in.md)).
 
 ## "No apps" messages (privacy notice v1.4, part E)
 
@@ -118,10 +120,10 @@ pages' Content-Security-Policy allows only this site and
 
 | Where | What | Kept until |
 | --- | --- | --- |
-| `localStorage` `logto:<appId>:*` | Dashboard app: ID token (member ID, name, username, picture URL if set), access and refresh tokens | Sign-out, or the tokens expire |
+| `localStorage` `logto:<appId>:*` | Dashboard app: ID token (member ID, name, username, picture URL if set), access and refresh tokens. The refresh token works only while the member's Logto session lasts | Sign-out (in any PPI app: the page deletes them at its next session check), or the tokens expire |
 | `localStorage` `logto:<accountAppId>:*` | Account pages app: the same kinds of tokens | Sign-out or "Tidak sekarang", or the tokens expire |
 | `sessionStorage` `logto:<appId>:*`, `logto:<accountAppId>:*` | Sign-in state during the redirect to Logto | The tab closes |
-| `sessionStorage` `ppi-akun:after` | Which account page to open after sign-in (no personal data) | Read once after sign-in, or the tab closes |
+| `sessionStorage` `ppi-platform:signin`, `ppi-akun:signin` | The page to open after sign-in, and when this tab last went to Logto (so a sign-in that cannot finish never loops). No personal data | The page works, sign-out, or the tab closes |
 | `localStorage` `ppi-platform:scopes` | The permission names asked for at sign-in (no personal data) | Sign-out |
 | `localStorage` `ppi-akun:scopes` | The scope names the account pages asked for at sign-in (no personal data) | Sign-out or "Tidak sekarang" |
 | `localStorage` `ppi-akun:notice` | `<member ID>:<notice version>` once the member has read this version, so the dashboard skips the pendataan form on later visits | Sign-out or "Tidak sekarang" |

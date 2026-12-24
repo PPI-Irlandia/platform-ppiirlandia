@@ -1,0 +1,645 @@
+// Sign-in across PPI's apps in a real browser: the platform dashboard and
+// account pages, the QR app and the IT panel, against the pinned Logto, with
+// made-up people only. How sign-in works: apps/platform/docs/sign-in.md.
+//
+//   A  The dashboard opened directly, then a permission Logto left out of a
+//      grant: the QR app signs in once more (prompt consent) and gets it.
+//   B  A direct link without a session: Logto, then back to that exact page.
+//   C  Signed in once, the other apps open without a Logto page; signing out
+//      of the dashboard ends the QR app and the IT panel too.
+//   D  An app that gets no refresh token goes to Logto once, then shows its
+//      sign-in button (no loop).
+//
+// Needs docker, Chrome and yq (or Python with PyYAML). Run through
+// tests/signin/run.sh, which builds the three app images first.
+// KEEP_CONTAINERS=1 leaves the containers running afterwards.
+//
+// Every container listens on the same port inside and outside docker, and
+// has a *.ppi.test name in the docker network; Chrome maps *.ppi.test to
+// 127.0.0.1. So each address is the same for the browser and for the apps.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHmac, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { Browser, sleep } from './browser.mjs';
+import { applyChanges, whatToAsk } from '../../apps/platform/web/notice.js';
+import { MESSAGES as QR_MESSAGES } from '../../apps/qr/web/labels.js';
+import { MESSAGES as IT_MESSAGES } from '../../apps/it/web/labels.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const SSO_DIR = path.join(ROOT, 'apps/sso');
+const read = (file) => readFileSync(path.join(ROOT, file), 'utf8');
+
+const PG_IMAGE = 'docker.io/library/postgres:17.12-alpine3.25@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325';
+const LOGTO_IMAGE = read('apps/sso/deploy/image.txt').split('\n').map((l) => l.trim()).find((l) => l && !l.startsWith('#'));
+const IMAGES = {
+  platform: process.env.PLATFORM_IMAGE || 'ppi-platform:ci',
+  qr: process.env.QR_IMAGE || 'ppi-qr:ci',
+  it: process.env.IT_IMAGE || 'ppi-it:ci',
+};
+
+const DOMAIN = 'ppi.test';
+const PORTS = { sso: 18480, platform: 18490, qr: 18491, it: 18492 };
+const hostOf = (name) => `${name}.${DOMAIN}:${PORTS[name]}`;
+const SSO = `http://${hostOf('sso')}`;
+const PLATFORM = `http://${hostOf('platform')}`;
+const QR = `http://${hostOf('qr')}`;
+const IT = `http://${hostOf('it')}`;
+// The apps' production addresses in logto.yaml, as the test addresses.
+const ORIGINS = {
+  'https://platform.ppiirlandia.com': PLATFORM,
+  'https://qr.ppiirlandia.com': QR,
+  'https://it.ppiirlandia.com': IT,
+};
+const NET = 'ppisignin-net';
+const DB = 'ppisignin-db';
+const DB_HOST = `db.${DOMAIN}`; // the IT panel allows sslmode=disable only on *.test
+const NAMES = { sso: 'ppisignin-sso', platform: 'ppisignin-platform', qr: 'ppisignin-qr', it: 'ppisignin-it' };
+const MGMT_RESOURCE = 'https://default.logto.app/api';
+const READY = '"event":"ready"';
+const START_MS = 300_000;
+
+/** Made-up values only; none is ever printed. */
+const S = {
+  pgPassword: randomBytes(16).toString('hex'),
+  dbPassword: randomBytes(16).toString('hex'),
+  panelDbPassword: randomBytes(16).toString('hex'),
+  m2mId: `ppitestm2m${randomBytes(4).toString('hex')}`,
+  m2mSecret: randomBytes(24).toString('hex'),
+  panelM2mId: `ppitestit${randomBytes(4).toString('hex')}`,
+  panelM2mSecret: randomBytes(24).toString('hex'),
+  mgmtToken: '',
+  appsResource: '',
+  itResource: '',
+  resourceIds: {},
+  scopes: {}, // name -> ID
+  roles: {}, // name -> ID
+  apps: {}, // logto.yaml name -> ID
+  users: {}, // key -> {id, username, password, secret?, lastStep?}
+  browser: null,
+};
+
+// ---------------------------------------------------------------- helpers --
+
+function run(cmd, args, { input, env, check = true, timeout = 600_000 } = {}) {
+  const res = spawnSync(cmd, args, {
+    input, env: env ? { ...process.env, ...env } : process.env, encoding: 'utf8', timeout, maxBuffer: 64 * 1024 * 1024,
+  });
+  if (res.error) throw new Error(`${cmd} ${args[0] ?? ''}: ${res.error.message}`);
+  if (check && res.status !== 0) {
+    // Command name and stderr tail only: arguments may hold (made-up) secrets.
+    throw new Error(`\`${cmd} ${args[0] ?? ''}\` failed (${res.status}): ${(res.stderr || '').slice(-2000)}`);
+  }
+  return res;
+}
+
+const docker = (args, options) => run('docker', args, options);
+
+function yamlLoad(text) {
+  try {
+    return JSON.parse(run('yq', ['-o=json', '.'], { input: text }).stdout);
+  } catch (error) {
+    if (!String(error.message).includes('ENOENT')) throw error;
+    const script = 'import json, sys, yaml; print(json.dumps(yaml.safe_load(sys.stdin)))';
+    return JSON.parse(run('python3', ['-c', script], { input: text }).stdout);
+  }
+}
+
+function settings(text) {
+  const data = yamlLoad(text);
+  assert.ok(Object.values(data).every((v) => typeof v === 'string'), 'every setting must be a string');
+  return data;
+}
+
+/** One HTTP request from the test to a container, with its *.ppi.test name. */
+function request(name, pathName, { method = 'GET', headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1',
+      port: PORTS[name],
+      path: pathName,
+      method,
+      headers: { Host: hostOf(name), ...headers, ...(body !== undefined ? { 'Content-Length': Buffer.byteLength(body) } : {}) },
+      timeout: 60_000,
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') }));
+    });
+    req.on('timeout', () => req.destroy(new Error(`${method} ${pathName}: no answer`)));
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+const parse = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return {};
+  }
+};
+
+async function token(data, basic) {
+  const headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
+  if (basic) headers.Authorization = `Basic ${Buffer.from(`${basic[0]}:${basic[1]}`).toString('base64')}`;
+  return request('sso', '/oidc/token', { method: 'POST', headers, body: new URLSearchParams(data).toString() });
+}
+
+async function mgmt(method, pathName, payload) {
+  const headers = { Authorization: `Bearer ${S.mgmtToken}` };
+  let body;
+  if (payload !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(payload);
+  }
+  const res = await request('sso', `/api${pathName}`, { method, headers, body });
+  if (![200, 201, 204].includes(res.status)) throw new Error(`${method} /api${pathName}: ${res.status} ${res.text.slice(0, 400)}`);
+  return res.text ? JSON.parse(res.text) : null;
+}
+
+function logs(name) {
+  const res = docker(['logs', name], { check: false });
+  return `${res.stdout}${res.stderr}`;
+}
+
+async function waitForLog(name, marker) {
+  const started = Date.now();
+  while (Date.now() - started < START_MS) {
+    if (logs(name).includes(marker)) return (Date.now() - started) / 1000;
+    if (docker(['inspect', '-f', '{{.State.Running}}', name], { check: false }).stdout.trim() !== 'true') {
+      throw new Error(`${name} stopped while starting:\n${logs(name).slice(-3000)}`);
+    }
+    await sleep(2000);
+  }
+  throw new Error(`${name} not ready after ${START_MS / 1000}s:\n${logs(name).slice(-3000)}`);
+}
+
+/** Starts a container on its *.ppi.test name and the same port inside and
+ * outside docker. Settings go through the environment, never the command
+ * line. */
+function startContainer(name, image, env, port, alias, { extra = [], command = [] } = {}) {
+  const args = ['run', '-d', '--name', name, '--network', NET, '--network-alias', alias, '-p', `127.0.0.1:${port}:${port}`];
+  for (const key of Object.keys(env)) args.push('-e', key);
+  docker([...args, ...extra, image, ...command], { env });
+}
+
+/** SQL in the database container (as role logto unless `user`). */
+function psql(sql, variables = {}, user = 'logto') {
+  const args = ['exec', '-i', DB, 'psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-U', user, '-d', 'logto'];
+  for (const [key, value] of Object.entries(variables)) args.push('-v', `${key}=${value}`);
+  args.push('-f', '-');
+  return docker(args, { input: sql }).stdout;
+}
+
+function cleanup() {
+  for (const name of [...Object.values(NAMES), DB]) docker(['rm', '-f', '-v', name], { check: false });
+  docker(['network', 'rm', NET], { check: false });
+}
+
+// RFC 6238, as an authenticator app computes it.
+function base32(text) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0;
+  let value = 0;
+  const out = [];
+  for (const char of text.toUpperCase().replace(/=+$/, '')) {
+    const index = alphabet.indexOf(char);
+    if (index < 0) throw new Error('not base32');
+    value = (value << 5) | index;
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      out.push((value >>> bits) & 0xff);
+      value &= (1 << bits) - 1;
+    }
+  }
+  return Buffer.from(out);
+}
+
+function totp(secret, step) {
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const digest = createHmac('sha1', base32(secret)).update(counter).digest();
+  const offset = digest[digest.length - 1] & 0x0f;
+  return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
+
+/** A code from a time step not used before: Logto refuses a step it has
+ * already seen for the account (replay protection). */
+async function nextCode(user) {
+  for (;;) {
+    const step = Math.floor(Date.now() / 30_000);
+    if (step > (user.lastStep ?? -1)) {
+      user.lastStep = step;
+      return totp(user.secret, step);
+    }
+    await sleep(30_000 - (Date.now() % 30_000) + 500);
+  }
+}
+
+// ------------------------------------------------------- browser helpers --
+
+const js = JSON.stringify;
+const at = (origin, pathPrefix) => `location.origin === ${js(origin)} && location.pathname.startsWith(${js(pathPrefix)})`;
+const onLogtoSignIn = at(SSO, '/sign-in');
+const visible = (id) => `(document.getElementById(${js(id)}) && !document.getElementById(${js(id)}).hidden)`;
+const shows = (id, text) => `(${visible(id)} && document.getElementById(${js(id)}).innerText.includes(${js(text)}))`;
+const PLATFORM_APPS = `${at(PLATFORM, '/')} && location.pathname === '/' && document.querySelectorAll('#apps a').length > 0`;
+const QR_STATE = `${at(QR, '/')} && (${visible('app')} ? 'app' : ${shows('gate', QR_MESSAGES.denied)} ? 'denied'`
+  + ` : ${shows('gate', QR_MESSAGES.sessionEnded)} ? 'sessionEnded' : false)`;
+const IT_STATE = `${at(IT, '/')} && (${visible('panel')} ? 'panel' : ${shows('gate', IT_MESSAGES.denied)} ? 'denied' : false)`;
+/** The IT panel, or a Logto page it stopped on (for a sign-in expected to be
+ * silent). */
+const IT_STATE_OR_LOGTO = `(${IT_STATE}) || (location.origin === ${js(SSO)} && document.readyState === 'complete' && 'logto:' + location.pathname)`;
+
+/** fetch() in the page (Logto's pages: same origin, its cookies). */
+async function pageFetch(tab, method, pathName, body) {
+  const init = body === undefined
+    ? `{ method: ${js(method)}, credentials: 'same-origin' }`
+    : `{ method: ${js(method)}, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: ${js(js(body))} }`;
+  return tab.eval(`fetch(${js(pathName)}, ${init}).then(async (r) => ({ status: r.status, text: await r.text() }))`);
+}
+
+async function expectFetch(tab, method, pathName, body, status) {
+  const res = await pageFetch(tab, method, pathName, body);
+  if (res.status !== status) throw new Error(`${method} ${pathName}: ${res.status} ${res.text.slice(0, 300)}`);
+  return parse(res.text);
+}
+
+/** Finishes Logto's sign-in in the tab after the person is identified: the
+ * authenticator code when Logto asks for it, then on to the app. */
+async function submit(tab, user, steps) {
+  for (let i = 0; i < 6; i++) {
+    const res = await pageFetch(tab, 'POST', '/api/experience/submit');
+    const body = parse(res.text);
+    if (res.status === 200) {
+      await tab.eval(`setTimeout(() => location.assign(${js(body.redirectTo)}), 0), true`);
+      return steps;
+    }
+    if (res.status === 403 && body.code === 'session.mfa.require_mfa_verification' && user.secret) {
+      await expectFetch(tab, 'POST', '/api/experience/verification/totp/verify', { code: await nextCode(user) }, 200);
+      steps.push('totp');
+    } else if (res.status === 422 && body.code === 'session.mfa.suggest_additional_mfa') {
+      await expectFetch(tab, 'POST', '/api/experience/profile/mfa/mfa-suggestion-skipped', undefined, 204);
+      steps.push('skip_suggestion');
+    } else if (res.status === 422 && body.code === 'user.missing_mfa' && body.data?.skippable) {
+      await expectFetch(tab, 'POST', '/api/experience/profile/mfa/mfa-skipped', undefined, 204);
+      steps.push('skip');
+    } else {
+      throw new Error(`Logto refused the sign-in: ${res.status} ${body.code ?? ''}`);
+    }
+  }
+  throw new Error(`the sign-in did not finish: ${steps.join(', ')}`);
+}
+
+/** The person types their username and password on Logto's sign-in page
+ * (through Logto's Experience API, as its page does). */
+async function signInOnLogto(tab, key) {
+  const user = S.users[key];
+  await tab.waitFor(`${onLogtoSignIn} && document.readyState === 'complete'`, 'Logto sign-in page');
+  await expectFetch(tab, 'PUT', '/api/experience', { interactionEvent: 'SignIn' }, 204);
+  const { verificationId } = await expectFetch(tab, 'POST', '/api/experience/verification/password', {
+    identifier: { type: 'username', value: user.username }, password: user.password,
+  }, 200);
+  await expectFetch(tab, 'POST', '/api/experience/identification', { verificationId }, 204);
+  return submit(tab, user, ['password']);
+}
+
+/** Logto pages other than the sign-in form the tab showed. */
+const otherLogtoPages = (tab) => tab.logtoPages(SSO).filter((url) => !new URL(url).pathname.startsWith('/sign-in'));
+
+/** Creates the QR app's permission (missing from the start, as before
+ * sso-config created it) and gives it to the roles, as logto.yaml does. */
+async function createQrPermission() {
+  if (S.scopes['app:qr']) return;
+  const scope = await mgmt('POST', `/resources/${S.resourceIds.apps}/scopes`, { name: 'app:qr', description: 'Test app:qr' });
+  S.scopes['app:qr'] = scope.id;
+  for (const role of ['student', 'it']) {
+    await mgmt('POST', `/roles/${S.roles[role]}/scopes`, { scopeIds: [scope.id] });
+  }
+}
+
+// ------------------------------------------------------------------ set-up --
+
+async function setUp() {
+  cleanup();
+  docker(['network', 'create', NET]);
+
+  // Database, as for Logto in production (role logto owns database logto).
+  docker(['run', '-d', '--name', DB, '--network', NET, '--network-alias', DB_HOST, '-e', 'POSTGRES_PASSWORD', PG_IMAGE],
+    { env: { POSTGRES_PASSWORD: S.pgPassword } });
+  for (let round = 0; round < 2; round++) { // the image restarts postgres once after init
+    for (let i = 0; i < 60; i++) {
+      if (docker(['exec', DB, 'pg_isready', '-U', 'postgres'], { check: false }).status === 0) break;
+      await sleep(1000);
+    }
+    await sleep(2000);
+  }
+  docker(['exec', '-i', DB, 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-v', `pw=${S.dbPassword}`, '-f', '-'], {
+    input: "create role logto login createrole password :'pw';\ncreate database logto owner logto;\n",
+  });
+
+  // Logto with the production settings and runtime (render_env.sh), on the
+  // test address.
+  const ssoEnv = settings(run('bash', [path.join(SSO_DIR, 'scripts/render_env.sh'), 'core']).stdout);
+  Object.assign(ssoEnv, {
+    ENDPOINT: SSO,
+    ADMIN_ENDPOINT: `http://admin.${DOMAIN}:18489`,
+    DB_URL: `postgresql://logto:${S.dbPassword}@${DB}:5432/logto`,
+    PORT: String(PORTS.sso),
+  });
+  startContainer(NAMES.sso, LOGTO_IMAGE, ssoEnv, PORTS.sso, `sso.${DOMAIN}`, {
+    extra: ['--memory', '1g', '--entrypoint', 'sh'],
+    command: ['-c', 'exec node -e "$PPI_RUN_JS"'],
+  });
+  const ssoSeconds = await waitForLog(NAMES.sso, `ppi-run: core ready on port ${PORTS.sso}`);
+
+  // Management API access: one machine app for this test, one for the IT
+  // panel (its IT_PANEL_SECRET), as test_it.py makes them.
+  const m2m = "insert into applications (tenant_id, id, name, secret, type, oidc_client_metadata) values "
+    + "('default', :'id', :'name', :'secret', 'MachineToMachine', '{\"redirectUris\":[],\"postLogoutRedirectUris\":[]}');\n"
+    + "insert into application_secrets (tenant_id, application_id, name, value) values ('default', :'id', 'test', :'secret');\n"
+    + "insert into applications_roles (tenant_id, id, application_id, role_id) "
+    + "select 'default', 'r' || :'id', :'id', id from roles where tenant_id = 'default' "
+    + "and name = 'Logto Management API access' and type = 'MachineToMachine';\n";
+  psql(m2m, { id: S.m2mId, secret: S.m2mSecret, name: 'Test only M2M' }, 'postgres');
+  psql(m2m, { id: S.panelM2mId, secret: S.panelM2mSecret, name: 'PPI IT panel (test)' }, 'postgres');
+  const granted = await token({ grant_type: 'client_credentials', resource: MGMT_RESOURCE, scope: 'all' }, [S.m2mId, S.m2mSecret]);
+  assert.equal(granted.status, 200, 'management API token');
+  S.mgmtToken = JSON.parse(granted.text).access_token;
+
+  // Resources and roles as in logto.yaml, except that app:qr does not exist
+  // yet (test A creates it, as sso-config did on 23 Dec) and the role student
+  // also shows 2FAuth, so the dashboard has a tile from the start.
+  const config = yamlLoad(read('apps/sso/config/logto.yaml'));
+  const platformSettings = settings(read('apps/platform/deploy/env.yaml'));
+  const itSettings = settings(read('apps/it/deploy/env.yaml'));
+  S.appsResource = platformSettings.APPS_RESOURCE;
+  S.itResource = itSettings.IT_API_RESOURCE;
+  for (const [key, indicator, names] of [['apps', S.appsResource, ['app:2fauth', 'app:it']], ['it', S.itResource, ['it:panel']]]) {
+    const want = config.resources.find((r) => r.indicator === indicator);
+    const resource = await mgmt('POST', '/resources', { name: want.name, indicator, accessTokenTtl: want.accessTokenTtl });
+    S.resourceIds[key] = resource.id;
+    for (const name of names) {
+      S.scopes[name] = (await mgmt('POST', `/resources/${resource.id}/scopes`, { name, description: `Test ${name}` })).id;
+    }
+  }
+  for (const [name, scopeNames] of [['student', ['app:2fauth']], ['it', ['app:it', 'it:panel']]]) {
+    S.roles[name] = (await mgmt('POST', '/roles', {
+      name, description: `Fake ${name} role`, type: 'User', scopeIds: scopeNames.map((n) => S.scopes[n]),
+    })).id;
+  }
+
+  // The four apps from logto.yaml, on the test addresses, with their
+  // refresh-token setting from logto.yaml.
+  const testUrl = (url) => {
+    const { origin } = new URL(url);
+    assert.ok(ORIGINS[origin], `no test address for ${origin}`);
+    return url.replace(origin, ORIGINS[origin]);
+  };
+  for (const name of ['PPI Platform', 'PPI Akun', 'PPI IT', 'PPI QR']) {
+    const want = config.applications.find((a) => a.name === name);
+    assert.equal(want.type, 'SPA', name);
+    assert.equal(want.alwaysIssueRefreshToken, true, `${name}: alwaysIssueRefreshToken in logto.yaml`);
+    const app = await mgmt('POST', '/applications', {
+      name,
+      type: 'SPA',
+      oidcClientMetadata: { redirectUris: want.redirectUris.map(testUrl), postLogoutRedirectUris: want.postLogoutRedirectUris.map(testUrl) },
+      customClientMetadata: { alwaysIssueRefreshToken: want.alwaysIssueRefreshToken },
+    });
+    S.apps[name] = app.id;
+  }
+
+  // Authenticator app as a sign-in factor (as test_it.py), and the Account
+  // API as logto.yaml turns it on.
+  await mgmt('PATCH', '/sign-in-exp', { mfa: { factors: ['Totp'], policy: 'NoPrompt' } });
+  const current = await mgmt('GET', '/account-center');
+  const fields = Object.fromEntries(Object.keys(current.fields ?? {}).map((k) => [k, 'Off']));
+  await mgmt('PATCH', '/account-center', { enabled: true, fields: { ...fields, ...config.accountCenter.fields } });
+
+  // The IT panel's tables and database role, as the admin session does it
+  // (shortlink.sql before it-panel.sql: the panel's first load lists the
+  // short links, apps/it/web/main.js).
+  for (const name of ['ppi-members.sql', 'shortlink.sql', 'it-panel.sql']) psql(read(`apps/sso/sql/${name}`));
+  psql("alter role ppi_it_panel password :'pw';\n", { pw: S.panelDbPassword });
+
+  // Made-up people who have read the current notice and answered everything, so
+  // the account pages send them straight back to the dashboard.
+  const customData = applyChanges({}, {
+    acknowledge: true,
+    choices: { phone: { given: false }, county: { given: false } },
+    study: { university: 'Fake University Dublin', studyLevel: 'master', expectedGraduation: '2027-09', programmeLength: '1_year_or_more' },
+  }, '2026-12-20T10:00:00.000Z');
+  const ask = whatToAsk(customData);
+  assert.ok(!ask.acknowledge && !ask.programme && ask.items.length === 0, 'the made-up answers leave nothing to ask');
+  for (const [key, name, roles, authenticator] of [
+    ['studentA', 'Fake Mahasiswa A', ['student'], false],
+    ['studentB', 'Fake Mahasiswa B', ['student'], false],
+    ['studentD', 'Fake Mahasiswa D', ['student'], false],
+    ['it', 'Fake Tim IT', ['it', 'student'], true],
+  ]) {
+    const user = { username: `fake_${key}_${randomBytes(3).toString('hex')}`, password: randomBytes(18).toString('base64url') };
+    user.id = (await mgmt('POST', '/users', { username: user.username, password: user.password, name })).id;
+    await mgmt('POST', `/users/${user.id}/roles`, { roleIds: roles.map((r) => S.roles[r]) });
+    await mgmt('PATCH', `/users/${user.id}/custom-data`, { customData });
+    if (authenticator) user.secret = (await mgmt('POST', `/users/${user.id}/mfa-verifications`, { type: 'Totp' })).secret;
+    S.users[key] = user;
+  }
+
+  // The three apps, with their deploy settings on the test addresses.
+  const appEnv = {
+    platform: {
+      ...platformSettings, LOGTO_ENDPOINT: SSO, PUBLIC_URL: PLATFORM,
+      LOGTO_APP_ID: S.apps['PPI Platform'], ACCOUNT_APP_ID: S.apps['PPI Akun'],
+    },
+    qr: {
+      ...settings(read('apps/qr/deploy/env.yaml')), LOGTO_ENDPOINT: SSO, PUBLIC_URL: QR, PLATFORM_URL: PLATFORM,
+      QR_APP_ID: S.apps['PPI QR'],
+    },
+    it: {
+      ...itSettings, LOGTO_ENDPOINT: SSO, PUBLIC_URL: IT, PLATFORM_URL: PLATFORM, LOGTO_APP_ID: S.apps['PPI IT'],
+      IT_PANEL_SECRET: JSON.stringify({
+        logtoAppId: S.panelM2mId,
+        logtoAppSecret: S.panelM2mSecret,
+        databaseUrl: `postgresql://ppi_it_panel:${S.panelDbPassword}@${DB_HOST}:5432/logto?sslmode=disable`,
+      }),
+    },
+  };
+  for (const name of ['platform', 'qr', 'it']) {
+    startContainer(NAMES[name], IMAGES[name], { ...appEnv[name], PORT: String(PORTS[name]) }, PORTS[name], `${name}.${DOMAIN}`);
+  }
+  for (const name of ['platform', 'qr', 'it']) {
+    await waitForLog(NAMES[name], READY);
+    const res = await request(name, '/config.json');
+    assert.equal(res.status, 200, `${name} /config.json`);
+  }
+
+  S.browser = await Browser.start({ domain: DOMAIN, origins: [SSO, PLATFORM, QR, IT] });
+  return ssoSeconds;
+}
+
+before(async () => {
+  const seconds = await setUp();
+  process.stdout.write(`# Logto started in ${Math.round(seconds)}s\n`);
+}, { timeout: 30 * 60_000 });
+
+after(async () => {
+  await S.browser?.close();
+  if (process.env.KEEP_CONTAINERS !== '1') cleanup();
+});
+
+// ------------------------------------------------------------------- tests --
+
+test('A: the dashboard opened directly; a permission missing from the grant comes with one consent sign-in', { timeout: 10 * 60_000 }, async (t) => {
+  const person = await S.browser.person();
+  try {
+    // No session: straight to Logto, no button. Then the account pages
+    // check the notice and send the member back, without a Logto page.
+    const platform = await person.open(`${PLATFORM}/`);
+    await signInOnLogto(platform, 'studentA');
+    await platform.waitFor(PLATFORM_APPS, 'dashboard with apps');
+    assert.deepEqual(otherLogtoPages(platform), [], 'only the sign-in form, no other Logto page');
+    assert.equal(platform.signInRequests(SSO), 2, 'the dashboard and the account pages each asked Logto once');
+
+    // The QR app before app:qr exists: signs in without a Logto page, gets a
+    // token without the permission, tries once more with prompt consent,
+    // then says the app is not available. No loop.
+    const first = await person.open(`${QR}/`);
+    assert.equal(await first.waitFor(QR_STATE, 'QR app answer'), 'denied');
+    assert.deepEqual(first.logtoPages(SSO), [], 'no Logto page');
+    assert.equal(first.signInRequests(SSO), 2, 'one sign-in, then one with prompt consent');
+    await first.close();
+
+    // sso-config creates app:qr (23 Dec). The QR app's grant does not have
+    // it: the case from the request. One sign-in with prompt consent adds it.
+    await createQrPermission();
+    const second = await person.open(`${QR}/`);
+    const state = await second.waitFor(QR_STATE, 'QR app answer');
+    t.diagnostic(`QR after app:qr was created: ${state}, sign-in requests: ${second.signInRequests(SSO)}`);
+    assert.equal(state, 'app', 'STOP: the sign-in with prompt consent did not add app:qr (Logto 1.47 keeps the grant without it)');
+    assert.deepEqual(second.logtoPages(SSO), [], 'no Logto page');
+    assert.ok(second.signInRequests(SSO) <= 1, 'at most the one consent sign-in');
+  } finally {
+    await person.close();
+  }
+});
+
+test('B: a direct link without a session goes to Logto and back to that page', { timeout: 10 * 60_000 }, async () => {
+  await createQrPermission();
+
+  const qrPerson = await S.browser.person();
+  try {
+    const tab = await qrPerson.open(`${QR}/?from=direct`);
+    await signInOnLogto(tab, 'studentB');
+    assert.equal(await tab.waitFor(QR_STATE, 'QR app'), 'app');
+    assert.equal(await tab.eval('location.href'), `${QR}/?from=direct`, 'back on the page that was opened');
+    assert.equal(tab.signInRequests(SSO), 1);
+  } finally {
+    await qrPerson.close();
+  }
+
+  const akunPerson = await S.browser.person();
+  try {
+    const tab = await akunPerson.open(`${PLATFORM}/akun/pengaturan`);
+    await signInOnLogto(tab, 'studentB');
+    await tab.waitFor(`${at(PLATFORM, '/akun/pengaturan')} && ${visible('pengaturan')}`, 'account settings');
+    assert.equal(tab.signInRequests(SSO), 1);
+  } finally {
+    await akunPerson.close();
+  }
+
+  const itPerson = await S.browser.person();
+  try {
+    const tab = await itPerson.open(`${IT}/`);
+    const steps = await signInOnLogto(tab, 'it');
+    assert.ok(steps.includes('totp'), 'the IT panel signs in with the authenticator app');
+    assert.equal(await tab.waitFor(IT_STATE, 'IT panel'), 'panel');
+    assert.equal(tab.signInRequests(SSO), 1);
+  } finally {
+    await itPerson.close();
+  }
+});
+
+test('C: one sign-in opens the other apps; signing out of the dashboard ends them all', { timeout: 15 * 60_000 }, async (t) => {
+  await createQrPermission();
+  const person = await S.browser.person();
+  try {
+    const platform = await person.open(`${PLATFORM}/`);
+    const steps = await signInOnLogto(platform, 'it');
+    assert.ok(steps.includes('totp'));
+    await platform.waitFor(PLATFORM_APPS, 'dashboard with apps');
+
+    // Silent: Logto sends the member straight back.
+    const qr = await person.open(`${QR}/`);
+    assert.equal(await qr.waitFor(QR_STATE, 'QR app'), 'app');
+    const qrReady = Date.now();
+    assert.deepEqual(qr.logtoPages(SSO), [], 'QR: no Logto page');
+    assert.equal(qr.signInRequests(SSO), 1, 'QR: one silent sign-in');
+
+    const it = await person.open(`${IT}/`);
+    let state = await it.waitFor(IT_STATE_OR_LOGTO, 'IT panel');
+    if (state.startsWith('logto:')) {
+      // Logto asked for the authenticator code again (acr_values).
+      t.diagnostic(`IT panel: Logto showed ${state.slice(6)} after the dashboard sign-in`);
+      assert.notEqual(state, 'logto:/sign-in', 'IT panel: Logto asked for the password again');
+      await submit(it, S.users.it, []);
+      state = await it.waitFor(IT_STATE, 'IT panel');
+    }
+    assert.equal(state, 'panel');
+
+    // The QR app's refresh token, to show Logto refuses it after sign-out.
+    const refreshToken = await qr.eval(`localStorage.getItem(${js(`logto:${S.apps['PPI QR']}:refreshToken`)})`);
+    assert.ok(typeof refreshToken === 'string' && refreshToken.length > 10, 'the QR app has a refresh token without offline_access');
+
+    // A tab coming back into view checks the session at most once a minute.
+    await sleep(Math.max(0, qrReady + 61_000 - Date.now()));
+
+    await platform.front();
+    await platform.eval("document.getElementById('sign-out').click(), true");
+    await platform.waitFor(onLogtoSignIn, 'dashboard after sign-out: Logto sign-in');
+
+    const refreshed = await token({ grant_type: 'refresh_token', refresh_token: refreshToken, client_id: S.apps['PPI QR'], resource: S.appsResource });
+    assert.equal(refreshed.status, 400, 'Logto refuses the QR app\'s refresh token after the dashboard sign-out');
+    assert.equal(parse(refreshed.text).error, 'invalid_grant');
+
+    // The open QR tab, back in view: sees the session ended, goes to Logto.
+    await qr.front();
+    if (await qr.eval('document.visibilityState') !== 'visible') {
+      t.diagnostic('headless Chrome reports the tab hidden: the test sets it visible');
+      await qr.eval("Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }), true");
+    }
+    await qr.eval("document.dispatchEvent(new Event('visibilitychange')), true");
+    await qr.waitFor(onLogtoSignIn, 'QR tab after sign-out: Logto sign-in');
+
+    // A new IT tab: its tokens no longer work; to Logto.
+    const it2 = await person.open(`${IT}/`);
+    await it2.waitFor(onLogtoSignIn, 'IT panel after sign-out: Logto sign-in');
+  } finally {
+    await person.close();
+  }
+});
+
+test('D: without a refresh token the app goes to Logto once, then shows its button', { timeout: 10 * 60_000 }, async () => {
+  await createQrPermission();
+  const id = S.apps['PPI QR'];
+  const { customClientMetadata } = await mgmt('GET', `/applications/${id}`);
+  await mgmt('PATCH', `/applications/${id}`, { customClientMetadata: { ...customClientMetadata, alwaysIssueRefreshToken: false } });
+  const person = await S.browser.person();
+  try {
+    const tab = await person.open(`${QR}/`);
+    await signInOnLogto(tab, 'studentD');
+    assert.equal(await tab.waitFor(QR_STATE, 'QR app answer'), 'sessionEnded');
+    assert.ok(await tab.eval("!!document.querySelector('#gate button')"), 'the sign-in button');
+    await sleep(3000);
+    assert.equal(tab.signInRequests(SSO), 1, 'no second trip to Logto');
+  } finally {
+    await person.close();
+    await mgmt('PATCH', `/applications/${id}`, { customClientMetadata: { ...customClientMetadata, alwaysIssueRefreshToken: true } });
+  }
+});

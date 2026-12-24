@@ -1,0 +1,268 @@
+# One release run per merge to main, with one approval (docs/release.md).
+#
+#   changes   no secret, no Google access: picks what the merge changed that
+#             reaches a live service (.github/release/changes.mjs). Tests,
+#             docs and READMEs never deploy. Nothing picked: the run ends.
+#   preview   only when the Logto settings changed: what sso-config would
+#             change. Runs without approval in the `sso-preview` environment.
+#   then, all waiting for the same `production` approval (one click):
+#     sso-deploy        the SSO service (Logto version, settings, runtime)
+#     sso-config apply  the Logto settings, after sso-deploy
+#     platform, qr, it, 2fauth, shortlink deploys, each after the two above
+#   Each deploy keeps its own job and its own deploy account (the app's
+#   workflow, called here); no job holds more than one account.
+#
+# Run workflow (main only): tick the apps to release; nothing is compared.
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sso_config:
+        description: "Logto settings (sso-config check, then apply)"
+        type: boolean
+        default: false
+      sso:
+        description: "SSO (sso-deploy)"
+        type: boolean
+        default: false
+      platform:
+        description: "Platform (platform-deploy)"
+        type: boolean
+        default: false
+      qr:
+        description: "QR app (qr-deploy)"
+        type: boolean
+        default: false
+      it:
+        description: "IT panel (it-deploy)"
+        type: boolean
+        default: false
+      twofauth:
+        description: "2FAuth (2fauth-deploy)"
+        type: boolean
+        default: false
+      shortlink:
+        description: "Link shortener (shortlink-deploy)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      sso_config: ${{ steps.pick.outputs.sso_config }}
+      sso: ${{ steps.pick.outputs.sso }}
+      platform: ${{ steps.pick.outputs.platform }}
+      qr: ${{ steps.pick.outputs.qr }}
+      it: ${{ steps.pick.outputs.it }}
+      twofauth: ${{ steps.pick.outputs.twofauth }}
+      shortlink: ${{ steps.pick.outputs.shortlink }}
+      any: ${{ steps.pick.outputs.any }}
+      base: ${{ steps.pick.outputs.base }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - name: What this release holds
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          T_SSO_CONFIG: ${{ inputs.sso_config }}
+          T_SSO: ${{ inputs.sso }}
+          T_PLATFORM: ${{ inputs.platform }}
+          T_QR: ${{ inputs.qr }}
+          T_IT: ${{ inputs.it }}
+          T_2FAUTH: ${{ inputs.twofauth }}
+          T_SHORTLINK: ${{ inputs.shortlink }}
+        run: |
+          set -eu
+          if [ "$REF" != refs/heads/main ]; then
+            echo "::error::Releases run from main only."
+            exit 1
+          fi
+          pick=.github/release/changes.mjs
+          if [ "$EVENT" = workflow_dispatch ]; then
+            only=""
+            for pair in "sso-config:$T_SSO_CONFIG" "sso:$T_SSO" "platform:$T_PLATFORM" \
+                        "qr:$T_QR" "it:$T_IT" "2fauth:$T_2FAUTH" "shortlink:$T_SHORTLINK"; do
+              if [ "${pair##*:}" = true ]; then only="${only:+$only,}${pair%%:*}"; fi
+            done
+            node "$pick" --only "$only" --summary "$GITHUB_STEP_SUMMARY" >> "$GITHUB_OUTPUT"
+            echo "base=" >> "$GITHUB_OUTPUT"
+          elif grep -Eqx '[0-9a-f]{40}' <<< "$BEFORE" &&
+               [ "$BEFORE" != 0000000000000000000000000000000000000000 ] &&
+               git cat-file -e "${BEFORE}^{commit}" 2> /dev/null; then
+            # --no-renames: a moved file counts at its old and its new place.
+            git diff --no-renames --name-only "$BEFORE" "$AFTER" > "$RUNNER_TEMP/changed.txt"
+            node "$pick" --summary "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/changed.txt" >> "$GITHUB_OUTPUT"
+            echo "base=$BEFORE" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Could not tell what this push changed, so everything is proposed. Reject the approval if nothing should deploy."
+            node "$pick" --all --summary "$GITHUB_STEP_SUMMARY" >> "$GITHUB_OUTPUT"
+            echo "base=" >> "$GITHUB_OUTPUT"
+          fi
+
+  preview:
+    needs: changes
+    if: needs.changes.outputs.sso_config == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # No reviewers, main only. Its secrets are optional: without them the
+    # preview shows the file change instead (apps/sso/docs/settings-as-code.md).
+    environment: sso-preview
+    permissions:
+      contents: read
+    outputs:
+      changes: ${{ steps.sync.outputs.changes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: What would change in Logto
+        id: sync
+        uses: ./.github/actions/sso-config
+        with:
+          mode: check
+          app-id: ${{ secrets.SSO_CONFIG_APP_ID }}
+          app-secret: ${{ secrets.SSO_CONFIG_APP_SECRET }}
+          diff-base: ${{ needs.changes.outputs.base }}
+
+  # Every job below needs only changes and preview, so they all wait for the
+  # `production` approval at the same moment: one click. The order comes from
+  # the wait step at the start of each job (.github/release/wait-for-job.sh).
+
+  sso-deploy:
+    name: sso-deploy
+    needs: [changes, preview]
+    if: >-
+      !cancelled() && needs.changes.result == 'success' &&
+      needs.changes.outputs.sso == 'true' &&
+      (needs.preview.result == 'success' || needs.preview.result == 'skipped')
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: ./.github/workflows/sso-deploy.yml
+
+  apply:
+    name: sso-config apply
+    needs: [changes, preview]
+    if: >-
+      !cancelled() && needs.preview.result == 'success' &&
+      needs.preview.outputs.changes == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45 # up to 30 waiting for sso-deploy, 10 applying
+    environment: production
+    concurrency:
+      group: sso-config-apply
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read # the wait step reads this run's job states
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Wait for the SSO deploy
+        if: needs.changes.outputs.sso == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh .github/release/wait-for-job.sh sso-deploy
+      - name: Apply
+        uses: ./.github/actions/sso-config
+        with:
+          mode: apply
+          app-id: ${{ secrets.SSO_CONFIG_APP_ID }}
+          app-secret: ${{ secrets.SSO_CONFIG_APP_SECRET }}
+
+  platform-deploy:
+    name: platform-deploy
+    needs: [changes, preview]
+    if: >-
+      !cancelled() && needs.changes.result == 'success' &&
+      needs.changes.outputs.platform == 'true' &&
+      (needs.preview.result == 'success' || needs.preview.result == 'skipped')
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: ./.github/workflows/platform-deploy.yml
+    with:
+      wait_for: ${{ format('{0},{1}', needs.changes.outputs.sso == 'true' && 'sso-deploy' || '', needs.preview.outputs.changes == 'true' && 'sso-config apply' || '') }}
+
+  qr-deploy:
+    name: qr-deploy
+    needs: [changes, preview]
+    if: >-
+      !cancelled() && needs.changes.result == 'success' &&
+      needs.changes.outputs.qr == 'true' &&
+      (needs.preview.result == 'success' || needs.preview.result == 'skipped')
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: ./.github/workflows/qr-deploy.yml
+    with:
+      wait_for: ${{ format('{0},{1}', needs.changes.outputs.sso == 'true' && 'sso-deploy' || '', needs.preview.outputs.changes == 'true' && 'sso-config apply' || '') }}
+
+  it-deploy:
+    name: it-deploy
+    needs: [changes, preview]
+    if: >-
+      !cancelled() && needs.changes.result == 'success' &&
+      needs.changes.outputs.it == 'true' &&
+      (needs.preview.result == 'success' || needs.preview.result == 'skipped')
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: ./.github/workflows/it-deploy.yml
+    with:
+      wait_for: ${{ format('{0},{1}', needs.changes.outputs.sso == 'true' && 'sso-deploy' || '', needs.preview.outputs.changes == 'true' && 'sso-config apply' || '') }}
+
+  twofauth-deploy:
+    name: 2fauth-deploy
+    needs: [changes, preview]
+    if: >-
+      !cancelled() && needs.changes.result == 'success' &&
+      needs.changes.outputs.twofauth == 'true' &&
+      (needs.preview.result == 'success' || needs.preview.result == 'skipped')
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: ./.github/workflows/2fauth-deploy.yml
+    with:
+      wait_for: ${{ format('{0},{1}', needs.changes.outputs.sso == 'true' && 'sso-deploy' || '', needs.preview.outputs.changes == 'true' && 'sso-config apply' || '') }}
+
+  shortlink-deploy:
+    name: shortlink-deploy
+    needs: [changes, preview]
+    if: >-
+      !cancelled() && needs.changes.result == 'success' &&
+      needs.changes.outputs.shortlink == 'true' &&
+      (needs.preview.result == 'success' || needs.preview.result == 'skipped')
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: ./.github/workflows/shortlink-deploy.yml
+    with:
+      wait_for: ${{ format('{0},{1}', needs.changes.outputs.sso == 'true' && 'sso-deploy' || '', needs.preview.outputs.changes == 'true' && 'sso-config apply' || '') }}
