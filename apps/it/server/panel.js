@@ -12,6 +12,14 @@
 // deleted, with the creator's name and email, and disables a misused link
 // with a reason or enables it again. The change log keeps only the action
 // and the link's code; the reason stays on the link.
+//
+// Tree pages (apps/sso/sql/tree.sql): IT sees every page (handle, display
+// name, kind, link count, the owner's or assignee's name and email) and
+// hides a misused page with a reason or shows it again. Reserved names:
+// IT adds one, gives it to an account with one of the five member roles (or
+// to nobody), and deletes one without a page; system names never change.
+// The change log keeps the action, the tree name and, when the account has a
+// ppi.members row, the member; never the reason.
 
 import { AuthError, bearerToken, usedAuthenticator } from './auth.js';
 import { MANAGED_ROLES, PROTECTED_ROLES } from './logto.js';
@@ -33,6 +41,10 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 export const LINK_CODE = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/;
 /** Longest disable reason, in characters (shortlink.links check). */
 export const MAX_REASON = 200;
+/** A tree name: handle or reserved name (the check in apps/sso/sql/tree.sql). */
+export const TREE_NAME = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/;
+/** The five member roles: only these accounts may be given a reserved name. */
+export const MEMBER_ROLES = Object.freeze([...MANAGED_ROLES, ...PROTECTED_ROLES]);
 
 export class PanelError extends Error {
   /** @param {number} status HTTP status @param {string} code for the page */
@@ -82,6 +94,15 @@ function items(value) {
 
 const userIdOk = (v) => typeof v === 'string' && USER_ID.test(v);
 const linkCodeOk = (v) => typeof v === 'string' && LINK_CODE.test(v);
+const treeNameOk = (v) => typeof v === 'string' && TREE_NAME.test(v);
+
+/** The assignee of a reserved-name item: an account ID, or null for nobody
+ * (missing or null). Undefined when it is not acceptable. */
+function assigneeOf(item) {
+  const v = item?.assigneeId;
+  if (v === undefined || v === null) return null;
+  return userIdOk(v) ? v : undefined;
+}
 
 /** A disable reason: 1 to MAX_REASON characters after trimming, one line
  * of text. Null when it is not acceptable. */
@@ -171,6 +192,28 @@ export function createPanel({ verify, logto, store, domains, log }) {
     return new Map(users.map((u) => [u.id, u]));
   }
 
+  /** Whether the account holds one of the five member roles in Logto right
+   * now (the same live lookup as the gate). False when it does not exist. */
+  async function hasMemberRole(userId) {
+    const roles = await logto.rolesOf(userId);
+    return Array.isArray(roles) && roles.some((r) => MEMBER_ROLES.includes(r));
+  }
+
+  /** Runs one change per reserved-name item: {name, assigneeId?}. */
+  async function nameItems(body, { assignee }, run) {
+    const list = items(body?.items);
+    const results = [];
+    for (const it of list) {
+      const assigneeId = assignee ? assigneeOf(it) : null;
+      if (!treeNameOk(it?.name) || assigneeId === undefined || (!assignee && it?.assigneeId !== undefined)) {
+        results.push({ name: null, result: 'bad_request' });
+        continue;
+      }
+      results.push({ name: it.name, result: await change((t) => run(t, it.name, assigneeId)) });
+    }
+    return results;
+  }
+
   return {
     gate,
 
@@ -254,7 +297,8 @@ export function createPanel({ verify, logto, store, domains, log }) {
     },
 
     /** Tab "Catatan perubahan". Short-link rows name the link (linkCode),
-     * not a member. */
+     * not a member; tree rows name the tree name (treeName) and maybe a
+     * member. */
     async changes({ userId = null, actorId = null } = {}) {
       if ((userId !== null && !userIdOk(userId)) || (actorId !== null && !userIdOk(actorId))) throw new PanelError(400, 'bad_request');
       const [rows, users] = await Promise.all([store.changes({ userId, actorId }), logto.users()]);
@@ -262,6 +306,7 @@ export function createPanel({ verify, logto, store, domains, log }) {
       return rows.map((r) => ({
         ...r,
         linkCode: r.linkCode ?? null,
+        treeName: r.treeName ?? null,
         actor: byId.get(r.actorId)?.name ?? byId.get(r.actorId)?.email ?? null,
         member: r.userId === null ? null : byId.get(r.userId)?.name ?? byId.get(r.userId)?.email ?? null,
       }));
@@ -321,6 +366,144 @@ export function createPanel({ verify, logto, store, domains, log }) {
         });
       }
       return results;
+    },
+
+    /** Tab "Halaman tree": every page, found by part of its name (handle)
+     * or display name. The person is the owner of a personal page or the
+     * assignee of an organisation page's name (none: personMissing). */
+    async treePages(search) {
+      const q = typeof search === 'string' ? search.trim().slice(0, 100) : '';
+      const [rows, users] = await Promise.all([store.treePages({ q }), logto.users()]);
+      const byId = people(users);
+      return rows.map((p) => {
+        const personId = p.kind === 'personal' ? p.ownerId : p.assigneeId;
+        const person = personId === null ? null : byId.get(personId) ?? null;
+        return {
+          name: p.name,
+          kind: p.kind,
+          displayName: p.displayName,
+          createdAt: p.createdAt,
+          links: p.links,
+          hidden: p.hiddenAt !== null,
+          hiddenAt: p.hiddenAt,
+          hiddenReason: p.hiddenReason,
+          personName: person?.name ?? null,
+          personEmail: person?.email ?? null,
+          personMissing: person === null,
+        };
+      });
+    },
+
+    /** Hide tree pages with one reason ({hide: true, reason}) or show them
+     * again ({hide: false}, no reason). Item: {name}. */
+    async pageStatus(actorId, body) {
+      const hide = body?.hide;
+      if (typeof hide !== 'boolean') throw new PanelError(400, 'bad_request');
+      let reason = null;
+      if (hide) {
+        reason = linkReason(body.reason);
+        if (reason === null) throw new PanelError(400, 'bad_reason');
+      } else if (body.reason !== undefined && body.reason !== null) {
+        throw new PanelError(400, 'bad_request');
+      }
+      const list = items(body.items);
+      const results = [];
+      for (const it of list) {
+        if (!treeNameOk(it?.name)) { results.push({ name: null, result: 'bad_request' }); continue; }
+        results.push({
+          name: it.name,
+          result: await change(async (t) => {
+            const p = await t.lockPage(it.name);
+            // Deleted by its owner meanwhile, or never there.
+            if (!p) throw new PanelError(404, 'page_not_found');
+            if ((p.hiddenAt !== null) === hide) return 'unchanged';
+            await t.setPageHidden(it.name, reason);
+            await t.log({
+              actorId, userId: p.kind === 'personal' ? p.ownerId : p.assigneeId, action: hide ? 'hide_page' : 'unhide_page', treeName: it.name,
+            });
+            return 'ok';
+          }),
+        });
+      }
+      return results;
+    },
+
+    /** Tab "Nama dicadangkan": reserved names (with the assignee's name and
+     * email, or none) and the app's system names, and whether a page uses
+     * each. Never the assignee's account ID. */
+    async reservedNames(search) {
+      const q = typeof search === 'string' ? search.trim().slice(0, 100) : '';
+      const [rows, users] = await Promise.all([store.reservedNames({ q }), logto.users()]);
+      const byId = people(users);
+      return rows.map((n) => {
+        const assignee = n.assigneeId === null ? null : byId.get(n.assigneeId) ?? null;
+        return {
+          name: n.name,
+          system: n.kind === 'system',
+          hasPage: n.hasPage,
+          createdAt: n.createdAt,
+          assigned: n.assigneeId !== null,
+          assigneeName: assignee?.name ?? null,
+          assigneeEmail: assignee?.email ?? null,
+        };
+      });
+    },
+
+    /** Accounts a reserved name may be given to: one of the five member
+     * roles, found by name or email (at most 50). */
+    async assignees(search) {
+      const q = typeof search === 'string' ? search.trim().toLowerCase().slice(0, 100) : '';
+      const [users, roleMap] = await Promise.all([logto.users(), logto.roleMembers()]);
+      return users
+        .map((u) => ({ u, roles: (roleMap.get(u.id) ?? []).filter((r) => MEMBER_ROLES.includes(r)) }))
+        .filter(({ u, roles }) => roles.length > 0
+          && (!q || (u.name ?? '').toLowerCase().includes(q) || (u.email ?? '').toLowerCase().includes(q)))
+        .sort((a, b) => (a.u.name ?? a.u.email ?? '').localeCompare(b.u.name ?? b.u.email ?? '', 'id'))
+        .slice(0, 50)
+        .map(({ u, roles }) => ({ userId: u.id, name: u.name, email: u.email, roles }));
+    },
+
+    /** Reserve new names, each for an account with a member role or for
+     * nobody. Item: {name, assigneeId?}. A taken name (system names too)
+     * stays as it is. */
+    async reserveName(actorId, body) {
+      return nameItems(body, { assignee: true }, async (t, name, assigneeId) => {
+        if (assigneeId !== null && !(await hasMemberRole(assigneeId))) throw new PanelError(400, 'no_role');
+        const n = await t.lockName(name);
+        if (n) throw new PanelError(409, n.kind === 'system' ? 'system_name' : 'taken');
+        if (!(await t.addReservedName(name, assigneeId))) throw new PanelError(409, 'taken');
+        await t.log({ actorId, userId: assigneeId, action: 'reserve_name', treeName: name });
+        return 'ok';
+      });
+    },
+
+    /** Give reserved names to an account with a member role, or to nobody
+     * (assigneeId null). Item: {name, assigneeId}. */
+    async assignName(actorId, body) {
+      return nameItems(body, { assignee: true }, async (t, name, assigneeId) => {
+        if (assigneeId !== null && !(await hasMemberRole(assigneeId))) throw new PanelError(400, 'no_role');
+        const n = await t.lockName(name);
+        if (n?.kind === 'system') throw new PanelError(409, 'system_name');
+        if (n?.kind !== 'reserved') throw new PanelError(404, 'name_not_found');
+        if (n.assigneeId === assigneeId) return 'unchanged';
+        await t.setAssignee(name, assigneeId);
+        await t.log({ actorId, userId: assigneeId, action: 'assign_name', treeName: name });
+        return 'ok';
+      });
+    },
+
+    /** Delete reserved names that no page uses (tree.names_guard refuses
+     * the others too). Item: {name}. */
+    async unreserveName(actorId, body) {
+      return nameItems(body, { assignee: false }, async (t, name) => {
+        const n = await t.lockName(name);
+        if (n?.kind === 'system') throw new PanelError(409, 'system_name');
+        if (n?.kind !== 'reserved') throw new PanelError(404, 'name_not_found');
+        if (n.hasPage) throw new PanelError(409, 'has_page');
+        await t.deleteReservedName(name);
+        await t.log({ actorId, userId: null, action: 'unreserve_name', treeName: name });
+        return 'ok';
+      });
     },
 
     /** Approve self sign-ups as student or alumni. Item: {userId, version}. */

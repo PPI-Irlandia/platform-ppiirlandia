@@ -6,13 +6,18 @@ lawful basis: [member-data.md](../../sso/docs/member-data.md); wording shown
 to members: [privacy notice v1.4](../../sso/docs/privacy-notice/v1.4.md)
 (the IT change log is in it since v1.4) and v1.7 (short links: "Tim IT dapat
 melihat semua link dan menonaktifkan link yang disalahgunakan; setiap
-penonaktifan dicatat").
+penonaktifan dicatat") and [v1.8](../../sso/docs/privacy-notice/v1.8.md)
+(tree pages: "Tim IT dapat melihat semua halaman, menyembunyikan halaman
+yang disalahgunakan, dan mengatur nama yang dicadangkan; setiap perubahan
+dicatat").
 
 **Purpose.** Let the IT team run member administration without the Logto
 console: approve self sign-ups, switch student / alumni / alumni-network,
 set the membership type and its override, and decide study corrections;
-stop misuse of the link shortener (`s.ppiirlandia.com`) by disabling a link.
-Every change is logged. Also: one Discord alert per new sign-up waiting for
+stop misuse of the link shortener (`s.ppiirlandia.com`) by disabling a link;
+stop misuse of the link pages (`tree.ppiirlandia.com`) by hiding a page, and
+reserve the names of organisation pages and give each to the member who
+manages it. Every change is logged. Also: one Discord alert per new sign-up waiting for
 verification, without personal data ([signup-alert.md](signup-alert.md)).
 
 **Who can use it.** Only accounts with the Logto role `it` (given and removed
@@ -32,6 +37,10 @@ The server checks this on every request; the browser decides nothing.
 | The change log | Neon `ppi.it_changes` | Yes |
 | Short links that are not deleted: code, target, created time, clicks, creator account ID, disabled time and reason | Neon `shortlink.links` (role `ppi_it_panel`, [shortlink.sql](../../sso/sql/shortlink.sql)) | Yes, except the creator account ID (used only to look up the name and email below) |
 | The link creator's name and sign-in email | Logto Management API (the same user list as the other tabs) | Yes, in the "Link pendek" list; "(akun sudah dihapus)" when the account is gone |
+| Tree pages: name (handle or reserved name), kind, display name, created time, hidden time and reason, owner account ID (personal page), and the number of links (a count only) | Neon `tree.pages`, `tree.links`, `tree.names` (role `ppi_it_panel`, [tree.sql](../../sso/sql/tree.sql)) | Yes, except the owner account ID (used only to look up the name and email below). Never the bio, logo, consent, link titles, link targets or clicks |
+| Reserved and system tree names: name, kind, assignee account ID, created time, whether a page uses it | Neon `tree.names`, `tree.pages` | Yes, except the assignee account ID (used only to look up the name and email below). Handles and old handles are not listed |
+| The page owner's or the name assignee's name and sign-in email | Logto Management API (the same user list) | Yes, in "Halaman tree" and "Nama dicadangkan" |
+| Accounts a reserved name can be given to: name, sign-in email, member roles, account ID | Logto Management API (accounts with one of the five member roles only) | Yes, in the "Ubah pengelola" / "Cadangkan nama" form; the account ID only as the choice sent back |
 | Sign-up alert: the account ID and whether `customData.noticeRead` is set. Logto's webhook request carries the whole account (name, email, phone, custom data); everything else in it is dropped unread, never kept or logged | Logto webhook `User.Data.Updated` (signed), pushed to `POST /hooks/logto` | No |
 
 Never read: phone, county, `customData` (except whether `noticeRead` is set,
@@ -46,13 +55,17 @@ above), passwords, activity logs, the statistics table, Logto's own tables.
 | Membership type, manual or back to automatic | `ppi.members.membership_type`, `status_override` | Yes |
 | Accept or refuse a correction (study level, expected graduation, programme length, university) | `ppi.members` field; `ppi.member_corrections.decided_at`, `accepted` | Yes |
 | Disable a short link with a reason (1–200 characters), or enable it again | `shortlink.links.disabled_at`, `disabled_reason` only | Yes: the action and the link code (no reason, no member) |
+| Hide a tree page with a reason (1–200 characters), or show it again | `tree.pages.hidden_at`, `hidden_reason` only | Yes: the action, the page name and the owner or assignee if they have a `ppi.members` row (no reason) |
+| Reserve a tree name (to a member with a member role, or to nobody), change its assignee, delete it when no page uses it | `tree.names`: insert (`name`, `assignee_id`), `assignee_id`, delete of a reserved name | Yes: the action, the name and the new assignee if they have a `ppi.members` row |
 
 | Mark an account as alerted (once) | `ppi.signup_alerts`: account ID; the database sets the time | No (not a member change) |
 
 Never: delete an account, give or remove `it` or `board`, change the IT
 member's own account, more than 10 changes per action, `members.status`
 (the lifecycle job's); create or delete a short link, or change its target,
-creator or clicks (the role has no right to). Each change is one database transaction plus one
+creator or clicks (the role has no right to); create, change or delete a
+tree page or its links, touch a handle or an old handle, add, change or
+delete a system name (no right, or `tree.names_guard` refuses). Each change is one database transaction plus one
 Logto call; if either fails, the other is undone, so the log never shows a
 change that did not happen.
 
@@ -67,7 +80,12 @@ changes stays in Logto and Neon ([SSO data map](../../sso/docs/data-map.md)).
 which member, what (action, field, old and new value), when. For a short
 link: who, the action (`disable_link`, `enable_link`), the link's code and
 when; no member, no value, and not the reason (it stays on the link until
-the link is enabled again or deleted). Kept **1 year**,
+the link is enabled again or deleted). For a tree page or name: who, the
+action (`hide_page`, `unhide_page`, `reserve_name`, `assign_name`,
+`unreserve_name`), the tree name (`tree_name`) and when, plus the member it
+is about (page owner, organisation page assignee, new assignee) only when
+that account has a `ppi.members` row; no field, no value, and not the hide
+reason (it stays on the page until it is shown again or deleted). Kept **1 year**,
 then the lifecycle job deletes it. When the member's account is deleted,
 the member is taken out of their rows at once (member ID, old and new
 value); who, what and when stay, so IT stays accountable for the year.
@@ -99,7 +117,7 @@ cookies.
 | Where | What | Kept for |
 | --- | --- | --- |
 | Cloud Run request logs (IP, full URL, browser) | Every request | **Not kept**: excluded before the service is public ([setup.md](setup.md) step 7) |
-| Cloud Logging, app output | Start-up, refusals and changes as event names and counts (`panel_refused`, `panel_change` with the action and number of items, never a link code, target or reason, `change_undone`, `server_error` with a database error code; for the sign-up alert `signup_alert_sent`, `signup_alert_failed` with Discord's HTTP status, `signup_hook_refused`, `signup_hook_unavailable`). Never a member ID, name, email, value, token or the Discord webhook URL (GDPR-07) | Bucket default (30 days) |
+| Cloud Logging, app output | Start-up, refusals and changes as event names and counts (`panel_refused`, `panel_change` with the action and number of items, never a link code, tree name, target or reason, `change_undone`, `server_error` with a database error code; for the sign-up alert `signup_alert_sent`, `signup_alert_failed` with Discord's HTTP status, `signup_hook_refused`, `signup_hook_unavailable`). Never a member ID, name, email, value, token or the Discord webhook URL (GDPR-07) | Bucket default (30 days) |
 | Logto `logs` table | Each webhook delivery to the panel with its request body (the whole account, see above) | **About 1 day**: `sso-log-purge` deletes them at every daily run ([SSO data map](../../sso/docs/data-map.md)) |
 | Discord, the verifiers' channel | The alert: the fixed text, the role mention and the panel link. **No personal data**; only the post time | Until deleted in Discord |
 | GitHub Actions | `it-deploy`: the image name. CI: fake test data only | GitHub's default (90 days) |
@@ -108,7 +126,7 @@ cookies.
 
 | Who | Can access | How |
 | --- | --- | --- |
-| IT members (role `it`, authenticator app) | The lists and changes above, short links included | The panel, with their own sign-in |
+| IT members (role `it`, authenticator app) | The lists and changes above, short links and tree pages included | The panel, with their own sign-in |
 | IT lead | Gives and removes `it` and `board`; resets a lost authenticator; campus email corrections (SQL, logged by hand, [corrections.md](../../sso/docs/corrections.md)) | Logto console, admin session |
 | Service account `ppi-ie-it` | The secret `ppi-ie-it-config` (also the Discord webhook URL and the Logto webhook signing key for the sign-up alert): the machine-to-machine Logto app (whole Management API; [`server/logto.js`](../server/logto.js) allows only the calls this page lists) and the `ppi_it_panel` role ([`sql/it-panel.sql`](../../sso/sql/it-panel.sql)) | Secret Manager, only this account |
 | GitHub / CI | Code and **fake** test data only | Public repository |

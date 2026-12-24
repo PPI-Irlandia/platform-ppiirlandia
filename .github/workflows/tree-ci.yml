@@ -1,0 +1,115 @@
+# Tests for apps/tree (the link-in-bio pages, tree.ppiirlandia.com). Runs when
+# the app, its workflows, its database SQL, the PPI logos, or the Logto version
+# and settings it is tested against change, and weekly on main so that new
+# vulnerabilities are caught even when nobody changes the app.
+name: tree-ci
+
+on:
+  pull_request:
+    paths:
+      - "apps/tree/**"
+      - "apps/sso/sql/tree.sql"
+      - "assets/brand/**"
+      - "apps/sso/deploy/**"
+      - "apps/sso/config/logto.yaml"
+      - ".github/workflows/tree-*.yml"
+  schedule:
+    - cron: "11 7 * * 1" # Mondays 07:11 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tree-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: apps/tree
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Node version from the Dockerfile
+        id: node
+        run: |
+          set -eu
+          version="$(sed -n 's#^FROM docker.io/library/node:\([0-9.]*\)-.*#\1#p' Dockerfile | sort -u)"
+          [ "$(printf '%s\n' "$version" | wc -l)" = 1 ] || { echo "Both stages must use the same Node image"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+      - name: No secrets or build output committed
+        run: |
+          bad="$(git ls-files . | grep -E '(^|/)\.env(\..*)?$|(^|/)__pycache__/|\.pyc$|\.pem$|\.key$|(^|/)node_modules/|(^|/)dist/' | grep -v '\.env\.example$' || true)"
+          if [ -n "$bad" ]; then echo "Remove these files from git:"; echo "$bad"; exit 1; fi
+      - name: Exactly one secret, TREE_CONFIG, and the deploy keeps the other settings
+        run: |
+          set -eu
+          wf=../../.github/workflows/tree-deploy.yml
+          # The deploy may name Secret Manager only in its one --set-secrets
+          # line, and that line may hold only TREE_CONFIG.
+          lines="$(grep -n -E -- '--(set|update)-secrets' "$wf" || true)"
+          [ "$(printf '%s\n' "$lines" | grep -c .)" = 1 ] || { echo "tree-deploy.yml must set secrets exactly once"; exit 1; }
+          grep -Eq -- '--set-secrets="?TREE_CONFIG=\$\{?SECRET_NAME\}?:latest"?' <<< "$lines" \
+            || { echo "tree-deploy.yml may set only TREE_CONFIG"; exit 1; }
+          # The server only reads the environment variable.
+          if git grep -n -I -i -E 'secretmanager|--set-secrets|--update-secrets' -- server web Dockerfile package.json; then
+            echo "The app's code must not call Secret Manager itself"; exit 1
+          fi
+          # TREE_APP_ID is set on the service by the admin; replacing all
+          # settings would delete it (docs/setup.md).
+          if grep -n -E -- '--(set-env-vars|env-vars-file|clear-env-vars|remove-env-vars)' "$wf"; then
+            echo "tree-deploy.yml may only use --update-env-vars"; exit 1
+          fi
+          if grep -Eq '^(TREE_APP_ID|TREE_CONFIG):' deploy/env.yaml; then
+            echo "TREE_APP_ID and TREE_CONFIG do not belong in deploy/env.yaml"; exit 1
+          fi
+      - name: Shell scripts (shellcheck)
+        run: shellcheck tests/run.sh
+      - name: Install (exact versions, no install scripts)
+        run: npm ci --ignore-scripts --no-fund
+      - name: Known vulnerabilities in packages (high and critical)
+        run: npm audit --audit-level=high
+      - name: Syntax
+        run: |
+          npm run check
+          python -m py_compile tests/e2e/test_tree.py
+      - name: Unit tests
+        run: npm test
+      - name: Page script builds without eval (CSP script-src 'self')
+        run: |
+          npm run build
+          if grep -E -l '\beval\(|new Function\(' dist/*.js; then echo "These page scripts use eval or new Function"; exit 1; fi
+
+  test:
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: End-to-end tests with Logto and PostgreSQL (fake data only)
+        run: sh tests/run.sh
+      - name: Scan the tree image (fixable high and critical)
+        if: ${{ !cancelled() }}
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ppi-tree:ci
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table

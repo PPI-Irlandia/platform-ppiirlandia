@@ -89,11 +89,14 @@ export class FakeLogto {
 }
 
 /** ppi.members, ppi.member_corrections, ppi.member_consents,
- * ppi.it_changes and shortlink.links in memory, with the store's interface. A transaction works
- * on a copy that replaces the tables only when it succeeds. */
+ * ppi.it_changes, shortlink.links, tree.names and tree.pages in memory, with
+ * the store's interface. A transaction works on a copy that replaces the
+ * tables only when it succeeds. */
 export class FakeStore {
   constructor() {
-    this.tables = { members: new Map(), corrections: new Map(), consents: [], changes: [], links: new Map() };
+    this.tables = {
+      members: new Map(), corrections: new Map(), consents: [], changes: [], links: new Map(), names: new Map(), pages: new Map(),
+    };
     this.commitFails = false;
     this.clock = 0;
     this.signupAlerts = new Set(); // ppi.signup_alerts
@@ -153,6 +156,53 @@ export class FakeStore {
       .map((l) => ({ ...l }));
   }
 
+  /** A tree name: kind handle, old, reserved (default) or system. */
+  treeName(name, extra = {}) {
+    this.tables.names.set(name, {
+      name, kind: 'reserved', ownerId: null, assigneeId: null, createdAt: `2026-12-${String(this.tables.names.size + 1).padStart(2, '0')}T09:00:00.000Z`, ...extra,
+    });
+  }
+
+  /** A tree page and its name: personal (a handle of ownerId) or org (a
+   * reserved name, maybe with an assignee). */
+  treePage(name, { kind = 'personal', ownerId = null, assigneeId = null, ...extra } = {}) {
+    this.treeName(name, kind === 'personal' ? { kind: 'handle', ownerId } : { kind: 'reserved', assigneeId });
+    this.tables.pages.set(name, {
+      name,
+      kind,
+      ownerId: kind === 'personal' ? ownerId : null,
+      displayName: `Halaman ${name}`,
+      createdAt: `2026-12-${String(this.tables.pages.size + 1).padStart(2, '0')}T10:00:00.000Z`,
+      hiddenAt: null,
+      hiddenReason: null,
+      links: 0,
+      ...extra,
+    });
+  }
+
+  pageRow(p, names = this.tables.names) {
+    return { ...p, assigneeId: names.get(p.name)?.assigneeId ?? null };
+  }
+
+  async treePages({ q = '' } = {}) {
+    const needle = q.toLowerCase();
+    return [...this.tables.pages.values()]
+      .filter((p) => !needle || p.name.includes(needle) || p.displayName.toLowerCase().includes(needle))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((p) => this.pageRow(p));
+  }
+
+  nameRow(n, pages = this.tables.pages) {
+    return { name: n.name, kind: n.kind, assigneeId: n.assigneeId, createdAt: n.createdAt, hasPage: pages.has(n.name) };
+  }
+
+  async reservedNames({ q = '' } = {}) {
+    return [...this.tables.names.values()]
+      .filter((n) => ['reserved', 'system'].includes(n.kind) && (!q || n.name.includes(q.toLowerCase())))
+      .sort((a, b) => Number(a.kind === 'system') - Number(b.kind === 'system') || a.name.localeCompare(b.name))
+      .map((n) => this.nameRow(n));
+  }
+
   consent(userId, given) {
     this.tables.consents.push({ userId, choice: 'alumniNetwork', given, recordedAt: this.tables.consents.length });
   }
@@ -186,6 +236,8 @@ export class FakeStore {
       consents: this.tables.consents,
       changes: [...this.tables.changes],
       links: new Map([...this.tables.links].map(([k, v]) => [k, { ...v }])),
+      names: new Map([...this.tables.names].map(([k, v]) => [k, { ...v }])),
+      pages: new Map([...this.tables.pages].map(([k, v]) => [k, { ...v }])),
     };
     const touch = (m) => { this.clock += 1; m.version = `v${this.clock}`; };
     const t = {
@@ -228,7 +280,40 @@ export class FakeStore {
         Object.assign(l, { disabledAt: reason === null ? null : 'now', disabledReason: reason });
         return 1;
       },
-      log: async (row) => { copy.changes.push({ userId: null, field: null, oldValue: null, newValue: null, linkCode: null, ...row, id: copy.changes.length + 1, at: new Date().toISOString() }); },
+      lockPage: async (name) => (copy.pages.has(name) ? this.pageRow(copy.pages.get(name), copy.names) : null),
+      setPageHidden: async (name, reason) => {
+        const p = copy.pages.get(name);
+        if (!p) return 0;
+        Object.assign(p, { hiddenAt: reason === null ? null : 'now', hiddenReason: reason });
+        return 1;
+      },
+      lockName: async (name) => (copy.names.has(name) ? this.nameRow(copy.names.get(name), copy.pages) : null),
+      addReservedName: async (name, assigneeId) => {
+        if (copy.names.has(name)) return 0;
+        copy.names.set(name, { name, kind: 'reserved', ownerId: null, assigneeId, createdAt: 'now' });
+        return 1;
+      },
+      setAssignee: async (name, assigneeId) => {
+        const n = copy.names.get(name);
+        if (!n || n.kind !== 'reserved') return 0;
+        n.assigneeId = assigneeId;
+        return 1;
+      },
+      // As tree.names_guard: a reserved name with a page stays.
+      deleteReservedName: async (name) => {
+        const n = copy.names.get(name);
+        if (!n || n.kind !== 'reserved') return 0;
+        if (copy.pages.has(name)) throw new Error('tree.names: a reserved name with a page cannot be deleted (the page must be deleted first)');
+        copy.names.delete(name);
+        return 1;
+      },
+      // A tree row names the member only when they have a ppi.members row
+      // (as the store's subselect).
+      log: async (row) => {
+        const entry = { userId: null, field: null, oldValue: null, newValue: null, linkCode: null, treeName: null, ...row };
+        if (entry.treeName !== null && !copy.members.has(entry.userId)) entry.userId = null;
+        copy.changes.push({ ...entry, id: copy.changes.length + 1, at: new Date().toISOString() });
+      },
     };
     const result = await fn(t);
     if (this.commitFails) throw new CommitError('fake commit failed');

@@ -3,9 +3,9 @@
 --
 -- Run as role logto (the owner of Logto's tables), by the admin session, with
 -- psql, NOT in the Neon console (roles made there get neon_superuser powers,
--- which can change every table), AFTER ppi-members.sql and shortlink.sql
--- (run it again after shortlink.sql made the schema shortlink, or the backup
--- stops: it cannot read shortlink.links):
+-- which can change every table), AFTER ppi-members.sql, shortlink.sql and
+-- tree.sql (run it again after shortlink.sql or tree.sql made their schema,
+-- or the backup stops: it cannot read their tables):
 --
 --   psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/backup-role.sql
 --
@@ -26,8 +26,9 @@
 --
 -- What the role can do, and nothing else:
 --   read every table and sequence in the schemas public (Logto, both
---   tenants), ppi (member tables) and shortlink (short links, once
---   shortlink.sql made it), now and after Logto updates.
+--   tenants), ppi (member tables), shortlink (short links, once
+--   shortlink.sql made it) and tree (tree pages, once tree.sql made it), now
+--   and after Logto updates.
 -- It cannot change, create or delete anything, cannot run the ppi
 -- functions, is not a member of any role, and every transaction it starts
 -- is read-only.
@@ -102,6 +103,21 @@ begin
     grant select on all sequences in schema shortlink to ppi_sso_backup;
     alter default privileges in schema shortlink grant select on tables to ppi_sso_backup;
     alter default privileges in schema shortlink grant select on sequences to ppi_sso_backup;
+  end if;
+end $$;
+
+-- The tree pages (tree.sql), when that schema exists.
+do $$
+begin
+  if to_regnamespace('tree') is not null then
+    revoke all on all tables in schema tree from ppi_sso_backup;
+    revoke all on all sequences in schema tree from ppi_sso_backup;
+    revoke all on all functions in schema tree from ppi_sso_backup;
+    grant usage on schema tree to ppi_sso_backup;
+    grant select on all tables in schema tree to ppi_sso_backup;
+    grant select on all sequences in schema tree to ppi_sso_backup;
+    alter default privileges in schema tree grant select on tables to ppi_sso_backup;
+    alter default privileges in schema tree grant select on sequences to ppi_sso_backup;
   end if;
 end $$;
 
@@ -185,4 +201,4 @@ end $$;
 
 commit;
 
-\echo 'Done: ppi_sso_backup can read every table (both Logto tenants, the ppi and shortlink schemas) and change nothing.'
+\echo 'Done: ppi_sso_backup can read every table (both Logto tenants, the ppi, shortlink and tree schemas) and change nothing.'

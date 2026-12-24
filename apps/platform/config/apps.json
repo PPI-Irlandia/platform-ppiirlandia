@@ -24,6 +24,12 @@
       "name": "Link Pendek",
       "description": "Buat link pendek s.ppiirlandia.com",
       "url": "https://s.ppiirlandia.com/"
+    },
+    {
+      "id": "tree",
+      "name": "Halaman Link",
+      "description": "Buat halaman link tree.ppiirlandia.com",
+      "url": "https://tree.ppiirlandia.com/"
     }
   ]
 }

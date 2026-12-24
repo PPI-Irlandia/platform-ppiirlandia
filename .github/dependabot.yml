@@ -8,7 +8,7 @@ updates:
   # - apps/2fauth: the official 2FAuth image and supervisord build stage;
   # - apps/2fauth/backup: PostgreSQL 18 (Neon runs 18) + age build stage;
   # - apps/sso/backup: PostgreSQL 17 (Neon runs 17) + age build stage;
-  # - apps/platform, it, qr, shortlink: the Node base image.
+  # - apps/platform, it, qr, shortlink, tree: the Node base image.
   - package-ecosystem: "docker"
     directories:
       - "/apps/2fauth"
@@ -18,6 +18,7 @@ updates:
       - "/apps/it"
       - "/apps/qr"
       - "/apps/shortlink"
+      - "/apps/tree"
     schedule:
       interval: "weekly"
     labels:
@@ -43,6 +44,7 @@ updates:
       - "/apps/it"
       - "/apps/qr"
       - "/apps/shortlink"
+      - "/apps/tree"
       - "/apps/sso/config"
     schedule:
       interval: "weekly"

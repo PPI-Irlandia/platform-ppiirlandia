@@ -1,6 +1,7 @@
 // Words the IT panel shows (Bahasa Indonesia, approved by the IT lead in
-// #it-panel, 23 Dec 2026; the short-link words, marked "#shortlink", wait
-// for the IT lead's approval in the pull request). Pure functions only, so the unit tests can check
+// #it-panel, 23 Dec 2026; the short-link words, marked "#shortlink", were
+// approved in #shortlink; the tree words, marked "#tree", are a draft and
+// wait for the IT lead's approval in the pull request). Pure functions only, so the unit tests can check
 // them without a browser. The server decides everything; these only name
 // what it answered.
 
@@ -31,6 +32,15 @@ export const MESSAGES = Object.freeze({
   reasonNeeded: 'Tulis alasan penonaktifan (1–200 karakter).',
   yesApprove: 'Ya, setujui',
   cancel: 'Batal',
+  // #tree
+  pageGone: 'Halaman tidak ditemukan. Mungkin sudah dihapus oleh pemiliknya.',
+  hideReasonNeeded: 'Tulis alasan penyembunyian (1–200 karakter).',
+  nameGone: 'Nama tidak ditemukan. Muat ulang dan coba lagi.',
+  nameTaken: 'Nama ini sudah dipakai atau dicadangkan.',
+  systemName: 'Nama sistem tidak dapat diubah atau dihapus.',
+  hasPage: 'Nama ini masih dipakai halaman organisasi. Hapus halamannya dulu.',
+  noRole: 'Nama hanya dapat diberikan kepada akun dengan peran Pelajar, Alumni, Jaringan Alumni, Tim IT, atau BPH.',
+  badName: 'Nama harus 3–30 karakter: huruf kecil a–z, angka 0–9 dan tanda "-" (tidak di awal atau akhir).',
 });
 
 export const TABS = Object.freeze({
@@ -39,6 +49,8 @@ export const TABS = Object.freeze({
   corrections: 'Koreksi',
   changes: 'Catatan perubahan',
   links: 'Link pendek', // #shortlink
+  treePages: 'Halaman tree', // #tree
+  treeNames: 'Nama dicadangkan', // #tree
 });
 
 export const INTROS = Object.freeze({
@@ -47,12 +59,17 @@ export const INTROS = Object.freeze({
   changes: 'Setiap perubahan melalui panel ini dicatat dan disimpan 1 tahun, lalu dihapus.',
   // #shortlink
   links: 'Semua link pendek s.ppiirlandia.com yang masih ada. Nonaktifkan link yang disalahgunakan; setiap penonaktifan dan pengaktifan kembali dicatat.',
+  // #tree
+  treePages: 'Semua halaman tree.ppiirlandia.com, pribadi dan organisasi. Sembunyikan halaman yang disalahgunakan; setiap penyembunyian dan penampilan kembali dicatat.',
+  treeNames: 'Nama yang dicadangkan untuk halaman organisasi, dan nama sistem aplikasi yang tidak dapat diubah. Nama dicadangkan dapat diberikan kepada satu anggota sebagai pengelola halamannya; tanpa pengelola, nama hanya diblokir. Setiap perubahan dicatat.',
 });
 
 export const EMPTY = Object.freeze({
   pending: 'Tidak ada akun yang menunggu verifikasi.',
   corrections: 'Tidak ada koreksi yang menunggu.',
   links: 'Tidak ada link.', // #shortlink
+  treePages: 'Tidak ada halaman.', // #tree
+  treeNames: 'Tidak ada nama.', // #tree
 });
 
 export const COLUMNS = Object.freeze({
@@ -61,6 +78,8 @@ export const COLUMNS = Object.freeze({
   corrections: ['Nama', 'Data', 'Sekarang', 'Diminta', 'Tanggal permintaan'],
   changes: ['Waktu', 'Oleh', 'Tindakan', 'Anggota', 'Data', 'Sebelumnya', 'Sesudahnya'],
   links: ['Kode', 'Link tujuan', 'Dibuat', 'Klik', 'Pembuat', 'Status'], // #shortlink
+  treePages: ['Nama', 'Nama tampilan', 'Jenis', 'Pemilik / pengelola', 'Jumlah link', 'Dibuat', 'Status'], // #tree
+  treeNames: ['Nama', 'Jenis', 'Pengelola', 'Halaman', 'Dicadangkan'], // #tree
 });
 
 export const BUTTONS = Object.freeze({
@@ -78,6 +97,15 @@ export const BUTTONS = Object.freeze({
   searchLinks: 'Cari kode atau link',
   disableLink: 'Nonaktifkan',
   enableLink: 'Aktifkan lagi',
+  // #tree
+  searchPages: 'Cari nama atau nama tampilan',
+  hidePage: 'Sembunyikan',
+  unhidePage: 'Tampilkan lagi',
+  searchNames: 'Cari nama',
+  reserveName: 'Cadangkan nama',
+  changeAssignee: 'Ubah pengelola',
+  unreserveName: 'Hapus',
+  searchAssignees: 'Cari nama atau email anggota',
 });
 
 export const HEADINGS = Object.freeze({
@@ -86,6 +114,11 @@ export const HEADINGS = Object.freeze({
   filterMember: 'Anggota',
   filterActor: 'Dilakukan oleh',
   reason: 'Alasan penonaktifan (maks. 200 karakter)', // #shortlink
+  // #tree
+  hideReason: 'Alasan penyembunyian (maks. 200 karakter)',
+  newName: 'Cadangkan nama baru',
+  name: 'Nama',
+  assignee: 'Pengelola',
 });
 
 export const OUTSIDE_LIST = '⚠ Email di luar daftar universitas';
@@ -147,6 +180,12 @@ export const ACTION_LABELS = Object.freeze({
   refuse_correction: 'Menolak koreksi',
   disable_link: 'Menonaktifkan link', // #shortlink
   enable_link: 'Mengaktifkan lagi link', // #shortlink
+  // #tree
+  hide_page: 'Menyembunyikan halaman tree',
+  unhide_page: 'Menampilkan lagi halaman tree',
+  reserve_name: 'Mencadangkan nama tree',
+  assign_name: 'Mengubah pengelola nama tree',
+  unreserve_name: 'Menghapus nama tree yang dicadangkan',
 });
 
 const DASH = '—';
@@ -245,6 +284,63 @@ export function reasonOk(value) {
   return length >= 1 && length <= MAX_REASON && !/[\u0000-\u001f\u007f]/.test(reason) ? reason : null;
 }
 
+// ---------------------------------------------------------- tree (#tree)
+
+/** The tree pages' host, as visitors see it. */
+export const TREE_HOST = 'tree.ppiirlandia.com';
+/** A tree name: 3-30 characters (the check in apps/sso/sql/tree.sql). */
+export const TREE_NAME = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/;
+export const PAGE_KIND_LABELS = Object.freeze({ personal: 'Pribadi', org: 'Organisasi' });
+export const NAME_KIND_LABELS = Object.freeze({ reserved: 'Dicadangkan', system: 'Sistem' });
+export const PAGE_SHOWN = 'Tampil';
+export const NO_ASSIGNEE = 'Tanpa pengelola (nama hanya diblokir)';
+export const NO_ORG_ASSIGNEE = 'Belum ada pengelola';
+export const NOT_APPLICABLE = 'Tidak berlaku';
+export const PAGE_EXISTS = 'Sudah ada';
+export const NO_PAGE = 'Belum ada';
+
+export const treePage = (name) => `${TREE_HOST}/${name}`;
+/** The heading of the form that changes one name's assignee. */
+export const assigneeHeading = (name) => `Ubah pengelola ${treePage(name)}`;
+/** The member column of the change log for a tree row. */
+export const treeLogText = (name, member) => (member ? `Tree: ${name} (${member})` : `Tree: ${name}`);
+export const pageKindLabel = (kind) => PAGE_KIND_LABELS[kind] ?? String(kind ?? DASH);
+export const pageStatusText = (page) => (page?.hidden ? `Disembunyikan: ${page.hiddenReason ?? DASH}` : PAGE_SHOWN);
+/** "Name (email)" for the assignee list. */
+export const personText = (person) => (person?.email && person?.name ? `${person.name} (${person.email})` : person?.name || person?.email || DASH);
+
+export function hideConfirm(name) {
+  return `Sembunyikan halaman ${treePage(name)}? Pengunjung tidak dapat melihat halaman ini sampai ditampilkan lagi.`;
+}
+
+export function unhideConfirm(name) {
+  return `Tampilkan lagi halaman ${treePage(name)}? Halaman akan kembali terlihat oleh semua orang.`;
+}
+
+export function reserveConfirm(name, who) {
+  return who
+    ? `Cadangkan ${treePage(name)} dengan ${who} sebagai pengelola? Pengelola dapat membuat dan mengubah halaman organisasi dengan nama ini.`
+    : `Cadangkan ${treePage(name)} tanpa pengelola? Nama hanya diblokir sampai diberikan kepada anggota.`;
+}
+
+export function assignConfirm(name, who) {
+  return who
+    ? `Jadikan ${who} pengelola ${treePage(name)}? Pengelola dapat membuat dan mengubah halaman organisasi dengan nama ini.`
+    : `Hapus pengelola ${treePage(name)}? Nama tetap dicadangkan, tetapi tidak ada yang dapat mengubah halamannya.`;
+}
+
+export function unreserveConfirm(name) {
+  return `Hapus nama ${treePage(name)} dari daftar nama dicadangkan? Setelah itu siapa pun dapat memakai nama ini.`;
+}
+
+/** A new reserved name as the server takes it (lower case, the tree.sql
+ * check), or null. */
+export function nameOk(value) {
+  if (typeof value !== 'string') return null;
+  const name = value.trim().toLowerCase();
+  return TREE_NAME.test(name) ? name : null;
+}
+
 export const ACCEPT_CONFIRM = 'Terima perubahan ini? Data resmi anggota akan diubah.';
 export const REFUSE_CONFIRM = 'Tolak perubahan ini? Data resmi tidak berubah. Jika perlu, beri tahu anggota alasannya melalui email.';
 
@@ -258,6 +354,12 @@ export function failureText(code) {
     case 'admin_session': return MESSAGES.campusEmail;
     case 'not_found': return MESSAGES.linkGone;
     case 'bad_reason': return MESSAGES.reasonNeeded;
+    case 'page_not_found': return MESSAGES.pageGone;
+    case 'name_not_found': return MESSAGES.nameGone;
+    case 'taken': return MESSAGES.nameTaken;
+    case 'system_name': return MESSAGES.systemName;
+    case 'has_page': return MESSAGES.hasPage;
+    case 'no_role': return MESSAGES.noRole;
     default: return MESSAGES.notSaved;
   }
 }

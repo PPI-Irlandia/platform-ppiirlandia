@@ -1,6 +1,6 @@
-// The short-link SQL of the store (server/store.js) against a fake pg Pool:
-// values always as parameters, deleted links never listed, the change log
-// gets the link code. The SQL itself runs against Postgres in the e2e test
+// The short-link and tree SQL of the store (server/store.js) against a fake
+// pg Pool: values always as parameters, deleted links never listed, the
+// change log gets the link code or the tree name. The SQL itself runs against Postgres in the e2e test
 // (tests/e2e/test_it.py).
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -61,13 +61,82 @@ test('disable and enable: lock, change only the two columns, log the code', asyn
   assert.match(set.text, /set disabled_at = case when \$2::text is null then null else now\(\) end, disabled_reason = \$2::text/);
   assert.doesNotMatch(set.text, /target\s*=|creator_id\s*=|clicks\s*=/);
   assert.deepEqual(set.values, ['rapat-umum', 'Spam']);
-  assert.match(log.text, /link_code\)/);
-  assert.deepEqual(log.values, ['itadmin00001', null, 'disable_link', null, null, null, 'rapat-umum']);
+  assert.match(log.text, /link_code, tree_name\)/);
+  assert.match(log.text, /values \(\$1, \$2, /);
+  assert.deepEqual(log.values, ['itadmin00001', null, 'disable_link', null, null, null, 'rapat-umum', null]);
   assert.equal(commit.text, 'commit');
 });
 
 test('member changes still log without a link code', async () => {
   const { store, pool } = storeWith([]);
   await store.transaction((t) => t.log({ actorId: 'itadmin00001', userId: 'member000001', action: 'set_role', field: 'role', oldValue: 'student', newValue: 'alumni' }));
-  assert.deepEqual(pool.calls[1].values, ['itadmin00001', 'member000001', 'set_role', 'role', 'student', 'alumni', null]);
+  assert.deepEqual(pool.calls[1].values, ['itadmin00001', 'member000001', 'set_role', 'role', 'student', 'alumni', null, null]);
+  assert.doesNotMatch(pool.calls[1].text, /select m\.user_id/, 'a member row names the member directly');
+});
+
+// ------------------------------------------------------------- tree (#tree)
+
+const PAGE = {
+  name: 'fake-sari', kind: 'personal', owner_id: 'fake-owner01', assignee_id: null, display_name: 'Fake Sari', created_at: '2026-12-01', hidden_at: null, hidden_reason: null, links: '3',
+};
+
+test('tree pages: search as a parameter, only the listed columns, link count as a number', async () => {
+  const { store, pool } = storeWith([{ rows: [PAGE] }]);
+  const pages = await store.treePages({ q: "x' or 1=1 --" });
+  assert.deepEqual(pages, [{
+    name: 'fake-sari', kind: 'personal', ownerId: 'fake-owner01', assigneeId: null, displayName: 'Fake Sari', createdAt: '2026-12-01', hiddenAt: null, hiddenReason: null, links: 3,
+  }]);
+  const [call] = pool.calls;
+  assert.deepEqual(call.values, ["x' or 1=1 --", 200]);
+  assert.ok(!call.text.includes('or 1=1'));
+  assert.match(call.text, /from tree\.pages p join tree\.names n on n\.name = p\.name/);
+  assert.match(call.text, /select count\(\*\) from tree\.links k where k\.page_id = p\.id/);
+  assert.doesNotMatch(call.text, /bio|logo|consent|k\.url|k\.title/, 'no page content, consent or links');
+});
+
+test('reserved names: only reserved and system, with whether a page exists', async () => {
+  const { store, pool } = storeWith([{ rows: [{ name: 'fake-ppi', kind: 'reserved', assignee_id: null, created_at: '2026-12-01', has_page: true }] }]);
+  assert.deepEqual(await store.reservedNames({ q: 'PPI' }), [{ name: 'fake-ppi', kind: 'reserved', assigneeId: null, createdAt: '2026-12-01', hasPage: true }]);
+  const [call] = pool.calls;
+  assert.match(call.text, /n\.kind in \('reserved', 'system'\)/);
+  assert.deepEqual(call.values, ['PPI', 500]);
+});
+
+test('hide and show a page: lock, change only the two columns, log the tree name and the member only with a members row', async () => {
+  const { store, pool } = storeWith([{}, { rows: [PAGE] }, { rowCount: 1 }, {}, {}]);
+  await store.transaction(async (t) => {
+    assert.equal((await t.lockPage('fake-sari')).ownerId, 'fake-owner01');
+    assert.equal(await t.setPageHidden('fake-sari', 'Spam'), 1);
+    await t.log({ actorId: 'itadmin00001', userId: 'fake-owner01', action: 'hide_page', treeName: 'fake-sari' });
+  });
+  const [, lock, set, log] = pool.calls;
+  assert.match(lock.text, /where p\.name = \$1 for update of p$/);
+  assert.match(set.text, /set hidden_at = case when \$2::text is null then null else now\(\) end, hidden_reason = \$2::text/);
+  assert.doesNotMatch(set.text, /display_name\s*=|owner_id\s*=|kind\s*=|name\s*=\s*\$2/);
+  assert.deepEqual(set.values, ['fake-sari', 'Spam']);
+  assert.match(log.text, /values \(\$1, \(select m\.user_id from ppi\.members m where m\.user_id = \$2\), \$3/);
+  assert.deepEqual(log.values, ['itadmin00001', 'fake-owner01', 'hide_page', null, null, null, null, 'fake-sari']);
+});
+
+test('reserved names: insert only name and assignee, change only the assignee, delete only reserved', async () => {
+  const { store, pool } = storeWith([{}, { rows: [] }, { rowCount: 1 }, { rowCount: 1 }, { rowCount: 1 }, {}]);
+  await store.transaction(async (t) => {
+    assert.equal(await t.lockName('fake-ppi'), null);
+    assert.equal(await t.addReservedName('fake-ppi', null), 1);
+    assert.equal(await t.setAssignee('fake-ppi', 'fake-member1'), 1);
+    assert.equal(await t.deleteReservedName('fake-ppi'), 1);
+  });
+  const [, lock, add, assign, del] = pool.calls;
+  assert.match(lock.text, /from tree\.names n where n\.name = \$1 for update of n$/);
+  assert.equal(add.text, 'insert into tree.names (name, assignee_id) values ($1, $2) on conflict do nothing');
+  assert.deepEqual(add.values, ['fake-ppi', null]);
+  assert.match(assign.text, /set assignee_id = \$2 where name = \$1 and kind = 'reserved'$/);
+  assert.match(del.text, /delete from tree\.names where name = \$1 and kind = 'reserved'$/);
+});
+
+test('the change log returns the tree name', async () => {
+  const { store, pool } = storeWith([{ rows: [{ id: '7', at: 'now', actor_id: 'itadmin00001', user_id: null, action: 'reserve_name', field: null, old_value: null, new_value: null, link_code: null, tree_name: 'fake-ppi' }] }]);
+  const [row] = await store.changes();
+  assert.equal(row.treeName, 'fake-ppi');
+  assert.match(pool.calls[0].text, /link_code, tree_name from ppi\.it_changes/);
 });

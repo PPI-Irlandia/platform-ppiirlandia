@@ -635,6 +635,8 @@ class SsoTests(unittest.TestCase):
             self.assertIn("Now run lifecycle-role.sql again", res.stderr)
             # No short links yet (test 46 runs shortlink.sql): no right on them.
             self.assertIn("shortlink.links is missing: the IT panel gets no right on short links", res.stderr)
+            # Nor tree pages (test 47 runs tree.sql).
+            self.assertIn("tree.names is missing: the IT panel gets no right on tree pages", res.stderr)
             # Filled only when made: later activations are the panel's.
             query("update users set custom_data = '{\"noticeRead\": {\"version\": \"1.5\"}}' where id = 'fake-sa-new'", user="logto")
         self.assertEqual(query("select string_agg(user_id, ',' order by user_id) from ppi.signup_alerts where user_id like 'fake-sa-%'"), "fake-sa-old")
@@ -1305,6 +1307,367 @@ class SsoTests(unittest.TestCase):
         # and without a creator) stay for the backup test (91).
         query("delete from users where id = 'fake-sl-a'; delete from ppi.it_changes;", user="logto")
         self.assertEqual(query("select count(*) from shortlink.links where code like 'fake-sl-%' and target is not null"), "2")
+
+    def test_47_tree_role(self) -> None:
+        """sql/tree.sql (apps/tree, privacy notice v1.8), then it-panel.sql,
+        backup-role.sql and purge-role.sql again, in the documented order."""
+        self.assertEqual(query("select to_regclass('tree.names') is null"), "t")
+        for i in range(2):  # safe to run again
+            res = psql(sql_file("tree.sql"), user="logto")
+            self.assertIn("Done: the tree tables are ready; ppi_tree can read them", res.stdout)
+            if i == 0:
+                self.assertIn("Now run it-panel.sql again", res.stderr)
+                self.assertIn("Now run backup-role.sql again", res.stderr)
+                # Test 40 already ran the new purge-role.sql.
+                self.assertNotIn("Now run purge-role.sql again", res.stderr)
+            else:
+                self.assertIn("Role ppi_tree exists; keeping its password.", res.stderr)
+        res = psql(sql_file("it-panel.sql"), user="logto")
+        self.assertNotIn("tree.names is missing", res.stderr)
+        psql(sql_file("backup-role.sql"), user="logto")
+        psql(sql_file("purge-role.sql"), user="logto")
+        res = psql(sql_file("tree.sql"), user="logto")
+        for step in ("it-panel.sql", "backup-role.sql", "purge-role.sql"):
+            self.assertNotIn(f"Now run {step} again", res.stderr)
+        # Reruns of the other role files keep every role's rights.
+        psql(sql_file("ppi-members.sql"), user="logto")
+        psql(sql_file("lifecycle-role.sql"), user="logto")
+        psql(sql_file("shortlink.sql"), user="logto")
+
+        self.assertEqual(
+            query(
+                "select rolcanlogin::text || rolsuper::text || rolinherit::text || rolcreaterole::text"
+                " || rolcreatedb::text || rolreplication::text || rolbypassrls::text || rolconnlimit"
+                " from pg_roles where rolname = 'ppi_tree'"
+            ),
+            "truefalsefalsefalsefalsefalsefalse3",
+        )
+        self.assertEqual(query("select count(*) from pg_auth_members m join pg_roles r on r.oid = m.member where r.rolname = 'ppi_tree'"), "0")
+        self.assertEqual(query("show search_path", user="ppi_tree"), "pg_catalog")
+        self.assertEqual(query("show statement_timeout", user="ppi_tree"), "30s")
+        # Exactly these rights on the tables (and the backup's read).
+        roles = "('ppi_tree', 'ppi_it_panel', 'ppi_sso_backup', 'ppi_lifecycle', 'ppi_member_data', 'ppi_shortlink', 'logto_purge', 'PUBLIC')"
+        self.assertEqual(
+            query("select string_agg(table_name || ' ' || grantee || ' ' || privilege_type, ',' order by table_name, grantee, privilege_type)"
+                  f" from information_schema.role_table_grants where table_schema = 'tree' and grantee in {roles}"),
+            "links ppi_sso_backup SELECT,links ppi_tree SELECT,"
+            "names ppi_it_panel DELETE,names ppi_sso_backup SELECT,names ppi_tree SELECT,"
+            "pages ppi_sso_backup SELECT,pages ppi_tree SELECT",
+        )
+        # The IT panel reads only the columns its two tabs show: no bio,
+        # logo, links, click counts, consent or owner of a handle.
+        self.assertEqual(
+            query(
+                "select string_agg(table_name || '.' || column_name, ',' order by table_name, column_name)"
+                " from information_schema.column_privileges where table_schema = 'tree'"
+                " and grantee = 'ppi_it_panel' and privilege_type = 'SELECT'"
+            ),
+            "links.page_id,names.assignee_id,names.created_at,names.kind,names.name,"
+            "pages.created_at,pages.display_name,pages.hidden_at,pages.hidden_reason,pages.id,pages.kind,pages.name,pages.owner_id",
+        )
+        self.assertEqual(
+            query(
+                "select string_agg(table_name || ' ' || column_name || ' ' || grantee || ' ' || privilege_type, ','"
+                " order by table_name, column_name, grantee, privilege_type)"
+                f" from information_schema.column_privileges where table_schema = 'tree' and grantee in {roles}"
+                " and privilege_type <> 'SELECT'"
+            ),
+            "names assignee_id ppi_it_panel INSERT,names assignee_id ppi_it_panel UPDATE,names name ppi_it_panel INSERT,"
+            "pages hidden_at ppi_it_panel UPDATE,pages hidden_reason ppi_it_panel UPDATE",
+        )
+        self.assertEqual(
+            query("select string_agg(routine_name || ' ' || grantee, ',' order by routine_name, grantee)"
+                  f" from information_schema.routine_privileges where routine_schema = 'tree' and grantee in {roles}"),
+            "change_handle ppi_tree,count_click ppi_tree,delete_page ppi_tree,save_page ppi_tree",
+        )
+        # The system names are in, and stay in step with the file.
+        self.assertEqual(query("select count(*) from tree.names where kind = 'system' and name in ('api', 'callback', 'brand', 'admin')"), "4")
+        query("insert into tree.names (name, kind) values ('fake-tr-sys', 'system')", user="logto")
+        psql(sql_file("tree.sql"), user="logto")
+        self.assertEqual(query("select count(*) from tree.names where name = 'fake-tr-sys'"), "0")
+
+        # The app's own steps (apps/tree), with made-up accounts.
+        query(
+            "insert into users (tenant_id, id, primary_email) values"
+            " ('default', 'fake-tr-a', 'fake-tr-a@example.com'), ('default', 'fake-tr-b', 'fake-tr-b@example.com'),"
+            " ('default', 'fake-tr-c', 'fake-tr-c@example.com'), ('default', 'fake-tr-d', 'fake-tr-d@example.com');",
+            user="logto",
+        )
+
+        def save(account: str, name: str, links: str = "[]", consent: str = "'1.8'", display: str = "Fake Name",
+                 bio: str = "Fake bio", logo: str = "coral") -> str:
+            return f"select tree.save_page('{account}', '{name}', '{display}', '{bio}', '{logo}', '{links}', {consent})"
+
+        def refused(sql: str, user: str, error: str) -> None:
+            # VERBOSITY verbose: the error code (TR001 ...) is printed too.
+            res = psql(f"\\set VERBOSITY verbose\n{sql};", user=user, check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn(error, res.stderr, sql)
+
+        two = '[{"title": "One", "url": "https://example.org/one"}, {"title": "Two", "url": "http://example.org/two"}]'
+        page_a = query(save("fake-tr-a", "fake-tr-ana", two), user="ppi_tree")
+        self.assertEqual(
+            query(f"select name || ' ' || kind || ' ' || owner_id || ' ' || consent_version || ' ' || (consent_at > now() - interval '1 minute')::text"
+                  f" from tree.pages where id = {page_a}", user="ppi_tree"),
+            "fake-tr-ana personal fake-tr-a 1.8 true",
+        )
+        self.assertEqual(query("select string_agg(name || ' ' || kind, ',') from tree.names where owner_id = 'fake-tr-a'", user="ppi_tree"), "fake-tr-ana handle")
+        for sql, error in (
+            (save("fake-tr-b", "fake-tr-ana"), "TR001"),                      # someone else's page
+            (save("fake-tr-b", "fake-tr-bob", consent="null"), "TR004"),      # no consent
+            (save("fake-tr-b", "admin"), "TR001"),                            # a system name
+            (save("fake-tr-a", "fake-tr-ana-two"), "TR005"),                  # a second page
+            (save("fake-tr-a", "fake-tr-ana", "[" + ",".join(['{"title": "x", "url": "https://example.org/"}'] * 21) + "]"), "TR006"),
+            (save("fake-tr-a", "fake-tr-ana", '["https://example.org/"]'), "TR006"),
+            (save("fake-tr-a", "fake-tr-ana", consent="null", display=""), "pages_display_name_check"),
+            (save("fake-tr-a", "fake-tr-ana", consent="null", bio="x" * 161), "pages_bio_check"),
+            (save("fake-tr-a", "fake-tr-ana", consent="null", logo="sky-blue"), "pages_logo_check"),
+            (save("fake-tr-a", "fake-tr-ana", '[{"title": "x", "url": "javascript:alert(1)"}]', consent="null"), "links_url_check"),
+            (save("fake-tr-a", "fake-tr-ana", '[{"title": "", "url": "https://example.org/"}]', consent="null"), "links_title_check"),
+            (save("fake-tr-b", "Fake-Bob"), "names_name_check"),
+            (save("fake-tr-b", "fb"), "names_name_check"),
+            (save("bad id!", "fake-tr-bad"), "TR003"),
+        ):
+            refused(sql, "ppi_tree", error)
+        self.assertEqual(query("select count(*) from tree.pages where owner_id = 'fake-tr-b'"), "0")
+
+        # Clicks: a number only, kept when the list is reordered, reset when a
+        # link changes; links not in the list go.
+        one, second = query(f"select string_agg(id::text, ',' order by position) from tree.links where page_id = {page_a}").split(",")
+        for _ in range(2):
+            self.assertEqual(query(f"select tree.count_click({one})", user="ppi_tree"), "https://example.org/one")
+        query(f"select tree.count_click({second})", user="ppi_tree")
+        self.assertEqual(query("select tree.count_click(-1) is null", user="ppi_tree"), "t")
+        query(save("fake-tr-a", "fake-tr-ana",
+                   f'[{{"id": {second}, "title": "Two", "url": "https://example.org/changed"}}, {{"id": {one}, "title": "One!", "url": "https://example.org/one"}},'
+                   ' {"title": "Three", "url": "https://example.org/three"}]', consent="null"), user="ppi_tree")
+        self.assertEqual(
+            query(f"select string_agg(position || ' ' || title || ' ' || clicks, ',' order by position) from tree.links where page_id = {page_a}"),
+            "1 Two 0,2 One! 2,3 Three 0",
+        )
+        query(save("fake-tr-a", "fake-tr-ana", f'[{{"id": {one}, "title": "One", "url": "https://example.org/one"}}]', consent="null"), user="ppi_tree")
+        self.assertEqual(query(f"select string_agg(id || ' ' || clicks, ',') from tree.links where page_id = {page_a}"), f"{one} 2")
+        # Another page's link id adds a new link instead of taking it.
+        query(save("fake-tr-b", "fake-tr-bob", f'[{{"id": {one}, "title": "Mine", "url": "https://example.org/bob"}}]'), user="ppi_tree")
+        self.assertEqual(query(f"select title || ' ' || clicks from tree.links where id = {one}"), "One 2")
+
+        # The handle: once in 30 days; the old one blocked 90 days, and its
+        # owner may take it back.
+        self.assertEqual(query("select tree.change_handle('fake-tr-a', 'fake-tr-anna')", user="ppi_tree"), "fake-tr-anna")
+        self.assertEqual(
+            query("select string_agg(name || ' ' || kind || ' ' || coalesce((blocked_until between now() + interval '89 days' and now() + interval '91 days')::text, '-'), ','"
+                  " order by name) from tree.names where owner_id = 'fake-tr-a'"),
+            "fake-tr-ana old true,fake-tr-anna handle -",
+        )
+        self.assertEqual(query(f"select name from tree.pages where id = {page_a}"), "fake-tr-anna")
+        refused("select tree.change_handle('fake-tr-a', 'fake-tr-ana')", "ppi_tree", "TR002")
+        refused("select tree.change_handle('fake-tr-b', 'fake-tr-ana')", "ppi_tree", "TR001")
+        refused("select tree.change_handle('fake-tr-b', 'admin')", "ppi_tree", "TR001")
+        refused("select tree.change_handle('fake-tr-c', 'fake-tr-cc')", "ppi_tree", "TR007")
+        refused(save("fake-tr-c", "fake-tr-ana"), "ppi_tree", "TR001")
+        query("update tree.pages set handle_changed_at = now() - interval '31 days' where id = " + page_a, user="logto")
+        self.assertEqual(query("select tree.change_handle('fake-tr-a', 'fake-tr-ana')", user="ppi_tree"), "fake-tr-ana")
+        self.assertEqual(
+            query("select string_agg(name || ' ' || kind, ',' order by name) from tree.names where owner_id = 'fake-tr-a'"),
+            "fake-tr-ana handle,fake-tr-anna old",
+        )
+        # After the 90 days the old handle is free at once, and the daily
+        # clean-up deletes it.
+        query("update tree.names set blocked_until = now() - interval '1 minute' where name = 'fake-tr-anna'", user="logto")
+        query(save("fake-tr-c", "fake-tr-anna"), user="ppi_tree")
+        self.assertEqual(query("select owner_id from tree.names where name = 'fake-tr-anna'"), "fake-tr-c")
+        query("delete from tree.names where owner_id = 'fake-tr-c'; ", user="logto")
+        query("update tree.pages set handle_changed_at = null where id = " + page_a, user="logto")
+        query("select tree.change_handle('fake-tr-a', 'fake-tr-ann')", user="ppi_tree")
+        query("update tree.names set blocked_until = now() - interval '1 minute' where name = 'fake-tr-ana'", user="logto")
+        query("select * from ppi.purge_expired()", user="logto_purge")
+        self.assertEqual(query("select string_agg(name || ' ' || kind, ',') from tree.names where owner_id = 'fake-tr-a'"), "fake-tr-ann handle")
+
+        # Nothing else: no table writes, no helper, no Logto or member tables.
+        for sql in (
+            "insert into tree.names (name, kind, owner_id) values ('fake-tr-x', 'handle', 'fake-tr-b')",
+            "insert into tree.pages (name, kind, display_name, logo) values ('fake-tr-x', 'org', 'x', 'coral')",
+            "insert into tree.links (page_id, position, title, url) values (1, 1, 'x', 'https://example.org/')",
+            "update tree.pages set hidden_at = null, hidden_reason = null",
+            "update tree.pages set display_name = 'x'",
+            "update tree.links set clicks = clicks + 1",
+            "update tree.names set assignee_id = 'fake-tr-b'",
+            "delete from tree.links",
+            "delete from tree.pages",
+            "delete from tree.names where name = 'fake-tr-ann'",
+            "truncate tree.links",
+            "create table tree.x (id int)",
+            "select tree.lock_account('fake-tr-a')",
+            "select tree.names_guard()",
+            "select count(*) from public.users",
+            "select count(*) from ppi.members",
+            "select count(*) from ppi.it_changes",
+            "select count(*) from shortlink.links",
+            "set role logto",
+        ):
+            res = psql(sql, user="ppi_tree", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn("permission denied", res.stderr, sql)
+        # The guards stop even the owner (and so a wrong SQL fix).
+        for sql, error in (
+            ("update tree.names set name = 'fake-tr-moved' where name = 'fake-tr-ann'", "the name, its owner and its time never change"),
+            ("update tree.names set owner_id = 'fake-tr-b' where name = 'fake-tr-ann'", "the name, its owner and its time never change"),
+            ("update tree.names set kind = 'system', owner_id = null where name = 'fake-tr-ann'", "the name, its owner and its time never change"),
+            ("update tree.names set kind = 'handle' where name = 'admin'", "only a handle and an old handle can turn into each other"),
+            ("update tree.pages set kind = 'org', owner_id = null where id = " + page_a, "the kind, owner and time of a page never change"),
+            ("update tree.pages set owner_id = 'fake-tr-b' where id = " + page_a, "the kind, owner and time of a page never change"),
+            ("update tree.pages set hidden_at = now() where id = " + page_a, "pages_hidden"),
+            ("insert into tree.links (page_id, position, title, url) values (" + page_a + ", 21, 'x', 'https://example.org/')", "links_position_check"),
+        ):
+            refused(sql, "logto", error)
+
+        # The IT panel: reserved names (assign, change, delete when no page),
+        # hide and show pages; every change in the log.
+        psql(
+            "insert into tree.names (name, assignee_id) values ('fake-tr-org', 'fake-tr-c'), ('fake-tr-org-two', null);"
+            " insert into ppi.it_changes (actor_id, action, tree_name) values ('fake-it-actor', 'reserve_name', 'fake-tr-org'),"
+            " ('fake-it-actor', 'reserve_name', 'fake-tr-org-two');",
+            user="ppi_it_panel",
+        )
+        self.assertEqual(query("select string_agg(name || ' ' || kind || ' ' || coalesce(assignee_id, '-'), ',' order by name) from tree.names where name like 'fake-tr-org%'"),
+                         "fake-tr-org reserved fake-tr-c,fake-tr-org-two reserved -")
+        refused(save("fake-tr-d", "fake-tr-org"), "ppi_tree", "TR001")
+        refused(save("fake-tr-d", "fake-tr-org-two"), "ppi_tree", "TR001")
+        org = query(save("fake-tr-c", "fake-tr-org", '[{"title": "Web", "url": "https://example.org/ppi"}]', consent="null", display="Fake Org"), user="ppi_tree")
+        self.assertEqual(query(f"select kind || ' ' || coalesce(owner_id, '-') || ' ' || coalesce(consent_version, '-') from tree.pages where id = {org}"), "org - -")
+        refused("select tree.change_handle('fake-tr-c', 'fake-tr-org-new')", "ppi_tree", "TR007")
+        refused("delete from tree.names where name = 'fake-tr-org'", "ppi_it_panel", "a reserved name with a page cannot be deleted")
+        link = query(f"select id from tree.links where page_id = {org}")
+        psql(
+            f"update tree.pages set hidden_at = now(), hidden_reason = 'Fake reason: impersonation test' where id = {org};"
+            " insert into ppi.it_changes (actor_id, action, tree_name) values ('fake-it-actor', 'hide_page', 'fake-tr-org');",
+            user="ppi_it_panel",
+        )
+        self.assertEqual(query(f"select tree.count_click({link}) is null", user="ppi_tree"), "t")
+        self.assertEqual(query(f"select hidden_reason from tree.pages where id = {org}", user="ppi_tree"), "Fake reason: impersonation test")
+        # Editing does not show it again.
+        query(save("fake-tr-c", "fake-tr-org", consent="null", display="Fake Org 2"), user="ppi_tree")
+        self.assertEqual(query(f"select hidden_at is not null from tree.pages where id = {org}"), "t")
+        psql(
+            f"update tree.pages set hidden_at = null, hidden_reason = null where id = {org};"
+            " insert into ppi.it_changes (actor_id, action, tree_name) values ('fake-it-actor', 'unhide_page', 'fake-tr-org');"
+            " update tree.names set assignee_id = 'fake-tr-d' where name = 'fake-tr-org';"
+            " insert into ppi.it_changes (actor_id, action, tree_name) values ('fake-it-actor', 'assign_name', 'fake-tr-org');",
+            user="ppi_it_panel",
+        )
+        refused(save("fake-tr-c", "fake-tr-org", consent="null"), "ppi_tree", "TR001")
+        self.assertEqual(query("select tree.delete_page('fake-tr-c', 'fake-tr-org')", user="ppi_tree"), "f")
+        query(save("fake-tr-d", "fake-tr-org", consent="null", display="Fake Org 3"), user="ppi_tree")
+        # The assignee deletes the content; the name stays reserved, and only
+        # then can IT delete it.
+        self.assertEqual(query("select tree.delete_page('fake-tr-d', 'fake-tr-org')", user="ppi_tree"), "t")
+        self.assertEqual(query("select kind || ' ' || assignee_id from tree.names where name = 'fake-tr-org'"), "reserved fake-tr-d")
+        psql(
+            "delete from tree.names where name = 'fake-tr-org-two';"
+            " insert into ppi.it_changes (actor_id, action, tree_name) values ('fake-it-actor', 'unreserve_name', 'fake-tr-org-two');",
+            user="ppi_it_panel",
+        )
+        self.assertEqual(
+            query("select string_agg(action || ' ' || tree_name || ' ' || (link_code is null and field is null and old_value is null and new_value is null)::text, ','"
+                  " order by id) from ppi.it_changes where tree_name like 'fake-tr-%'"),
+            "reserve_name fake-tr-org true,reserve_name fake-tr-org-two true,hide_page fake-tr-org true,unhide_page fake-tr-org true,"
+            "assign_name fake-tr-org true,unreserve_name fake-tr-org-two true",
+        )
+        for sql, error in (
+            ("delete from tree.names where name = 'fake-tr-ann'", "only reserved names can be deleted here (this is a handle name)"),
+            ("delete from tree.names where name = 'admin'", "only reserved names can be deleted here (this is a system name)"),
+            ("insert into tree.names (name) values ('admin')", "names_pkey"),
+            ("insert into tree.names (name) values ('Fake Org')", "names_name_check"),
+            ("update tree.names set assignee_id = 'fake-tr-b' where name = 'fake-tr-ann'", "names_kind"),
+            (f"update tree.pages set hidden_at = now() where id = {page_a}", "pages_hidden"),
+            (f"update tree.pages set hidden_at = now(), hidden_reason = '' where id = {page_a}", "pages_hidden_reason_check"),
+            # A tree row names a tree name and no field or values; other rows no tree name.
+            ("insert into ppi.it_changes (actor_id, action, tree_name, field) values ('fake-it-actor', 'hide_page', 'fake-tr-org', 'role')", "it_changes_tree_check"),
+            ("insert into ppi.it_changes (actor_id, action) values ('fake-it-actor', 'assign_name')", "it_changes_tree_check"),
+            ("insert into ppi.it_changes (actor_id, action, link_code, tree_name) values ('fake-it-actor', 'disable_link', 'fake-sl-two', 'fake-tr-org')", "it_changes_tree_check"),
+            ("insert into ppi.it_changes (actor_id, action, tree_name) values ('fake-it-actor', 'hide_page', 'Fake Org')", "it_changes_tree_name_check"),
+        ):
+            refused(sql, "ppi_it_panel", error)
+        for sql in (
+            "insert into tree.names (name, kind) values ('fake-tr-sys2', 'system')",
+            "insert into tree.names (name, owner_id) values ('fake-tr-x', 'fake-tr-b')",
+            "update tree.names set kind = 'old' where name = 'fake-tr-ann'",
+            "update tree.pages set display_name = 'x'",
+            "update tree.links set url = 'https://example.org/x'",
+            "update tree.links set clicks = 0",
+            "delete from tree.pages",
+            "delete from tree.links",
+            "truncate tree.names",
+            "select tree.save_page('fake-tr-d', 'fake-tr-org', 'x', '', 'coral', '[]', null)",
+            "select tree.delete_page('fake-tr-a', 'fake-tr-ann')",
+            "select tree.count_click(1)",
+            "create table tree.x (id int)",
+        ):
+            res = psql(sql, user="ppi_it_panel", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn("permission denied", res.stderr, sql)
+
+        # The daily backup reads every row and changes none.
+        for table in ("tree.names", "tree.pages", "tree.links"):
+            self.assertEqual(query(f"select count(*) from {table}", user="ppi_sso_backup"), query(f"select count(*) from {table}"), table)
+        for sql in (
+            "update tree.links set clicks = clicks + 1",
+            "select tree.count_click(1)",
+            "select tree.delete_page('fake-tr-a', 'fake-tr-ann')",
+        ):
+            res = psql(f"begin read write; {sql}; rollback;", user="ppi_sso_backup", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn("permission denied", res.stderr, sql)
+
+        # Deleting a page frees its handles at once (and withdraws consent).
+        self.assertEqual(query("select tree.delete_page('fake-tr-b', 'fake-tr-ann')", user="ppi_tree"), "f")
+        self.assertEqual(query("select tree.delete_page('fake-tr-b', 'fake-tr-bob')", user="ppi_tree"), "t")
+        self.assertEqual(query("select count(*) from tree.names where owner_id = 'fake-tr-b'"), "0")
+        self.assertEqual(query("select count(*) from tree.pages where name = 'fake-tr-bob'"), "0")
+        # A deleted account: its personal page, links and handles go at once;
+        # an organisation page stays, without its assignee.
+        query(save("fake-tr-d", "fake-tr-org", '[{"title": "Web", "url": "https://example.org/ppi"}]', consent="null", display="Fake Org"), user="ppi_tree")
+        query("delete from users where id in ('fake-tr-a', 'fake-tr-d')", user="logto")
+        self.assertEqual(query("select count(*) from tree.names where owner_id = 'fake-tr-a' or name = 'fake-tr-ann'"), "0")
+        self.assertEqual(query(f"select count(*) from tree.pages where id = {page_a}"), "0")
+        self.assertEqual(query(f"select count(*) from tree.links where page_id = {page_a}"), "0")
+        self.assertEqual(
+            query("select n.kind || ' ' || coalesce(n.assignee_id, 'none') || ' ' || p.display_name from tree.names n join tree.pages p on p.name = n.name where n.name = 'fake-tr-org'"),
+            "reserved none Fake Org",
+        )
+
+        # The files' own checks stop them when a role could do more.
+        for widen, undo, sql, message in (
+            ("grant delete on ppi.it_changes to ppi_tree;", "revoke delete on ppi.it_changes from ppi_tree;",
+             "tree.sql", "ppi_tree can delete or empty tables: ppi.it_changes"),
+            ("grant create on schema ppi to ppi_tree;", "revoke create on schema ppi from ppi_tree;",
+             "tree.sql", "ppi_tree can create objects in: ppi"),
+            ("grant select (id) on public.users to ppi_tree;", "revoke select (id) on public.users from ppi_tree;",
+             "tree.sql", "ppi_tree can use a column it must not: public.users.id SELECT"),
+            ("grant update (display_name) on tree.pages to public;", "revoke update (display_name) on tree.pages from public;",
+             "it-panel.sql", "ppi_it_panel can change a tree column it must not: pages.display_name UPDATE"),
+            ("grant delete on tree.pages to public;", "revoke delete on tree.pages from public;",
+             "it-panel.sql", "ppi_it_panel must not delete or empty these tree tables: pages"),
+        ):
+            psql(widen, user="logto")
+            try:
+                res = psql(sql_file(sql), user="logto", check=False)
+                self.assertNotEqual(res.returncode, 0, message)
+                self.assertIn(message, res.stderr)
+            finally:
+                psql(undo, user="logto")
+        # Extra rights on the tree tables themselves are taken back by a rerun.
+        psql("grant insert (title) on tree.links to ppi_tree; grant delete on tree.pages to public;", user="logto")
+        psql(sql_file("tree.sql"), user="logto")
+        self.assertEqual(query("select has_column_privilege('ppi_tree', 'tree.links', 'title', 'insert')::text"
+                               " || has_table_privilege('ppi_tree', 'tree.pages', 'delete')::text"), "falsefalse")
+        for name in ("tree.sql", "it-panel.sql", "backup-role.sql"):
+            psql(sql_file(name), user="logto")
+
+        # Leaves no log rows for the tests after it; the organisation page
+        # stays for the backup test (91).
+        query("delete from users where id in ('fake-tr-b', 'fake-tr-c'); delete from ppi.it_changes;", user="logto")
+        self.assertEqual(query("select count(*) from tree.pages where name like 'fake-tr-%'"), "1")
 
     # ------------------------------------------------------------ logging --
     def test_50_no_email_or_request_lines_in_logs(self) -> None:
@@ -1984,11 +2347,12 @@ class SsoTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr[-2000:])
             tables = query(
                 "select format('%I.%I', schemaname, tablename) from pg_tables"
-                " where schemaname in ('public', 'ppi', 'shortlink') order by 1"
+                " where schemaname in ('public', 'ppi', 'shortlink', 'tree') order by 1"
             ).splitlines()
             self.assertGreater(len(tables), 40)
             self.assertIn("ppi.members", tables)
             self.assertIn("shortlink.links", tables)
+            self.assertIn("tree.pages", tables)
             self.assertEqual(res.stdout, f"ppi-sso-restore: restore finished ({len(tables)} tables)\n")
 
             # Every row of every table, the row-level security rules and the
@@ -2000,9 +2364,9 @@ class SsoTests(unittest.TestCase):
             rules = (
                 "select string_agg(x, '|' order by x) from ("
                 " select format('%s.%s %s %s', n.nspname, c.relname, c.relrowsecurity, c.relacl) as x"
-                " from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public', 'ppi', 'shortlink')"
+                " from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public', 'ppi', 'shortlink', 'tree')"
                 " union all select format('%s.%s %s %s %s %s', schemaname, tablename, policyname, permissive, cmd, qual)"
-                " from pg_policies where schemaname in ('public', 'ppi', 'shortlink')) t"
+                " from pg_policies where schemaname in ('public', 'ppi', 'shortlink', 'tree')) t"
             )
             for sql in (rows, rules):
                 self.assertEqual(query(sql, db="ppi_restore"), query(sql))
@@ -2019,7 +2383,7 @@ class SsoTests(unittest.TestCase):
             res = docker(*restore_args, check=False, timeout=600, env=restore_env)
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("decryption failed", res.stderr)
-            self.assertEqual(query("select count(*) from pg_tables where schemaname in ('public', 'ppi', 'shortlink')", db="ppi_restore"), "0")
+            self.assertEqual(query("select count(*) from pg_tables where schemaname in ('public', 'ppi', 'shortlink', 'tree')", db="ppi_restore"), "0")
 
 
 # ------------------------------------------------ Management API helpers --

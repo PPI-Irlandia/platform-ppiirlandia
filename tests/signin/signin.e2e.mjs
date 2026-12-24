@@ -424,9 +424,10 @@ async function setUp() {
   await mgmt('PATCH', '/account-center', { enabled: true, fields: { ...fields, ...config.accountCenter.fields } });
 
   // The IT panel's tables and database role, as the admin session does it
-  // (shortlink.sql before it-panel.sql: the panel's first load lists the
-  // short links, apps/it/web/main.js).
-  for (const name of ['ppi-members.sql', 'shortlink.sql', 'it-panel.sql']) psql(read(`apps/sso/sql/${name}`));
+  // (shortlink.sql and tree.sql before it-panel.sql: the panel gets its
+  // rights on the short links and the tree pages only when their tables
+  // exist, apps/sso/sql/it-panel.sql).
+  for (const name of ['ppi-members.sql', 'shortlink.sql', 'tree.sql', 'it-panel.sql']) psql(read(`apps/sso/sql/${name}`));
   psql("alter role ppi_it_panel password :'pw';\n", { pw: S.panelDbPassword });
 
   // Made-up people who have read the current notice and answered everything, so

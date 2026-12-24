@@ -3,7 +3,7 @@
 // tests/unit/notice.test.js can check them without a browser.
 //
 // Shape and rules: apps/sso/docs/member-data.md, sections 1a, 1b and 2.
-// Wording shown to members: apps/sso/docs/privacy-notice/v1.7.md (B1, B3, C,
+// Wording shown to members: apps/sso/docs/privacy-notice/v1.8.md (B1, B3, C,
 // D), word for word.
 //
 // customData is what the member says, never proof (anyone can send their own
@@ -14,7 +14,7 @@
 
 /** The privacy notice version the pages show. Raise it only together with
  * new approved wording (guardrail MEM-01). */
-export const NOTICE_VERSION = '1.7';
+export const NOTICE_VERSION = '1.8';
 
 /**
  * Optional data (consent, GDPR 6(1)(a), MEM-02). `since`: the notice

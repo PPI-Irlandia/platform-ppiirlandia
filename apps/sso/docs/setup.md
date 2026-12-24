@@ -405,6 +405,39 @@ psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/backup-role.sql
 Then reset the password of `ppi_shortlink` in Neon and copy it only into the
 secret `ppi-ie-shortlink-config`.
 
+### 8f. Link pages (notice v1.8)
+
+The link pages' tables and their role, then the service `ppi-ie-tree`:
+[apps/tree/docs/setup.md](../../tree/docs/setup.md). Run after the
+Reviewer's PASS and before the merge. As `logto` with `psql`, NOT in the
+Neon console, in this order (the IT panel, the backup and the daily
+clean-up get their rights on the new tables only when their files run
+after it):
+
+```sh
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/tree.sql
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/it-panel.sql
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/backup-role.sql
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/purge-role.sql   # deletes old handles after 90 days
+```
+
+`tree.sql` gives `ppi_tree` a random throwaway password made inside the
+database. Then:
+
+1. In the Neon console, **Roles > `ppi_tree` > Reset password**. Copy the
+   new password straight into the next step; do not paste it anywhere else.
+2. Create the Secret Manager secret `ppi-ie-tree-config` with one JSON
+   value, readable (Secret Manager accessor) only by the service account
+   `ppi-ie-tree`:
+
+   ```json
+   {"dbUrl": "postgresql://ppi_tree:PASSWORD@HOST/logto?sslmode=require"}
+   ```
+
+   `PASSWORD` and `HOST` are placeholders: the real string goes only into
+   the secret, never into the repo, a chat or a log. Secret Manager is then
+   at 5 of 6; never add a 7th.
+
 ## 9. Email and branding
 
 - [email.md](email.md): connect Brevo and switch sign-in to email codes.

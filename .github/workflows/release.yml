@@ -8,7 +8,7 @@
 #   then, all waiting for the same `production` approval (one click):
 #     sso-deploy        the SSO service (Logto version, settings, runtime)
 #     sso-config apply  the Logto settings, after sso-deploy
-#     platform, qr, it, 2fauth, shortlink deploys, each after the two above
+#     platform, qr, it, 2fauth, shortlink, tree deploys, each after the two above
 #   Each deploy keeps its own job and its own deploy account (the app's
 #   workflow, called here); no job holds more than one account.
 #
@@ -48,6 +48,10 @@ on:
         description: "Link shortener (shortlink-deploy)"
         type: boolean
         default: false
+      tree:
+        description: "Tree pages (tree-deploy)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -66,6 +70,7 @@ jobs:
       it: ${{ steps.pick.outputs.it }}
       twofauth: ${{ steps.pick.outputs.twofauth }}
       shortlink: ${{ steps.pick.outputs.shortlink }}
+      tree: ${{ steps.pick.outputs.tree }}
       any: ${{ steps.pick.outputs.any }}
       base: ${{ steps.pick.outputs.base }}
     steps:
@@ -90,6 +95,7 @@ jobs:
           T_IT: ${{ inputs.it }}
           T_2FAUTH: ${{ inputs.twofauth }}
           T_SHORTLINK: ${{ inputs.shortlink }}
+          T_TREE: ${{ inputs.tree }}
         run: |
           set -eu
           if [ "$REF" != refs/heads/main ]; then
@@ -100,7 +106,8 @@ jobs:
           if [ "$EVENT" = workflow_dispatch ]; then
             only=""
             for pair in "sso-config:$T_SSO_CONFIG" "sso:$T_SSO" "platform:$T_PLATFORM" \
-                        "qr:$T_QR" "it:$T_IT" "2fauth:$T_2FAUTH" "shortlink:$T_SHORTLINK"; do
+                        "qr:$T_QR" "it:$T_IT" "2fauth:$T_2FAUTH" "shortlink:$T_SHORTLINK" \
+                        "tree:$T_TREE"; do
               if [ "${pair##*:}" = true ]; then only="${only:+$only,}${pair%%:*}"; fi
             done
             node "$pick" --only "$only" --summary "$GITHUB_STEP_SUMMARY" >> "$GITHUB_OUTPUT"
@@ -264,5 +271,20 @@ jobs:
       id-token: write
       actions: read
     uses: ./.github/workflows/shortlink-deploy.yml
+    with:
+      wait_for: ${{ format('{0},{1}', needs.changes.outputs.sso == 'true' && 'sso-deploy' || '', needs.preview.outputs.changes == 'true' && 'sso-config apply' || '') }}
+
+  tree-deploy:
+    name: tree-deploy
+    needs: [changes, preview]
+    if: >-
+      !cancelled() && needs.changes.result == 'success' &&
+      needs.changes.outputs.tree == 'true' &&
+      (needs.preview.result == 'success' || needs.preview.result == 'skipped')
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    uses: ./.github/workflows/tree-deploy.yml
     with:
       wait_for: ${{ format('{0},{1}', needs.changes.outputs.sso == 'true' && 'sso-deploy' || '', needs.preview.outputs.changes == 'true' && 'sso-config apply' || '') }}

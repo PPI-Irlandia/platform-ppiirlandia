@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Halaman Link · PPI Irlandia</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" type="image/svg+xml" href="/brand/ppi-8bit-sky-blue.svg">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Halaman Link</h1>
+    <nav>
+      <a href="https://platform.ppiirlandia.com">Kembali ke platform</a>
+      <button id="sign-out" type="button" hidden>Keluar</button>
+    </nav>
+  </header>
+  <main>
+    <section id="gate" class="gate"><p role="status">Memuat…</p></section>
+    <div id="app" hidden>
+      <section id="which-card" class="card" hidden>
+        <label for="which">Halaman yang diedit</label>
+        <select id="which"></select>
+      </section>
+
+      <p id="hidden-notice" class="alert" role="alert" hidden></p>
+
+      <section id="address-card" class="card address" hidden>
+        <p id="address" class="address-link"></p>
+        <p id="org-note" class="help" hidden>Halaman ini milik PPI Irlandia. Anda mengelolanya atas nama PPI.</p>
+        <div class="actions">
+          <a id="view" class="button" href="/" target="_blank" rel="noopener noreferrer">Lihat halaman</a>
+          <button id="copy" type="button">Salin link</button>
+          <button id="change-handle" type="button">Ganti handle</button>
+        </div>
+        <p id="handle-wait" class="help" hidden></p>
+      </section>
+
+      <section class="card">
+        <form id="editor" novalidate>
+          <div id="handle-field">
+            <label for="handle">Handle</label>
+            <div class="prefixed">
+              <span id="handle-prefix" class="prefix">tree.ppiirlandia.com/</span>
+              <input id="handle" name="handle" type="text" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="handle-help">
+            </div>
+            <p id="handle-help" class="help">3-30 karakter: huruf kecil, angka, dan tanda hubung (-). Bisa diganti paling sering sekali dalam 30 hari.</p>
+          </div>
+
+          <label for="display-name">Nama tampilan</label>
+          <input id="display-name" name="displayName" type="text" maxlength="50" autocomplete="off">
+
+          <label for="bio">Bio (opsional)</label>
+          <textarea id="bio" name="bio" rows="3" maxlength="160"></textarea>
+
+          <fieldset class="logos">
+            <legend>Logo</legend>
+            <div id="logos" class="logo-grid"></div>
+          </fieldset>
+
+          <fieldset class="links">
+            <legend>Link</legend>
+            <ol id="links" class="link-list"></ol>
+            <button id="add-link" type="button">Tambah link</button>
+          </fieldset>
+
+          <p class="help notice">Halaman ini publik. Jangan masukkan nomor HP, alamat, atau data pribadi orang lain.</p>
+
+          <div id="consent-field" class="consent" hidden>
+            <label class="check" for="consent"><input id="consent" type="checkbox"> <span id="consent-text">Saya setuju nama tampilan, bio, dan link yang saya isi ditampilkan untuk publik di tree.ppiirlandia.com/&lt;handle&gt;. Saya dapat menghapus halaman ini kapan saja.</span></label>
+            <a href="https://sso.ppiirlandia.com/ppi/privacy" target="_blank" rel="noopener noreferrer">Pemberitahuan Privasi</a>
+          </div>
+
+          <p id="form-error" class="error" role="alert" hidden></p>
+          <button type="submit" class="primary">Simpan</button>
+          <p id="status" class="status" role="status"></p>
+        </form>
+      </section>
+
+      <section id="old-card" class="card" aria-labelledby="old-title" hidden>
+        <h2 id="old-title">Handle lama Anda</h2>
+        <ul id="old-list" class="plain"></ul>
+      </section>
+
+      <section class="card actions-card">
+        <button id="delete" type="button" hidden>Hapus halaman</button>
+        <button id="export" type="button">Unduh data (JSON)</button>
+      </section>
+    </div>
+
+    <dialog id="confirm" aria-labelledby="confirm-text">
+      <p id="confirm-text"></p>
+      <div class="actions">
+        <button id="confirm-yes" type="button" class="primary">Hapus</button>
+        <button id="confirm-no" type="button">Batal</button>
+      </div>
+    </dialog>
+
+    <dialog id="handle-dialog" aria-labelledby="handle-dialog-title">
+      <form id="handle-form" novalidate>
+        <label id="handle-dialog-title" for="new-handle">Handle baru</label>
+        <input id="new-handle" type="text" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="handle-confirm">
+        <p id="handle-confirm" class="help"></p>
+        <p id="handle-error" class="error" role="alert" hidden></p>
+        <div class="actions">
+          <button type="submit" class="primary">Ganti handle</button>
+          <button id="handle-no" type="button">Batal</button>
+        </div>
+      </form>
+    </dialog>
+  </main>
+  <noscript><p>Halaman ini memerlukan JavaScript untuk proses masuk.</p></noscript>
+</body>
+</html>

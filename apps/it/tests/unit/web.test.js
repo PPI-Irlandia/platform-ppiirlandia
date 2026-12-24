@@ -10,8 +10,13 @@ import {
   approveConfirm, clicksText, disableConfirm, enableConfirm, failureText, formatDate, formatDateTime, formatMonth,
   linkLogText, linkStatusText, reasonOk, resultText, programmeLabel, rolesText, selectedText, shortLink, statusLabel,
   tabText, typeLabel, valueText,
+  NAME_KIND_LABELS, NO_ASSIGNEE, NO_ORG_ASSIGNEE, NO_PAGE, NOT_APPLICABLE, PAGE_EXISTS, PAGE_KIND_LABELS, TREE_HOST,
+  TREE_NAME, assignConfirm, assigneeHeading, hideConfirm, nameOk, pageKindLabel, pageStatusText, personText,
+  reserveConfirm, treeLogText, treePage, unhideConfirm, unreserveConfirm,
 } from '../../web/labels.js';
-import { LINK_CODE, linkReason, MAX_CHANGES as SERVER_MAX, MAX_REASON as SERVER_MAX_REASON } from '../../server/panel.js';
+import {
+  LINK_CODE, linkReason, MAX_CHANGES as SERVER_MAX, MAX_REASON as SERVER_MAX_REASON, MEMBER_ROLES, TREE_NAME as SERVER_TREE_NAME,
+} from '../../server/panel.js';
 
 const web = (name) => readFileSync(new URL(`../../web/${name}`, import.meta.url), 'utf8');
 
@@ -127,4 +132,75 @@ test('short links: the target is text, never a link the panel opens', () => {
   const tab = src.slice(src.indexOf('function renderLinks'), src.indexOf('const RENDER'));
   assert.ok(tab.includes("h('td', { class: 'target' }, l.target)"));
   assert.ok(!/h\('a'/.test(tab), 'no <a> in the short-link tab');
+});
+
+// The words of the "Halaman tree" and "Nama dicadangkan" tabs: a draft for
+// the IT lead's approval in the #tree pull request; change them here and in
+// labels.js together.
+test('tree: the tabs\' words (#tree draft)', () => {
+  assert.equal(TABS.treePages, 'Halaman tree');
+  assert.equal(TABS.treeNames, 'Nama dicadangkan');
+  assert.equal(INTROS.treePages, 'Semua halaman tree.ppiirlandia.com, pribadi dan organisasi. Sembunyikan halaman yang disalahgunakan; setiap penyembunyian dan penampilan kembali dicatat.');
+  assert.equal(INTROS.treeNames, 'Nama yang dicadangkan untuk halaman organisasi, dan nama sistem aplikasi yang tidak dapat diubah. Nama dicadangkan dapat diberikan kepada satu anggota sebagai pengelola halamannya; tanpa pengelola, nama hanya diblokir. Setiap perubahan dicatat.');
+  assert.equal(EMPTY.treePages, 'Tidak ada halaman.');
+  assert.equal(EMPTY.treeNames, 'Tidak ada nama.');
+  assert.deepEqual(COLUMNS.treePages, ['Nama', 'Nama tampilan', 'Jenis', 'Pemilik / pengelola', 'Jumlah link', 'Dibuat', 'Status']);
+  assert.deepEqual(COLUMNS.treeNames, ['Nama', 'Jenis', 'Pengelola', 'Halaman', 'Dicadangkan']);
+  assert.deepEqual(
+    [BUTTONS.searchPages, BUTTONS.hidePage, BUTTONS.unhidePage, BUTTONS.searchNames, BUTTONS.reserveName, BUTTONS.changeAssignee, BUTTONS.unreserveName, BUTTONS.searchAssignees],
+    ['Cari nama atau nama tampilan', 'Sembunyikan', 'Tampilkan lagi', 'Cari nama', 'Cadangkan nama', 'Ubah pengelola', 'Hapus', 'Cari nama atau email anggota'],
+  );
+  assert.deepEqual([HEADINGS.hideReason, HEADINGS.newName, HEADINGS.name, HEADINGS.assignee],
+    ['Alasan penyembunyian (maks. 200 karakter)', 'Cadangkan nama baru', 'Nama', 'Pengelola']);
+  assert.deepEqual([ACTION_LABELS.hide_page, ACTION_LABELS.unhide_page, ACTION_LABELS.reserve_name, ACTION_LABELS.assign_name, ACTION_LABELS.unreserve_name],
+    ['Menyembunyikan halaman tree', 'Menampilkan lagi halaman tree', 'Mencadangkan nama tree', 'Mengubah pengelola nama tree', 'Menghapus nama tree yang dicadangkan']);
+  assert.deepEqual(PAGE_KIND_LABELS, { personal: 'Pribadi', org: 'Organisasi' });
+  assert.deepEqual(NAME_KIND_LABELS, { reserved: 'Dicadangkan', system: 'Sistem' });
+  assert.equal(NO_ASSIGNEE, 'Tanpa pengelola (nama hanya diblokir)');
+  assert.equal(NO_ORG_ASSIGNEE, 'Belum ada pengelola');
+  assert.deepEqual([NOT_APPLICABLE, PAGE_EXISTS, NO_PAGE], ['Tidak berlaku', 'Sudah ada', 'Belum ada']);
+  assert.equal(TREE_HOST, 'tree.ppiirlandia.com');
+  assert.equal(treePage('fake-ppi'), 'tree.ppiirlandia.com/fake-ppi');
+  assert.equal(assigneeHeading('fake-ppi'), 'Ubah pengelola tree.ppiirlandia.com/fake-ppi');
+  assert.equal(treeLogText('fake-ppi', null), 'Tree: fake-ppi');
+  assert.equal(treeLogText('fake-ppi', 'Fake Sari'), 'Tree: fake-ppi (Fake Sari)');
+  assert.equal(pageKindLabel('org'), 'Organisasi');
+  assert.equal(pageStatusText({ hidden: false }), 'Tampil');
+  assert.equal(pageStatusText({ hidden: true, hiddenReason: 'Spam' }), 'Disembunyikan: Spam');
+  assert.equal(personText({ name: 'Fake Sari', email: 'sari@example.com' }), 'Fake Sari (sari@example.com)');
+  assert.equal(personText({ name: null, email: 'sari@example.com' }), 'sari@example.com');
+  assert.equal(hideConfirm('fake-sari'), 'Sembunyikan halaman tree.ppiirlandia.com/fake-sari? Pengunjung tidak dapat melihat halaman ini sampai ditampilkan lagi.');
+  assert.equal(unhideConfirm('fake-sari'), 'Tampilkan lagi halaman tree.ppiirlandia.com/fake-sari? Halaman akan kembali terlihat oleh semua orang.');
+  assert.equal(reserveConfirm('fake-ppi', 'Fake Sari'), 'Cadangkan tree.ppiirlandia.com/fake-ppi dengan Fake Sari sebagai pengelola? Pengelola dapat membuat dan mengubah halaman organisasi dengan nama ini.');
+  assert.equal(reserveConfirm('fake-ppi', null), 'Cadangkan tree.ppiirlandia.com/fake-ppi tanpa pengelola? Nama hanya diblokir sampai diberikan kepada anggota.');
+  assert.equal(assignConfirm('fake-ppi', 'Fake Sari'), 'Jadikan Fake Sari pengelola tree.ppiirlandia.com/fake-ppi? Pengelola dapat membuat dan mengubah halaman organisasi dengan nama ini.');
+  assert.equal(assignConfirm('fake-ppi', null), 'Hapus pengelola tree.ppiirlandia.com/fake-ppi? Nama tetap dicadangkan, tetapi tidak ada yang dapat mengubah halamannya.');
+  assert.equal(unreserveConfirm('fake-ppi'), 'Hapus nama tree.ppiirlandia.com/fake-ppi dari daftar nama dicadangkan? Setelah itu siapa pun dapat memakai nama ini.');
+  assert.equal(MESSAGES.hideReasonNeeded, 'Tulis alasan penyembunyian (1–200 karakter).');
+  assert.equal(MESSAGES.badName, 'Nama harus 3–30 karakter: huruf kecil a–z, angka 0–9 dan tanda "-" (tidak di awal atau akhir).');
+  assert.equal(failureText('page_not_found'), 'Halaman tidak ditemukan. Mungkin sudah dihapus oleh pemiliknya.');
+  assert.equal(failureText('name_not_found'), 'Nama tidak ditemukan. Muat ulang dan coba lagi.');
+  assert.equal(failureText('taken'), 'Nama ini sudah dipakai atau dicadangkan.');
+  assert.equal(failureText('system_name'), 'Nama sistem tidak dapat diubah atau dihapus.');
+  assert.equal(failureText('has_page'), 'Nama ini masih dipakai halaman organisasi. Hapus halamannya dulu.');
+  assert.equal(failureText('no_role'), 'Nama hanya dapat diberikan kepada akun dengan peran Pelajar, Alumni, Jaringan Alumni, Tim IT, atau BPH.');
+});
+
+test('tree: the page checks names as the server does; the five member roles are named', () => {
+  assert.equal(TREE_NAME.source, SERVER_TREE_NAME.source);
+  assert.equal(nameOk(' PPI-Trinity '), 'ppi-trinity');
+  for (const value of ['ab', '-abc', 'abc-', 'a'.repeat(31), 'nama baru', 'nama_baru', '', null, 5]) assert.equal(nameOk(value), null, String(value));
+  assert.equal(nameOk('a'.repeat(30)), 'a'.repeat(30));
+  assert.deepEqual([...MEMBER_ROLES].sort(), ['alumni', 'alumni-network', 'board', 'it', 'student']);
+  for (const role of MEMBER_ROLES) assert.ok(MESSAGES.noRole.includes(rolesText([role])), role);
+});
+
+test('tree: names, display names and reasons are text, never a link the panel opens', () => {
+  const src = web('main.js');
+  const tabs = src.slice(src.indexOf('function searchForm'), src.indexOf('const RENDER'));
+  assert.ok(tabs.includes("h('td', {}, p.displayName)"));
+  assert.ok(!/h\('a'/.test(tabs), 'no <a> in the tree tabs');
+  assert.ok(!/innerHTML|insertAdjacentHTML|outerHTML/.test(tabs));
+  // System names get no button.
+  assert.ok(tabs.includes("n.system ? '—' : ["));
 });
