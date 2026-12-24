@@ -5,13 +5,18 @@ apps and always served from our own domains (never from another host):
 
 - `ppi-8bit-sky-blue.svg`: the logo and favicon of the SSO sign-in page
   (`apps/sso`, served at `sso.ppiirlandia.com/ppi/brand/…`), and the favicon
-  of the platform, the account pages and the IT panel.
+  of the platform, the account pages, the IT panel and the QR app.
 - coral, tangerine, sunshine, lime, mint, teal, indigo, violet, magenta and
   pink: the placeholder tiles of the platform dashboard
-  (`apps/platform/web/tiles.js`).
+  (`apps/platform/web/tiles.js`), and the logo in the middle of each QR code
+  of the QR app (`apps/qr/web/logo.js`, a random colour each time). The QR
+  app reads only `<rect>` shapes from them, the first one being the full
+  background (`parseLogo`), and its CI checks that every colour's QR code
+  still reads back as its link.
 - `ppi-8bit-transparent.svg`: not used yet.
 
 Every file must stay a plain SVG (shapes only: no scripts, links, external
 images or fonts); the apps refuse to start otherwise. Changing a file here
-redeploys the apps that use it (platform, IT panel, SSO for sky-blue), each
+redeploys the apps that use it (platform, IT panel, QR app, SSO for
+sky-blue), each
 after approval in the `production` environment.

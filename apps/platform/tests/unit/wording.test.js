@@ -14,7 +14,7 @@ const notice = read(`../../../sso/docs/privacy-notice/v${NOTICE_VERSION}.md`);
 const akun = read('../../web/akun.html');
 const index = read('../../web/index.html');
 // Part E (dashboard messages): new in v1.1, E1 changed in v1.2 (verification
-// face to face or by video call), the same in v1.3 to v1.5. The dashboard shows the
+// face to face or by video call), the same in v1.3 to v1.6. The dashboard shows the
 // current version's.
 const noticeE = notice;
 

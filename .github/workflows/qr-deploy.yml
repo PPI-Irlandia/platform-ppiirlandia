@@ -1,0 +1,146 @@
+# Deploys apps/qr (the QR code app) to the existing Cloud Run service
+# ppi-ie-qr after a human merges to main and approves the "production"
+# environment. Runs only when apps/qr or the logo files change, so other apps
+# are never redeployed.
+# Uses Workload Identity Federation: no Google keys are stored in GitHub.
+# It never creates the service, never changes who may call it, and sets no
+# secret (the app has none). It adds or updates only the settings in
+# apps/qr/deploy/env.yaml (--update-env-vars): QR_APP_ID, which the admin set
+# on the service from Logto (apps/qr/docs/setup.md), stays as it is.
+name: qr-deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/qr/**"
+      - "assets/brand/ppi-8bit-*.svg" # favicon and logo colours, copied into the image
+      - ".github/workflows/qr-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qr-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      REGION: europe-west1
+      SERVICE: ppi-ie-qr
+      RUNTIME_SA_NAME: ppi-ie-qr
+      # Hard-coded on purpose (IT lead's decision): no GitHub variable.
+      DEPLOY_SA: ppi-ie-qr-deploy@ppi-ie-dev.iam.gserviceaccount.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check settings and render them
+        id: settings
+        run: |
+          set -eu
+          [ -n "$PROJECT" ] || { echo "::error::Variable GCP_PROJECT_ID is not set"; exit 1; }
+          f=apps/qr/deploy/env.yaml
+          if grep -Eq '^QR_APP_ID:' "$f"; then
+            echo "::error::QR_APP_ID does not belong in deploy/env.yaml (the admin sets it on the service)"; exit 1
+          fi
+          # Every setting line must be NAME: "value" with a plain value, so
+          # the list below cannot carry a comma, quote or shell character.
+          pairs=""
+          while IFS= read -r line; do
+            case "$line" in ''|'#'*) continue ;; esac
+            if ! grep -Eqx '[A-Z][A-Z0-9_]*: "[A-Za-z0-9:/._-]+"' <<< "$line"; then
+              echo "::error::$f: line is not NAME: \"value\" with letters, digits and :/._- only"; exit 1
+            fi
+            name="${line%%:*}"
+            value="$(sed -E 's/^[^:]*: "(.*)"$/\1/' <<< "$line")"
+            pairs="${pairs:+$pairs,}${name}=${value}"
+          done < "$f"
+          [ -n "$pairs" ] || { echo "::error::$f has no settings"; exit 1; }
+          echo "pairs=$pairs" >> "$GITHUB_OUTPUT"
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOY_SA }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: The service exists and has QR_APP_ID
+        run: |
+          set -eu
+          if ! service="$(gcloud run services describe "$SERVICE" --project="$PROJECT" --region="$REGION" --format=json)"; then
+            echo "::error::Service $SERVICE does not exist. The admin creates it (apps/qr/docs/setup.md); this workflow never does."
+            exit 1
+          fi
+          # The Logto app ID is public, but there is no need to print it.
+          app_id="$(jq -r '[.spec.template.spec.containers[0].env[]? | select(.name == "QR_APP_ID") | .value][0] // ""' <<< "$service")"
+          if ! grep -Eqx '[a-z0-9]{8,64}' <<< "$app_id"; then
+            echo "::error::Service $SERVICE has no valid QR_APP_ID. The admin sets it from Logto after sso-config (apps/qr/docs/setup.md, step 4), then re-runs this workflow."
+            exit 1
+          fi
+
+      - name: Pull the base image through the Docker Hub mirror (same digest)
+        run: |
+          set -eu
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          mirror="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-dockerhub"
+          f=apps/qr/Dockerfile
+          # Every FROM line that pulls an image must be pinned by digest, move
+          # to the mirror, and keep the same digest. "FROM scratch AS brand"
+          # pulls nothing: the build step fills it with the PPI logo files.
+          images() { grep '^FROM ' "$f" | grep -v -x -e 'FROM scratch AS brand' || true; }
+          [ -n "$(images)" ] || { echo "$f: no base image"; exit 1; }
+          before="$(images | sed 's/.*@//')"
+          if grep -qv '@sha256:' <<< "$(images)"; then echo "$f: base image is not pinned by digest"; exit 1; fi
+          sed -i "s#^FROM docker.io/#FROM ${mirror}/#" "$f"
+          after="$(images | sed 's/.*@//')"
+          if grep -qv "^FROM ${mirror}/" <<< "$(images)"; then echo "$f: FROM is not on the mirror"; exit 1; fi
+          [ "$before" = "$after" ] || { echo "$f: digest changed"; exit 1; }
+
+      - name: Build and push the image
+        id: image
+        run: |
+          set -eu
+          ref="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-apps/qr:${GITHUB_SHA}"
+          docker build --build-context brand=assets/brand -t "$ref" apps/qr
+          docker push "$ref"
+          echo "digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$ref")" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy (stays private or public as it was)
+        env:
+          IMAGE: ${{ steps.image.outputs.digest }}
+          PAIRS: ${{ steps.settings.outputs.pairs }}
+        run: |
+          set -eu
+          # --update-env-vars adds or changes only these settings; QR_APP_ID
+          # and anything else on the service stays.
+          # --timeout=120: /api/access may wait up to 45 s for the SSO's keys
+          # when the SSO starts cold (server/auth.js).
+          gcloud run deploy "$SERVICE" --project="$PROJECT" --region="$REGION" \
+            --image="$IMAGE" \
+            --service-account="${RUNTIME_SA_NAME}@${PROJECT}.iam.gserviceaccount.com" \
+            --update-env-vars="$PAIRS" \
+            --port=8080 \
+            --cpu=1 --memory=256Mi \
+            --concurrency=40 --timeout=120 \
+            --min-instances=0 --max-instances=1 \
+            --cpu-throttling \
+            --quiet
+          policy="$(gcloud run services get-iam-policy "$SERVICE" --project="$PROJECT" --region="$REGION" --format=json)"
+          if grep -q '"allUsers"' <<< "$policy"; then access="public"; else access="private (the admin makes it public after the first check, docs/setup.md)"; fi
+          {
+            echo "Deployed \`$IMAGE\`"
+            echo ""
+            echo "Service access: $access"
+          } >> "$GITHUB_STEP_SUMMARY"

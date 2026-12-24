@@ -85,12 +85,37 @@ describe('the repo file', () => {
     for (const a of config.applications) assert.notEqual(a.type, 'MachineToMachine');
   });
 
-  test('alumni-network opens no app (MEM-08)', async () => {
+  test('alumni-network opens only the apps IT named: the QR app (MEM-08)', async () => {
     const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
     const role = config.roles.find((r) => r.name === 'alumni-network');
     assert.ok(role, 'alumni-network role is in the file');
     assert.ok(role.permissions, 'its app permissions are managed from the file');
-    for (const r of config.resources) assert.deepEqual(role.permissions[r.indicator], [], `no permissions of ${r.indicator}`);
+    for (const r of config.resources) {
+      const expected = r.indicator === 'https://platform.ppiirlandia.com/apps' ? ['app:qr'] : [];
+      assert.deepEqual(role.permissions[r.indicator], expected, `permissions of ${r.indicator}`);
+    }
+  });
+
+  test('every role gets the QR app, and keeps its other apps', async () => {
+    const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    const apps = 'https://platform.ppiirlandia.com/apps';
+    const expected = {
+      student: ['app:qr'],
+      alumni: ['app:qr'],
+      'alumni-network': ['app:qr'],
+      board: ['app:2fauth', 'app:qr'],
+      it: ['app:it', 'app:qr'],
+    };
+    assert.deepEqual(config.roles.map((r) => r.name).sort(), Object.keys(expected).sort());
+    for (const r of config.roles) assert.deepEqual(r.permissions?.[apps], expected[r.name], r.name);
+    const qr = config.applications.find((a) => a.name === 'PPI QR');
+    assert.deepEqual(qr, {
+      ...qr,
+      type: 'SPA',
+      redirectUris: ['https://qr.ppiirlandia.com/callback'],
+      postLogoutRedirectUris: ['https://qr.ppiirlandia.com/'],
+      allowTokenExchange: false,
+    });
   });
 
   test('the Account API allows members only their customData, sign-in email and name', async () => {
@@ -108,7 +133,7 @@ describe('the repo file', () => {
     const it = config.roles.find((r) => r.name === IT_ROLE);
     assert.ok(it?.permissions, 'role it is in the file with its permissions');
     assert.deepEqual(it.permissions[IT_PANEL_API], ['it:panel']);
-    assert.deepEqual(it.permissions['https://platform.ppiirlandia.com/apps'], ['app:it']);
+    assert.deepEqual(it.permissions['https://platform.ppiirlandia.com/apps'], ['app:it', 'app:qr']);
     for (const r of config.roles.filter((x) => x.name !== IT_ROLE)) {
       for (const [ind, names] of Object.entries(r.permissions ?? {})) {
         for (const n of names) assert.ok(!IT_ONLY_PERMISSIONS.includes(`${ind} ${n}`), `${r.name}: ${n}`);
