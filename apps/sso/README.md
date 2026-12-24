@@ -58,8 +58,9 @@ admin ──IAP──────> ppi-ie-sso-admin (super-sso.ppiirlandia.com) 
     out of Cloud Logging.
 - Logto runs on port 3001 with `ADMIN_DISABLE_LOCALHOST=1`, so the admin
   console exists only at `ADMIN_ENDPOINT`, never on a second port.
-- A daily GitHub Actions job deletes activity logs after 30 days, and used
-  email codes and expired sessions after 1 day ([sql/purge-role.sql](sql/purge-role.sql)).
+- A daily GitHub Actions job deletes activity logs after 30 days, webhook
+  call logs (they carry the whole account) at every run, and used email codes
+  and expired sessions after 1 day ([sql/purge-role.sql](sql/purge-role.sql)).
 
 ## Files
 

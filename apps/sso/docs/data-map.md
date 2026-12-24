@@ -61,7 +61,7 @@ passwords).
 | Anonymous statistics: university, study level, graduation year (empty when unknown), county (only with consent); one row added by the lifecycle job for each account it deletes | Nobody (no link back) | `ppi.member_stats` | Organisation statistics (MEM-11) | Permanent |
 | Admin: username, password hash | Admin | `users` (tenant `admin`) | Console sign-in | Until deleted |
 | Activity log: event, time, **IP address, browser (user agent), email** for code requests and sign-ins | Members, admin, anyone trying to sign in | `logs` | Security monitoring and support (SEC-17). [Recorded GDPR-07 exception](../../../GUARDRAIL-EXCEPTIONS.md#gdpr-07-logto-activity-log-in-the-database) | **30 days** (daily purge) |
-| Webhook deliveries: for each call Logto makes to the IT panel's sign-up alert (`TriggerHook.User.Data.Updated`), the request body, which is **the whole account** (name, email, phone, custom data), and the panel's answer. Upstream behaviour: Logto keeps it with the activity log and shows it in the console (Webhooks > Recent requests) | Members who save their account details | `logs` | Webhook troubleshooting (Logto) | **30 days** (same daily purge). Stays after the account is deleted, until then. **Not yet covered by the GDPR-07 exception or the notice; open decision for the IT lead** |
+| Webhook deliveries: for each call Logto makes to the IT panel's sign-up alert (`TriggerHook.User.Data.Updated`), the request body, which is **the whole account** (name, email, phone, custom data), and the panel's answer. Upstream behaviour: Logto keeps it with the activity log and shows it in the console (Webhooks > Recent requests) | Members who save their account details | `logs` | Webhook troubleshooting (Logto) | **About 1 day**: the daily purge deletes every webhook call row at each run, whatever its age. [GDPR-07 exception](../../../GUARDRAIL-EXCEPTIONS.md#gdpr-07-logto-activity-log-in-the-database) |
 | One-time email codes, with the email | Anyone requesting a code | `passcodes` | Sign-in | Valid 10 minutes, deleted after **1 day** |
 | Sessions, grants, tokens (member ID, app, times) | Members, admin | `oidc_model_instances`, `oidc_session_extensions` | Staying signed in | Until expiry, deleted **1 day** after |
 | Verification records, one-time tokens (may hold the email) | Members | `verification_records`, `one_time_tokens` | Sign-in steps | Until expiry, deleted **1 day** after |
@@ -146,7 +146,7 @@ usage reporting. No analytics.
 | Anonymous statistics | Permanent |
 | Encrypted backups | 30 days |
 | Activity logs (IP, email) | 30 days |
-| Webhook delivery bodies in Logto's `logs` | 30 days |
+| Webhook call bodies in Logto's `logs` (whole account) | About 1 day (next daily purge) |
 | Brevo sending logs | 1 month |
 | Daily active users | 90 days |
 | Email codes, expired sessions and tokens, rate-limit records | 1 day |

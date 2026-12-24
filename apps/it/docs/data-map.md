@@ -100,7 +100,7 @@ cookies.
 | --- | --- | --- |
 | Cloud Run request logs (IP, full URL, browser) | Every request | **Not kept**: excluded before the service is public ([setup.md](setup.md) step 7) |
 | Cloud Logging, app output | Start-up, refusals and changes as event names and counts (`panel_refused`, `panel_change` with the action and number of items, never a link code, target or reason, `change_undone`, `server_error` with a database error code; for the sign-up alert `signup_alert_sent`, `signup_alert_failed` with Discord's HTTP status, `signup_hook_refused`, `signup_hook_unavailable`). Never a member ID, name, email, value, token or the Discord webhook URL (GDPR-07) | Bucket default (30 days) |
-| Logto `logs` table | Each webhook delivery to the panel with its request body (the whole account, see above) | **30 days** (`sso-log-purge`, [SSO data map](../../sso/docs/data-map.md)) |
+| Logto `logs` table | Each webhook delivery to the panel with its request body (the whole account, see above) | **About 1 day**: `sso-log-purge` deletes them at every daily run ([SSO data map](../../sso/docs/data-map.md)) |
 | Discord, the verifiers' channel | The alert: the fixed text, the role mention and the panel link. **No personal data**; only the post time | Until deleted in Discord |
 | GitHub Actions | `it-deploy`: the image name. CI: fake test data only | GitHub's default (90 days) |
 
