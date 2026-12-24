@@ -11,8 +11,8 @@ data may be imported until the blockers below are cleared.
 
 ## Blockers before any real member data
 
-1. ~~**Lawful basis**~~: decided in the approved privacy notice (now v1.6; section 3 unchanged since v1.5),
-   written into [docs/data-map.md](docs/data-map.md#lawful-basis-privacy-notice-v15-3).
+1. ~~**Lawful basis**~~: decided in the approved privacy notice (now v1.7; section 3 gained the short links in v1.7),
+   written into [docs/data-map.md](docs/data-map.md#lawful-basis-privacy-notice-v17-3).
 2. ~~**Privacy notice**~~: the newest version at
    `https://sso.ppiirlandia.com/ppi/privacy`, every version at
    `/ppi/privacy/v<version>` (see [Privacy notice versions](#privacy-notice-versions)).
@@ -80,6 +80,7 @@ admin ──IAP──────> ppi-ie-sso-admin (super-sso.ppiirlandia.com) 
 | `backup/` | Backup image (`pg_dump` 17 + age 1.4.0), `backup.sh` (dump and encrypt) and `restore.sh` (restore into a new, empty database) ([backup-restore.md](docs/backup-restore.md)) |
 | `sql/ppi-members.sql` | Member tables in schema `ppi` (IT-held data, consents, statistics) and their one limited role `ppi_member_data` ([member-data.md](docs/member-data.md#3-neon-schema-ppi-it-held-data)) |
 | `sql/it-panel.sql` | The IT change log `ppi.it_changes` (kept 1 year), the sign-up alert list `ppi.signup_alerts` (account IDs already announced in Discord, [signup-alert.md](../it/docs/signup-alert.md)) and the IT panel's limited role `ppi_it_panel` ([apps/it](../it/README.md), MEM-15); run after `ppi-members.sql`, then `lifecycle-role.sql` again |
+| `sql/shortlink.sql` | The link shortener's table `shortlink.links` (a deleted link keeps only its code; the creator ID goes with the account) and its limited role `ppi_shortlink` ([apps/shortlink](../shortlink), notice v1.7, [member-data.md](docs/member-data.md#3a-neon-schema-shortlink-short-links-notice-v17)); run before `it-panel.sql`, then `it-panel.sql` and `backup-role.sql` again |
 | `tools/import/` | KPU import tool, run only by the IT lead on their own computer (MEM-13, [README](tools/import/README.md)) |
 | `config/logto.yaml` | Logto apps, API resources, roles, sign-in page, sign-in page texts, Account API settings and webhooks, as code ([settings-as-code.md](docs/settings-as-code.md)) |
 | `docs/institutions.json` | The one list of higher-education institutions in Ireland: official names (the university field offers only these; the import tool maps KPU names to them) and email domains (self sign-ups outside them are flagged for IT; the list never verifies anyone, MEM-14). Official sources inside; changes by pull request, approved by the IT lead |
@@ -106,7 +107,7 @@ apps, in that order; [docs/release.md](../../docs/release.md)),
 8. [settings-as-code.md](docs/settings-as-code.md): changing Logto apps, roles and settings through `config/logto.yaml`.
 9. [member-data.md](docs/member-data.md): member data model for all apps, Neon tables and lifecycle jobs (phase 1 built, in dry run: [tools/lifecycle/](tools/lifecycle/README.md)).
 10. [corrections.md](docs/corrections.md): how IT reviews the study corrections members asked for (SQL in the admin session).
-11. [privacy-notice/](docs/privacy-notice/): the approved notices (current: [v1.6.md](docs/privacy-notice/v1.6.md)), consent screens, information bar and dashboard messages.
+11. [privacy-notice/](docs/privacy-notice/): the approved notices (current: [v1.7.md](docs/privacy-notice/v1.7.md)), consent screens, information bar and dashboard messages.
 
 ## Privacy notice versions
 
@@ -115,7 +116,7 @@ apps, in that order; [docs/release.md](../../docs/release.md)),
 | Address | Shows |
 | --- | --- |
 | `/ppi/privacy` | The newest version (the Logto sign-in page links here) |
-| `/ppi/privacy/v1.6`, `/ppi/privacy/v1.5`, `/ppi/privacy/v1.4`, `/ppi/privacy/v1.3`, `/ppi/privacy/v1.2`, `/ppi/privacy/v1.1`, `/ppi/privacy/v1.0`, … | That version exactly as published; older ones with the banner "Ini versi lama Pemberitahuan Privasi. Lihat versi terbaru" |
+| `/ppi/privacy/v1.7`, `/ppi/privacy/v1.6`, `/ppi/privacy/v1.5`, `/ppi/privacy/v1.4`, `/ppi/privacy/v1.3`, `/ppi/privacy/v1.2`, `/ppi/privacy/v1.1`, `/ppi/privacy/v1.0`, … | That version exactly as published; older ones with the banner "Ini versi lama Pemberitahuan Privasi. Lihat versi terbaru" |
 | Any other `/ppi/privacy/…` | 404 |
 
 The banner is added when the page is served, so published files never
@@ -133,16 +134,16 @@ Publishing a new version (after the IT lead approves the wording, MEM-01):
 3. Never edit or delete an older version's files or entry: tests and
    `scripts/check_privacy_versions.sh` fail.
 
-v1.6 (app data kept only on the device, e.g. QR history; section 9 and info bar C) takes the merge
+v1.7 (link shortener `s.ppiirlandia.com`: a section 3 row, sections 5 and 6) takes the merge
 date, so its date is a placeholder, **24 Desember 2026**, until the merge day
-is known (it cannot be earlier than v1.5's 24 Desember 2026). Before merge,
+is known (it cannot be earlier than v1.6's 24 Desember 2026). Before merge,
 change it in three places on the branch: `effective` and the
-`[tanggal berlaku]` value in the v1.6 entry of `versions.json`, and the v1.6
-row of the "Riwayat versi" table in `runtime/privacy/v1.6.html`. Then put the
-new `sha256sum apps/sso/runtime/privacy/v1.6.html` in `page_sha256` and run
-`node apps/sso/tests/test_privacy.js`. `v1.6.md` keeps "[tanggal berlaku]",
-so its sum does not change. Once merged, the date is final (v1.4's and v1.5's
-dates were final at their merge the same way).
+`[tanggal berlaku]` value in the v1.7 entry of `versions.json`, and the v1.7
+row of the "Riwayat versi" table in `runtime/privacy/v1.7.html`. Then put the
+new `sha256sum apps/sso/runtime/privacy/v1.7.html` in `page_sha256` and run
+`node apps/sso/tests/test_privacy.js`. `v1.7.md` keeps "[tanggal berlaku]",
+so its sum does not change. Once merged, the date is final (v1.4's, v1.5's
+and v1.6's dates were final at their merge the same way).
 
 ## Tests
 

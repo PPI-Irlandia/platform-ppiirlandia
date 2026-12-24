@@ -9,11 +9,11 @@ their roles has its permission.
 
 | Role | Who | Apps now (all set in `logto.yaml`) |
 | --- | --- | --- |
-| `student` | Active Indonesian students in Ireland | Kode QR (`app:qr`) |
-| `alumni` | Former students (limited apps) | Kode QR (`app:qr`) |
-| `alumni-network` | Jaringan Alumni (MEM-08: only apps IT names) | Kode QR (`app:qr`) |
-| `board` | PPI Irlandia board | 2FAuth (`app:2fauth`), Kode QR (`app:qr`) |
-| `it` | PPI IT team | IT panel (`app:it`), Kode QR (`app:qr`) |
+| `student` | Active Indonesian students in Ireland | Kode QR (`app:qr`), Link Pendek (`app:shortlink`) |
+| `alumni` | Former students (limited apps) | Kode QR (`app:qr`), Link Pendek (`app:shortlink`) |
+| `alumni-network` | Jaringan Alumni (MEM-08: only apps IT names) | Kode QR (`app:qr`), Link Pendek (`app:shortlink`) |
+| `board` | PPI Irlandia board | 2FAuth (`app:2fauth`), Kode QR (`app:qr`), Link Pendek (`app:shortlink`) |
+| `it` | PPI IT team | IT panel (`app:it`), Kode QR (`app:qr`), Link Pendek (`app:shortlink`) |
 
 All five roles list their app permissions in `apps/sso/config/logto.yaml`,
 so a tick made in the console on **PPI Platform apps** is removed at the next

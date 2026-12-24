@@ -4,11 +4,14 @@ Controller: PPI Irlandia. Contact for data questions: ppi.irlandia@ppi.id
 (the PPI Irlandia IT team). Rules: guardrail MEM-15; member data model and
 lawful basis: [member-data.md](../../sso/docs/member-data.md); wording shown
 to members: [privacy notice v1.4](../../sso/docs/privacy-notice/v1.4.md)
-(the IT change log is in it since v1.4).
+(the IT change log is in it since v1.4) and v1.7 (short links: "Tim IT dapat
+melihat semua link dan menonaktifkan link yang disalahgunakan; setiap
+penonaktifan dicatat").
 
 **Purpose.** Let the IT team run member administration without the Logto
 console: approve self sign-ups, switch student / alumni / alumni-network,
-set the membership type and its override, and decide study corrections.
+set the membership type and its override, and decide study corrections;
+stop misuse of the link shortener (`s.ppiirlandia.com`) by disabling a link.
 Every change is logged. Also: one Discord alert per new sign-up waiting for
 verification, without personal data ([signup-alert.md](signup-alert.md)).
 
@@ -27,6 +30,8 @@ The server checks this on every request; the browser decides nothing.
 | Corrections waiting for IT (field, current and asked value, date) | Neon `ppi.member_corrections` | Yes |
 | Whether the member gave alumni-network consent (latest choice only) | Neon `ppi.member_consents` (not the notice version) | Only as "can be Jaringan Alumni" |
 | The change log | Neon `ppi.it_changes` | Yes |
+| Short links that are not deleted: code, target, created time, clicks, creator account ID, disabled time and reason | Neon `shortlink.links` (role `ppi_it_panel`, [shortlink.sql](../../sso/sql/shortlink.sql)) | Yes, except the creator account ID (used only to look up the name and email below) |
+| The link creator's name and sign-in email | Logto Management API (the same user list as the other tabs) | Yes, in the "Link pendek" list; "(akun sudah dihapus)" when the account is gone |
 | Sign-up alert: the account ID and whether `customData.noticeRead` is set. Logto's webhook request carries the whole account (name, email, phone, custom data); everything else in it is dropped unread, never kept or logged | Logto webhook `User.Data.Updated` (signed), pushed to `POST /hooks/logto` | No |
 
 Never read: phone, county, `customData` (except whether `noticeRead` is set,
@@ -40,12 +45,14 @@ above), passwords, activity logs, the statistics table, Logto's own tables.
 | Switch student / alumni / alumni-network (alumni-network only with the member's consent) | Logto role | Yes |
 | Membership type, manual or back to automatic | `ppi.members.membership_type`, `status_override` | Yes |
 | Accept or refuse a correction (study level, expected graduation, programme length, university) | `ppi.members` field; `ppi.member_corrections.decided_at`, `accepted` | Yes |
+| Disable a short link with a reason (1–200 characters), or enable it again | `shortlink.links.disabled_at`, `disabled_reason` only | Yes: the action and the link code (no reason, no member) |
 
 | Mark an account as alerted (once) | `ppi.signup_alerts`: account ID; the database sets the time | No (not a member change) |
 
 Never: delete an account, give or remove `it` or `board`, change the IT
 member's own account, more than 10 changes per action, `members.status`
-(the lifecycle job's). Each change is one database transaction plus one
+(the lifecycle job's); create or delete a short link, or change its target,
+creator or clicks (the role has no right to). Each change is one database transaction plus one
 Logto call; if either fails, the other is undone, so the log never shows a
 change that did not happen.
 
@@ -57,7 +64,10 @@ header only, never a cookie) and sets no cookies. Everything it shows or
 changes stays in Logto and Neon ([SSO data map](../../sso/docs/data-map.md)).
 
 **The change log** (`ppi.it_changes`): who (the IT member's account ID), for
-which member, what (action, field, old and new value), when. Kept **1 year**,
+which member, what (action, field, old and new value), when. For a short
+link: who, the action (`disable_link`, `enable_link`), the link's code and
+when; no member, no value, and not the reason (it stays on the link until
+the link is enabled again or deleted). Kept **1 year**,
 then the lifecycle job deletes it. When the member's account is deleted,
 the member is taken out of their rows at once (member ID, old and new
 value); who, what and when stay, so IT stays accountable for the year.
@@ -89,7 +99,7 @@ cookies.
 | Where | What | Kept for |
 | --- | --- | --- |
 | Cloud Run request logs (IP, full URL, browser) | Every request | **Not kept**: excluded before the service is public ([setup.md](setup.md) step 7) |
-| Cloud Logging, app output | Start-up, refusals and changes as event names and counts (`panel_refused`, `panel_change` with the action and number of items, `change_undone`, `server_error` with a database error code; for the sign-up alert `signup_alert_sent`, `signup_alert_failed` with Discord's HTTP status, `signup_hook_refused`, `signup_hook_unavailable`). Never a member ID, name, email, value, token or the Discord webhook URL (GDPR-07) | Bucket default (30 days) |
+| Cloud Logging, app output | Start-up, refusals and changes as event names and counts (`panel_refused`, `panel_change` with the action and number of items, never a link code, target or reason, `change_undone`, `server_error` with a database error code; for the sign-up alert `signup_alert_sent`, `signup_alert_failed` with Discord's HTTP status, `signup_hook_refused`, `signup_hook_unavailable`). Never a member ID, name, email, value, token or the Discord webhook URL (GDPR-07) | Bucket default (30 days) |
 | Logto `logs` table | Each webhook delivery to the panel with its request body (the whole account, see above) | **30 days** (`sso-log-purge`, [SSO data map](../../sso/docs/data-map.md)) |
 | Discord, the verifiers' channel | The alert: the fixed text, the role mention and the panel link. **No personal data**; only the post time | Until deleted in Discord |
 | GitHub Actions | `it-deploy`: the image name. CI: fake test data only | GitHub's default (90 days) |
@@ -98,7 +108,7 @@ cookies.
 
 | Who | Can access | How |
 | --- | --- | --- |
-| IT members (role `it`, authenticator app) | The lists and changes above | The panel, with their own sign-in |
+| IT members (role `it`, authenticator app) | The lists and changes above, short links included | The panel, with their own sign-in |
 | IT lead | Gives and removes `it` and `board`; resets a lost authenticator; campus email corrections (SQL, logged by hand, [corrections.md](../../sso/docs/corrections.md)) | Logto console, admin session |
 | Service account `ppi-ie-it` | The secret `ppi-ie-it-config` (also the Discord webhook URL and the Logto webhook signing key for the sign-up alert): the machine-to-machine Logto app (whole Management API; [`server/logto.js`](../server/logto.js) allows only the calls this page lists) and the `ppi_it_panel` role ([`sql/it-panel.sql`](../../sso/sql/it-panel.sql)) | Secret Manager, only this account |
 | GitHub / CI | Code and **fake** test data only | Public repository |

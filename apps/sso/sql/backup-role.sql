@@ -3,7 +3,9 @@
 --
 -- Run as role logto (the owner of Logto's tables), by the admin session, with
 -- psql, NOT in the Neon console (roles made there get neon_superuser powers,
--- which can change every table), AFTER ppi-members.sql:
+-- which can change every table), AFTER ppi-members.sql and shortlink.sql
+-- (run it again after shortlink.sql made the schema shortlink, or the backup
+-- stops: it cannot read shortlink.links):
 --
 --   psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/backup-role.sql
 --
@@ -24,7 +26,8 @@
 --
 -- What the role can do, and nothing else:
 --   read every table and sequence in the schemas public (Logto, both
---   tenants) and ppi (member tables), now and after Logto updates.
+--   tenants), ppi (member tables) and shortlink (short links, once
+--   shortlink.sql made it), now and after Logto updates.
 -- It cannot change, create or delete anything, cannot run the ppi
 -- functions, is not a member of any role, and every transaction it starts
 -- is read-only.
@@ -86,6 +89,21 @@ grant select on all sequences in schema public, ppi to ppi_sso_backup;
 -- Tables that Logto updates or ppi-members.sql add later (made by logto).
 alter default privileges in schema public, ppi grant select on tables to ppi_sso_backup;
 alter default privileges in schema public, ppi grant select on sequences to ppi_sso_backup;
+
+-- The short links (shortlink.sql), when that schema exists.
+do $$
+begin
+  if to_regnamespace('shortlink') is not null then
+    revoke all on all tables in schema shortlink from ppi_sso_backup;
+    revoke all on all sequences in schema shortlink from ppi_sso_backup;
+    revoke all on all functions in schema shortlink from ppi_sso_backup;
+    grant usage on schema shortlink to ppi_sso_backup;
+    grant select on all tables in schema shortlink to ppi_sso_backup;
+    grant select on all sequences in schema shortlink to ppi_sso_backup;
+    alter default privileges in schema shortlink grant select on tables to ppi_sso_backup;
+    alter default privileges in schema shortlink grant select on sequences to ppi_sso_backup;
+  end if;
+end $$;
 
 -- Checks: read everything, change nothing.
 do $$
@@ -167,4 +185,4 @@ end $$;
 
 commit;
 
-\echo 'Done: ppi_sso_backup can read every table (both Logto tenants and the ppi schema) and change nothing.'
+\echo 'Done: ppi_sso_backup can read every table (both Logto tenants, the ppi and shortlink schemas) and change nothing.'

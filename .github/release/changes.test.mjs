@@ -42,6 +42,13 @@ test('tests, docs, READMEs and CI files never deploy', () => {
     'apps/2fauth/backup/backup.sh',
     'apps/2fauth/scripts/first_admin.py',
     'apps/2fauth/README.md',
+    'apps/shortlink/tests/unit/server.test.js',
+    'apps/shortlink/tests/e2e/test_shortlink.py',
+    'apps/shortlink/README.md',
+    'apps/shortlink/docs/setup.md',
+    'apps/shortlink/.env.example',
+    'apps/sso/sql/shortlink.sql',
+    '.github/workflows/shortlink-ci.yml',
     'tests/signin/run.sh',
     '.github/workflows/qr-ci.yml',
     '.github/workflows/sso-config.yml',
@@ -61,16 +68,20 @@ test('each app is picked by its own service files only', () => {
   assert.deepEqual(picked(['apps/sso/deploy/image.txt']), ['sso']);
   assert.deepEqual(picked(['apps/sso/config/logto.yaml']), ['sso-config']);
   assert.deepEqual(picked(['apps/qr/package-lock.json']), ['qr']);
+  assert.deepEqual(picked(['apps/shortlink/web/main.js']), ['shortlink']);
+  assert.deepEqual(picked(['apps/shortlink/server/links.js']), ['shortlink']);
+  assert.deepEqual(picked(['apps/shortlink/deploy/env.yaml']), ['shortlink']);
 });
 
 test('shared files pick every app that copies them', () => {
   assert.deepEqual(picked(['apps/sso/docs/institutions.json']), ['it', 'platform']);
-  assert.deepEqual(picked(['assets/brand/ppi-8bit-sky-blue.svg']), ['it', 'platform', 'qr', 'sso']);
+  assert.deepEqual(picked(['assets/brand/ppi-8bit-sky-blue.svg']), ['it', 'platform', 'qr', 'shortlink', 'sso']);
   assert.deepEqual(picked(['assets/brand/ppi-8bit-red.svg']), ['platform', 'qr']);
 });
 
 test('a deploy workflow picks its app; the release workflow picks everything', () => {
   assert.deepEqual(picked(['.github/workflows/qr-deploy.yml']), ['qr']);
+  assert.deepEqual(picked(['.github/workflows/shortlink-deploy.yml']), ['shortlink']);
   assert.deepEqual(picked(['.github/actions/sso-config/action.yml']), ['sso-config']);
   assert.deepEqual(picked(['.github/workflows/release.yml']), TARGETS.map((t) => t.id).sort());
   assert.deepEqual(picked(['.github/release/wait-for-job.sh']), TARGETS.map((t) => t.id).sort());
@@ -84,7 +95,7 @@ test('the first matching file is kept as the reason', () => {
 
 test('outputs: one line per target plus any', () => {
   const out = outputs(pick(['apps/qr/web/qr.js']));
-  assert.equal(out, 'sso_config=false\nsso=false\nplatform=false\nqr=true\nit=false\ntwofauth=false\nany=true\n');
+  assert.equal(out, 'sso_config=false\nsso=false\nplatform=false\nqr=true\nit=false\ntwofauth=false\nshortlink=false\nany=true\n');
   assert.match(outputs(pick([])), /any=false\n$/);
 });
 
@@ -113,7 +124,7 @@ test('every fixed path in the lists exists', () => {
 
 // What each Dockerfile copies from its own folder must start a deploy.
 test('every file a Dockerfile copies picks its app', () => {
-  for (const [app, id] of [['qr', 'qr'], ['platform', 'platform'], ['it', 'it'], ['2fauth', '2fauth']]) {
+  for (const [app, id] of [['qr', 'qr'], ['platform', 'platform'], ['it', 'it'], ['2fauth', '2fauth'], ['shortlink', 'shortlink']]) {
     const lines = readFileSync(join(root, 'apps', app, 'Dockerfile'), 'utf8').split('\n');
     const sources = [];
     for (const line of lines) {

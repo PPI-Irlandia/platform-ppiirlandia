@@ -19,9 +19,10 @@ import LogtoClient from '@logto/browser';
 
 import {
   ACCEPT_CONFIRM, ALL, BUTTONS, COLUMNS, EMPTY, HEADINGS, INTROS, MANUAL_BADGE, MAX_CHANGES, MESSAGES, OUTSIDE_LIST,
-  PANEL_ROLES, REFUSE_CONFIRM, TABS, TYPE_LABELS,
-  actionLabel, approveConfirm, bulkRoleText, failureText, fieldLabel, formatDate, formatDateTime, formatMonth,
-  levelLabel, programmeLabel, resultText, roleLabel, rolesText, selectedText, statusLabel, tabText, typeLabel, valueText,
+  PANEL_ROLES, REASON_HELP, REFUSE_CONFIRM, TABS, TYPE_LABELS,
+  actionLabel, approveConfirm, bulkRoleText, clicksText, disableConfirm, enableConfirm, failureText, fieldLabel,
+  formatDate, formatDateTime, formatMonth, levelLabel, linkLogText, linkStatusText, programmeLabel, reasonOk,
+  resultText, roleLabel, rolesText, selectedText, shortLink, statusLabel, tabText, typeLabel, valueText,
 } from './labels.js';
 import { clientConfig, createSignIn, sessionEnded } from './signin.js';
 
@@ -81,6 +82,8 @@ const state = {
   selectedMembers: new Set(),
   bulkRole: 'student',
   openMember: null,
+  links: [],
+  linkSearch: '',
 };
 
 let client;
@@ -203,6 +206,48 @@ function confirmDialog(text, yesLabel) {
   });
 }
 
+/** Asks for a disable reason. Resolves with the trimmed reason, or null
+ * when IT cancels. The server checks the reason again. */
+function reasonDialog(text, yesLabel) {
+  const dialog = byId('reason');
+  const input = byId('reason-input');
+  const error = byId('reason-error');
+  byId('reason-text').textContent = text;
+  byId('reason-label').textContent = HEADINGS.reason;
+  byId('reason-help').textContent = REASON_HELP;
+  error.textContent = '';
+  error.hidden = true;
+  input.value = '';
+  const yes = byId('reason-yes');
+  const no = byId('reason-no');
+  yes.textContent = yesLabel;
+  no.textContent = MESSAGES.cancel;
+  return new Promise((resolve) => {
+    const done = (answer) => {
+      dialog.removeEventListener('close', onClose);
+      yes.onclick = null;
+      no.onclick = null;
+      if (dialog.open) dialog.close();
+      resolve(answer);
+    };
+    const onClose = () => done(null);
+    dialog.addEventListener('close', onClose);
+    yes.onclick = () => {
+      const reason = reasonOk(input.value);
+      if (reason === null) {
+        error.textContent = MESSAGES.reasonNeeded;
+        error.hidden = false;
+        input.focus();
+        return;
+      }
+      done(reason);
+    };
+    no.onclick = () => done(null);
+    dialog.showModal();
+    input.focus();
+  });
+}
+
 function table(columns, rows, { select = false } = {}) {
   return h('div', { class: 'table-wrap' }, h('table', {},
     h('thead', {}, h('tr', {}, select ? h('th', { scope: 'col' }) : null, columns.map((c) => h('th', { scope: 'col' }, c)))),
@@ -239,7 +284,7 @@ async function change(path, body) {
     return results;
   } catch (error) {
     if (await stopOn(error)) return null;
-    notice(error instanceof ApiError && error.code === 'too_many' ? MESSAGES.tooMany : MESSAGES.notSaved, 'error');
+    notice(error instanceof ApiError ? failureText(error.code) : MESSAGES.notSaved, 'error');
     return null;
   } finally {
     state.busy = false;
@@ -446,20 +491,76 @@ function renderChanges() {
       h('td', {}, formatDateTime(r.at)),
       h('td', {}, r.actor ?? MESSAGES.deletedAccount),
       h('td', {}, actionLabel(r.action)),
-      h('td', {}, r.userId === null || r.member === null ? MESSAGES.deletedAccount : r.member),
+      h('td', {}, r.linkCode ? linkLogText(r.linkCode) : r.userId === null || r.member === null ? MESSAGES.deletedAccount : r.member),
       h('td', {}, r.field ? fieldLabel(r.field) : '—'),
       h('td', {}, valueText(r.field, r.oldValue)),
       h('td', {}, valueText(r.field, r.newValue))))),
   ];
 }
 
-const RENDER = { pending: renderPending, members: renderMembers, corrections: renderCorrections, changes: renderChanges };
+function renderLinks() {
+  const setStatus = async (l, disable) => {
+    let body;
+    if (disable) {
+      const reason = await reasonDialog(disableConfirm(l.code), BUTTONS.disableLink);
+      if (reason === null) return;
+      body = { disable: true, reason, items: [{ code: l.code }] };
+    } else {
+      if (!(await confirmDialog(enableConfirm(l.code), BUTTONS.enableLink))) return;
+      body = { disable: false, items: [{ code: l.code }] };
+    }
+    await change('/api/link-status', body);
+    render();
+  };
+  const input = h('input', { type: 'search', name: 'q', placeholder: BUTTONS.searchLinks, 'aria-label': BUTTONS.searchLinks, maxlength: '100', value: state.linkSearch });
+  const body = [
+    h('p', { class: 'intro' }, INTROS.links),
+    h('form', {
+      class: 'search',
+      role: 'search',
+      onsubmit: async (event) => {
+        event.preventDefault();
+        state.linkSearch = input.value.trim();
+        await loadLinks().catch(handleLoadError);
+        render();
+      },
+    }, input, h('button', { type: 'submit', disabled: state.busy }, BUTTONS.search)),
+  ];
+  if (!state.links.length) {
+    body.push(h('p', { class: 'empty' }, EMPTY.links));
+    return body;
+  }
+  // The target is shown as text only, never as a link: IT reads it before
+  // anyone opens it.
+  body.push(table([...COLUMNS.links, ''], state.links.map((l) => h('tr', {},
+    h('td', {}, shortLink(l.code)),
+    h('td', { class: 'target' }, l.target),
+    h('td', {}, formatDate(l.createdAt)),
+    h('td', {}, clicksText(l.clicks)),
+    h('td', {}, l.creatorDeleted
+      ? MESSAGES.deletedAccount
+      : [l.creatorName ?? '—', h('div', { class: 'muted' }, l.creatorEmail ?? '—')]),
+    h('td', {}, linkStatusText(l)),
+    h('td', { class: 'row-actions' }, h('button', {
+      type: 'button',
+      class: l.disabled ? null : 'primary',
+      'data-focus': `link-${l.code}`,
+      disabled: state.busy,
+      onclick: () => setStatus(l, !l.disabled),
+    }, l.disabled ? BUTTONS.enableLink : BUTTONS.disableLink))))));
+  return body;
+}
+
+const RENDER = {
+  pending: renderPending, members: renderMembers, corrections: renderCorrections, changes: renderChanges, links: renderLinks,
+};
 
 function render() {
   const tabs = {
     pending: tabText(TABS.pending, state.pending.length),
     members: TABS.members,
     corrections: tabText(TABS.corrections, state.corrections.length),
+    links: TABS.links,
     changes: TABS.changes,
   };
   byId('tabs').replaceChildren(...Object.entries(tabs).map(([key, label]) => h('button', {
@@ -497,6 +598,11 @@ async function loadMembers() {
   for (const id of state.selectedMembers) if (!ids.has(id)) state.selectedMembers.delete(id);
 }
 
+async function loadLinks() {
+  const q = state.linkSearch ? `?q=${encodeURIComponent(state.linkSearch)}` : '';
+  state.links = (await api(`/api/links${q}`)).links;
+}
+
 async function loadChanges() {
   const params = new URLSearchParams();
   if (state.changeFilter.user) params.set('user', state.changeFilter.user);
@@ -510,7 +616,7 @@ async function loadChanges() {
 }
 
 async function load() {
-  const [pending, corrections] = await Promise.all([api('/api/pending'), api('/api/corrections'), loadMembers(), loadChanges()]);
+  const [pending, corrections] = await Promise.all([api('/api/pending'), api('/api/corrections'), loadMembers(), loadChanges(), loadLinks()]);
   state.pending = pending.pending;
   state.corrections = corrections.corrections;
   const waiting = new Set(state.pending.map((p) => p.userId));

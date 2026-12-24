@@ -16,6 +16,7 @@ on:
       - "apps/sso/runtime/**"
       - "apps/sso/sql/ppi-members.sql"
       - "apps/sso/sql/it-panel.sql"
+      - "apps/sso/sql/shortlink.sql"
       - "assets/brand/**"
       - "tests/signin/**"
       - ".github/workflows/signin-ci.yml"

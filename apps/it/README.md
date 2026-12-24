@@ -3,7 +3,8 @@
 Member administration for the PPI Irlandia IT team, without the Logto
 console (guardrail MEM-15): approve self sign-ups, switch student / alumni /
 alumni-network, set the membership type and its override, decide study
-corrections, and read the change log. UI in Bahasa Indonesia.
+corrections, disable misused short links of `s.ppiirlandia.com` (and enable
+them again), and read the change log. UI in Bahasa Indonesia.
 
 ```
 browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandia.com (Logto)
@@ -13,7 +14,8 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
           1. token valid, scope it:panel, acr = urn:logto:acr:mfa
           2. live checks in Logto: role it, an authenticator app (TOTP)
           then:  Logto Management API (allowlisted calls only, server/logto.js)
-                 Neon, role ppi_it_panel (apps/sso/sql/it-panel.sql)
+                 Neon, role ppi_it_panel (apps/sso/sql/it-panel.sql):
+                   ppi member tables, shortlink.links (read; disable/enable)
                  every change -> ppi.it_changes (kept 1 year)
 ```
 
@@ -37,7 +39,9 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
   per action, phone, county or `customData` (the sign-up alert only checks
   whether `customData.noticeRead` is set).
 - **Every change is logged** in `ppi.it_changes`: who, what, old and new
-  value, when; kept 1 year (lifecycle job). Each change is one database
+  value, when; kept 1 year (lifecycle job). A short-link row names the link
+  (`link_code`) and no member; the disable reason stays on the link, not in
+  the log. Each change is one database
   transaction and one Logto call; if one fails, the other is undone.
 - **One secret** (`IT_PANEL_SECRET`, Secret Manager `ppi-ie-it-config`): the
   machine-to-machine Logto app and the `ppi_it_panel` connection string;
@@ -66,7 +70,7 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
 
 ## Screens
 
-Four tabs, all text from `web/labels.js`:
+Five tabs, all text from `web/labels.js`:
 
 - **Menunggu verifikasi (n):** self sign-ups waiting for an in-person or
   video check, with the date the account is deleted if nobody verifies it,
@@ -78,7 +82,17 @@ Four tabs, all text from `web/labels.js`:
   once. The IT member's own account cannot be changed.
 - **Koreksi (n):** study corrections waiting for IT, accept or refuse each
   one. Campus email corrections stay with the IT lead (SQL).
-- **Catatan perubahan:** the change log, filtered by member or by IT member.
+- **Link pendek:** every short link that is not deleted (newest first, up
+  to 200, search by part of the code or the target): code, target (as text,
+  never a clickable link), created date, clicks, the creator's name and
+  sign-in email ("(akun sudah dihapus)" when the account is gone) and the
+  status. "Nonaktifkan" asks for a reason (1–200 characters, "Jangan tulis
+  data pribadi"); a disabled link answers visitors with the 404 page until
+  "Aktifkan lagi". The panel cannot create, delete or change a link's
+  target ([shortlink.sql](../sso/sql/shortlink.sql)). Wording marked
+  `#shortlink` in `web/labels.js` is a draft for the IT lead's approval.
+- **Catatan perubahan:** the change log, filtered by member or by IT member;
+  short-link rows show "Link: <kode>".
 
 Every server value is put into the page as text, never as HTML; the
 Content-Security-Policy allows no inline script or style. The header links
@@ -110,6 +124,9 @@ sh tests/run.sh        # end-to-end, needs Docker
   institution list or the favicon; not tests or docs), waits for
   `production` approval, then deploys to `ppi-ie-it`.
   It never creates the service or the secret and never makes it public.
+
+The end-to-end test runs `apps/sso/sql/shortlink.sql` before
+`it-panel.sql`, as the admin session does.
 
 Related: [member-data.md](../sso/docs/member-data.md),
 [corrections.md](../sso/docs/corrections.md), privacy notice

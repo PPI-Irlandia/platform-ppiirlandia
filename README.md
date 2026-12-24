@@ -10,6 +10,7 @@ CI only runs when files in its folder change.
 | SSO (member sign-in, Logto) | [apps/sso](apps/sso) | https://sso.ppiirlandia.com |
 | Platform (member dashboard) | [apps/platform](apps/platform) | https://platform.ppiirlandia.com |
 | QR codes with the PPI logo | [apps/qr](apps/qr) | https://qr.ppiirlandia.com |
+| Link shortener (short links for members) | [apps/shortlink](apps/shortlink) | https://s.ppiirlandia.com |
 
 Deployments happen only after a human merges to `main`: one `release` run
 per merge deploys only the apps whose service files changed (never for

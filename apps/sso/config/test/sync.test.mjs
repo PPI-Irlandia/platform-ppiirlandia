@@ -86,26 +86,26 @@ describe('the repo file', () => {
     for (const a of config.applications) assert.notEqual(a.type, 'MachineToMachine');
   });
 
-  test('alumni-network opens only the apps IT named: the QR app (MEM-08)', async () => {
+  test('alumni-network opens only the apps IT named: the QR app and the link shortener (MEM-08)', async () => {
     const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
     const role = config.roles.find((r) => r.name === 'alumni-network');
     assert.ok(role, 'alumni-network role is in the file');
     assert.ok(role.permissions, 'its app permissions are managed from the file');
     for (const r of config.resources) {
-      const expected = r.indicator === 'https://platform.ppiirlandia.com/apps' ? ['app:qr'] : [];
+      const expected = r.indicator === 'https://platform.ppiirlandia.com/apps' ? ['app:qr', 'app:shortlink'] : [];
       assert.deepEqual(role.permissions[r.indicator], expected, `permissions of ${r.indicator}`);
     }
   });
 
-  test('every role gets the QR app, and keeps its other apps', async () => {
+  test('every role gets the QR app and the link shortener, and keeps its other apps', async () => {
     const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
     const apps = 'https://platform.ppiirlandia.com/apps';
     const expected = {
-      student: ['app:qr'],
-      alumni: ['app:qr'],
-      'alumni-network': ['app:qr'],
-      board: ['app:2fauth', 'app:qr'],
-      it: ['app:it', 'app:qr'],
+      student: ['app:qr', 'app:shortlink'],
+      alumni: ['app:qr', 'app:shortlink'],
+      'alumni-network': ['app:qr', 'app:shortlink'],
+      board: ['app:2fauth', 'app:qr', 'app:shortlink'],
+      it: ['app:it', 'app:qr', 'app:shortlink'],
     };
     assert.deepEqual(config.roles.map((r) => r.name).sort(), Object.keys(expected).sort());
     for (const r of config.roles) assert.deepEqual(r.permissions?.[apps], expected[r.name], r.name);
@@ -118,11 +118,22 @@ describe('the repo file', () => {
       allowTokenExchange: false,
       alwaysIssueRefreshToken: true,
     });
+    const shortlink = config.applications.find((a) => a.name === 'PPI Shortlink');
+    assert.deepEqual(shortlink, {
+      ...shortlink,
+      type: 'SPA',
+      redirectUris: ['https://s.ppiirlandia.com/callback'],
+      postLogoutRedirectUris: ['https://s.ppiirlandia.com/'],
+      allowTokenExchange: false,
+      alwaysIssueRefreshToken: true,
+    });
+    const permission = config.resources.find((r) => r.indicator === apps).permissions.find((p) => p.name === 'app:shortlink');
+    assert.ok(permission, 'app:shortlink is a permission of PPI Platform apps');
   });
 
-  test('the four member apps get a refresh token that ends with the Logto session', async () => {
+  test('the five member apps get a refresh token that ends with the Logto session', async () => {
     const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
-    const names = ['PPI Platform', 'PPI Akun', 'PPI IT', 'PPI QR'];
+    const names = ['PPI Platform', 'PPI Akun', 'PPI IT', 'PPI QR', 'PPI Shortlink'];
     for (const name of names) {
       const app = config.applications.find((a) => a.name === name);
       assert.ok(app, name);
@@ -146,7 +157,7 @@ describe('the repo file', () => {
     const it = config.roles.find((r) => r.name === IT_ROLE);
     assert.ok(it?.permissions, 'role it is in the file with its permissions');
     assert.deepEqual(it.permissions[IT_PANEL_API], ['it:panel']);
-    assert.deepEqual(it.permissions['https://platform.ppiirlandia.com/apps'], ['app:it', 'app:qr']);
+    assert.deepEqual(it.permissions['https://platform.ppiirlandia.com/apps'], ['app:it', 'app:qr', 'app:shortlink']);
     for (const r of config.roles.filter((x) => x.name !== IT_ROLE)) {
       for (const [ind, names] of Object.entries(r.permissions ?? {})) {
         for (const n of names) assert.ok(!IT_ONLY_PERMISSIONS.includes(`${ind} ${n}`), `${r.name}: ${n}`);

@@ -120,6 +120,22 @@ export const TARGETS = [
       '.github/workflows/2fauth-deploy.yml',
     ],
   },
+  {
+    id: 'shortlink',
+    output: 'shortlink',
+    label: 'Link shortener (shortlink-deploy)',
+    include: [
+      'apps/shortlink/Dockerfile',
+      'apps/shortlink/.dockerignore',
+      'apps/shortlink/package.json',
+      'apps/shortlink/package-lock.json',
+      'apps/shortlink/server/**',
+      'apps/shortlink/web/**',
+      'apps/shortlink/deploy/**',
+      'assets/brand/ppi-8bit-sky-blue.svg', // favicon
+      '.github/workflows/shortlink-deploy.yml',
+    ],
+  },
 ];
 
 const IDS = TARGETS.map((t) => t.id);

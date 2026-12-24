@@ -18,6 +18,12 @@
       "name": "Kode QR",
       "description": "Buat kode QR dengan logo PPI",
       "url": "https://qr.ppiirlandia.com/"
+    },
+    {
+      "id": "shortlink",
+      "name": "Link Pendek",
+      "description": "Buat link pendek s.ppiirlandia.com",
+      "url": "https://s.ppiirlandia.com/"
     }
   ]
 }

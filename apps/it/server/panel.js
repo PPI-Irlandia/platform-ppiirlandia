@@ -7,6 +7,11 @@
 // then the Logto call (if any). When Logto fails, Neon rolls back, so the log
 // never shows a change that did not happen. If Neon's COMMIT fails after
 // Logto succeeded, the Logto change is undone.
+//
+// Short links (apps/sso/sql/shortlink.sql): IT sees every link that is not
+// deleted, with the creator's name and email, and disables a misused link
+// with a reason or enables it again. The change log keeps only the action
+// and the link's code; the reason stays on the link.
 
 import { AuthError, bearerToken, usedAuthenticator } from './auth.js';
 import { MANAGED_ROLES, PROTECTED_ROLES } from './logto.js';
@@ -24,6 +29,10 @@ export const TYPES = Object.freeze(['biasa', 'luar_biasa']);
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const USER_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
+/** A short link's code (the check in apps/sso/sql/shortlink.sql). */
+export const LINK_CODE = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/;
+/** Longest disable reason, in characters (shortlink.links check). */
+export const MAX_REASON = 200;
 
 export class PanelError extends Error {
   /** @param {number} status HTTP status @param {string} code for the page */
@@ -72,6 +81,16 @@ function items(value) {
 }
 
 const userIdOk = (v) => typeof v === 'string' && USER_ID.test(v);
+const linkCodeOk = (v) => typeof v === 'string' && LINK_CODE.test(v);
+
+/** A disable reason: 1 to MAX_REASON characters after trimming, one line
+ * of text. Null when it is not acceptable. */
+export function linkReason(value) {
+  if (typeof value !== 'string') return null;
+  const reason = value.trim();
+  const length = [...reason].length;
+  return length >= 1 && length <= MAX_REASON && !CONTROL.test(reason) ? reason : null;
+}
 
 /** Checks a proposed value before it becomes official. */
 export function correctionValue(field, proposed) {
@@ -234,16 +253,74 @@ export function createPanel({ verify, logto, store, domains, log }) {
       }));
     },
 
-    /** Tab "Catatan perubahan". */
+    /** Tab "Catatan perubahan". Short-link rows name the link (linkCode),
+     * not a member. */
     async changes({ userId = null, actorId = null } = {}) {
       if ((userId !== null && !userIdOk(userId)) || (actorId !== null && !userIdOk(actorId))) throw new PanelError(400, 'bad_request');
       const [rows, users] = await Promise.all([store.changes({ userId, actorId }), logto.users()]);
       const byId = people(users);
       return rows.map((r) => ({
         ...r,
+        linkCode: r.linkCode ?? null,
         actor: byId.get(r.actorId)?.name ?? byId.get(r.actorId)?.email ?? null,
         member: r.userId === null ? null : byId.get(r.userId)?.name ?? byId.get(r.userId)?.email ?? null,
       }));
+    },
+
+    /** Tab "Link pendek": every link that is not deleted, found by part of
+     * its code or target, with the creator's name and email. A creator whose
+     * account is gone (creator_id set null) shows as deleted. */
+    async links(search) {
+      const q = typeof search === 'string' ? search.trim().slice(0, 100) : '';
+      const [rows, users] = await Promise.all([store.links({ q }), logto.users()]);
+      const byId = people(users);
+      return rows.map((l) => {
+        const creator = l.creatorId === null ? null : byId.get(l.creatorId) ?? null;
+        return {
+          code: l.code,
+          target: l.target,
+          createdAt: l.createdAt,
+          clicks: l.clicks,
+          disabled: l.disabledAt !== null,
+          disabledAt: l.disabledAt,
+          disabledReason: l.disabledReason,
+          creatorName: creator?.name ?? null,
+          creatorEmail: creator?.email ?? null,
+          creatorDeleted: creator === null,
+        };
+      });
+    },
+
+    /** Disable short links with one reason ({disable: true, reason}) or
+     * enable them again ({disable: false}, no reason). Item: {code}. */
+    async linkStatus(actorId, body) {
+      const disable = body?.disable;
+      if (typeof disable !== 'boolean') throw new PanelError(400, 'bad_request');
+      let reason = null;
+      if (disable) {
+        reason = linkReason(body.reason);
+        if (reason === null) throw new PanelError(400, 'bad_reason');
+      } else if (body.reason !== undefined && body.reason !== null) {
+        throw new PanelError(400, 'bad_request');
+      }
+      const list = items(body.items);
+      const results = [];
+      for (const it of list) {
+        if (!linkCodeOk(it?.code)) { results.push({ code: null, result: 'bad_request' }); continue; }
+        results.push({
+          code: it.code,
+          result: await change(async (t) => {
+            const l = await t.lockLink(it.code);
+            // Deleted by its creator meanwhile, or never there.
+            if (!l) throw new PanelError(404, 'not_found');
+            if ((l.disabledAt !== null) === disable) return 'unchanged';
+            await t.setLinkStatus(it.code, reason);
+            await t.log({ actorId, userId: null, action: disable ? 'disable_link' : 'enable_link', linkCode: it.code });
+            return 'ok';
+          }),
+        });
+      }
+      return results;
     },
 
     /** Approve self sign-ups as student or alumni. Item: {userId, version}. */

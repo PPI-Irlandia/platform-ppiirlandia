@@ -13,8 +13,8 @@ merge to main
        ── one "Review deployments" click (production) ──────────────────────────
        sso-deploy        the SSO service              (its own deploy account)
        sso-config apply  the Logto settings, after sso-deploy
-       platform-deploy, qr-deploy, it-deploy, 2fauth-deploy
-                         each after the two above, side by side,
+       platform-deploy, qr-deploy, it-deploy, 2fauth-deploy,
+       shortlink-deploy  each after the two above, side by side,
                          each with its own deploy account
 ```
 
@@ -25,10 +25,12 @@ app, the files that reach its service: what its Dockerfile copies, its
 `deploy/` settings, and for the SSO what `scripts/render_env.sh` reads.
 
 - **Never deploy:** tests, docs, READMEs, `.env.example`, CI workflows, the
-  backup images (they have their own workflows), admin tools.
+  backup images (they have their own workflows), admin tools, and the SQL in
+  `apps/sso/sql/` (the admin runs it by hand).
 - **Shared files deploy every app that copies them:**
   `apps/sso/docs/institutions.json` (platform, IT panel), the PPI logos in
-  `assets/brand/` (platform, QR, IT panel, SSO).
+  `assets/brand/` (platform, QR, IT panel, SSO; the sky-blue favicon also the
+  link shortener).
 - **A deploy workflow** (for example `qr-deploy.yml`) deploys its own app.
   **The release workflow itself** or its scripts propose everything.
 - **Nothing counts:** the run ends green with every job skipped and asks for
