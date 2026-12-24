@@ -1,0 +1,54 @@
+# Checks the release workflow and every other workflow on pull requests:
+#   - .github/release tests: what a merge releases, the wait between jobs,
+#     and that every file a Dockerfile or render_env.sh reads still deploys
+#   - actionlint: workflow syntax, expressions, inputs, job outputs
+# Deploys nothing and uses no secret.
+name: release-ci
+
+on:
+  pull_request:
+    paths:
+      - ".github/**"
+      - "apps/*/Dockerfile" # the tests read what each image copies
+      - "apps/sso/scripts/render_env.sh"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - name: Release script tests
+        run: node --test .github/release/
+      - name: Shell scripts
+        run: shellcheck .github/release/*.sh
+      - name: actionlint (pinned by checksum)
+        env:
+          VERSION: "1.7.12"
+          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          set -eu
+          tgz="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL -o "$tgz" "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/actionlint_${VERSION}_linux_amd64.tar.gz"
+          echo "${SHA256}  ${tgz}" | sha256sum -c -
+          tar -xzf "$tgz" -C "$RUNNER_TEMP" actionlint
+          # Older shell findings in the deploy and SSO CI scripts, all harmless
+          # there; new ones still fail: SC2337 (grep -q in a pipe, these
+          # steps run without pipefail), SC2016 ($PPI_RUN_JS is meant for
+          # Cloud Run, not this shell), SC2013 (sso-ci reads words on purpose),
+          # SC2015 (the backup checks run "A && B || { error; exit; }", which
+          # is safe; only the runner's shellcheck reports it).
+          "$RUNNER_TEMP/actionlint" -color \
+            -ignore 'SC2337:' -ignore 'SC2016:' -ignore 'SC2013:' -ignore 'SC2015:'

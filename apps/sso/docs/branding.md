@@ -17,9 +17,12 @@ own host, and no member's browser contacts logto.io.
 
 - Logo, dark logo, favicon and dark favicon all use that address.
 - A new logo: replace the file in `assets/brand/` in a pull request. After
-  the merge `sso-deploy` ships it; `logto.yaml` stays the same.
-- A first-time setup or a new address: approve `sso-deploy` first, and only
-  then `sso-config`, so Logto never points at a logo that is not served yet.
+  the merge the release run's `sso-deploy` ships it; `logto.yaml` stays the
+  same.
+- A first-time setup or a new address: the release run always deploys the
+  SSO (`sso-deploy`) before it applies `logto.yaml` (`sso-config apply`), so
+  Logto never points at a logo that is not served yet, even when both change
+  in one merge ([docs/release.md](../../../docs/release.md)).
 - Do not link an image on someone else's site: each sign-in would tell them
   the member's IP address. If the image host changes, update
   [data-map.md](data-map.md).

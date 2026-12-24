@@ -90,8 +90,10 @@ sh tests/run.sh            # end-to-end, needs Docker
   existing settings), unit tests, build, the decode test for every colour,
   end-to-end tests and an image scan, on pull requests that touch the app,
   the logos, the Logto settings or the Logto image; also weekly.
-- `.github/workflows/qr-deploy.yml`: after a merge to `main` that changes
-  `apps/qr` or a logo (`assets/brand/ppi-8bit-*.svg`), waits for
+- `.github/workflows/qr-deploy.yml`: called by the release run
+  ([docs/release.md](../../docs/release.md)) after a merge to `main` that
+  changes what the image holds (`apps/qr` server, page, settings or a logo
+  `assets/brand/ppi-8bit-*.svg`; not tests or docs), waits for
   `production` approval, then deploys to `ppi-ie-qr` with
   `--update-env-vars`. It stops before building if the service or
   `QR_APP_ID` is missing. It never creates the service and never makes it

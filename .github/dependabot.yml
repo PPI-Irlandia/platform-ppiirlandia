@@ -66,7 +66,10 @@ updates:
       interval: "weekly"
     labels:
       - "dependencies"
+  # The workflows and the sso-config action used by the release workflow.
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/sso-config"
     schedule:
       interval: "weekly"

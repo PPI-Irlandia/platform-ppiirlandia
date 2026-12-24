@@ -73,12 +73,14 @@ scan of both images.
 
 ## Deploy
 
-Only after a human merges to `main`: the
-[`2fauth-deploy`](../../.github/workflows/2fauth-deploy.yml) workflow builds
-the image, pushes it to Artifact Registry and deploys it to Cloud Run, using
-Workload Identity Federation (no stored Google keys) and the `production`
-environment approval. It only runs when files in `apps/2fauth/` change, so
-other apps are never redeployed. It never makes the service public; see
+Only after a human merges to `main`: the release run
+([docs/release.md](../../docs/release.md)) calls the
+[`2fauth-deploy`](../../.github/workflows/2fauth-deploy.yml) workflow, which
+builds the image, pushes it to Artifact Registry and deploys it to Cloud Run,
+using Workload Identity Federation (no stored Google keys) and the
+`production` environment approval. It only runs when a file the service uses
+changes (not tests, docs or the backup), so other apps are never
+redeployed. It never makes the service public; see
 [docs/setup.md](docs/setup.md).
 
 ## Licence

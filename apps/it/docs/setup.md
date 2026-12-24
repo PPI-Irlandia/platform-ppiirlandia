@@ -166,7 +166,8 @@ with a clear message if one is missing.
 
 ## 6. After the merge: Logto settings, then the deploy
 
-1. Approve the **`sso-config`** run in `production`. Its plan must show only
+1. Read the release run's **preview** (sso-config check), then approve the
+   run in `production`. The check must show only
    the IT panel's lines: the API resource "PPI IT panel" (`it:panel`), the
    permission `app:it`, the role `it` and the application "PPI IT" (SPA).
 2. Logto console > **Applications** > **PPI IT**: copy the **App ID** into
@@ -174,8 +175,9 @@ with a clear message if one is missing.
    post sign-out URI `https://it.ppiirlandia.com/`, token exchange off.
 3. The IT lead gives the role `it` in the console (Users > account > Roles),
    only to IT accounts. The panel can never give or remove `it` or `board`.
-4. Approve the **`it-deploy`** run in `production`. Without the variables it
-   stops and changes nothing; set them, then re-run it.
+4. The release run's **`it-deploy`** job (same approval) stops and changes
+   nothing without the variables; set them, then re-run it (**Re-run failed
+   jobs**, or Actions > it-deploy > **Run workflow** on `main`).
 
 ## 7. Request-log exclusion (GDPR-07)
 

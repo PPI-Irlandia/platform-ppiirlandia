@@ -88,8 +88,8 @@ gcloud logging read --project=PROJECT --freshness=10m --limit=1 \
 
 ## 5. First deploy and check (still private)
 
-Merge the pull request, then approve the `platform-deploy` run in the
-`production` environment. Then, from your computer:
+Merge the pull request, then approve the `release` run (its
+`platform-deploy` job) in the `production` environment. Then, from your computer:
 
 ```sh
 gcloud run services proxy ppi-ie-platform --project=PROJECT --region=europe-west1 --port=8081
@@ -119,14 +119,16 @@ Single page app, **PPI Akun**, the only app that may ask for the member's
 [`apps/sso/config/logto.yaml`](../../sso/config/logto.yaml), together with
 the Account API switch, so `sso-config` creates it. Order after the merge:
 
-1. Approve the **`sso-config`** run in `production`. Its plan must show
+1. Read the release run's **preview** (sso-config check), then approve the
+   run in `production`. The check must show
    exactly `+ application "PPI Akun" (SPA)` and
    `~ account API: turn on`.
 2. Logto console > **Applications** > **PPI Akun**: copy the **App ID**
    (public, not a secret) into the GitHub variable `PLATFORM_ACCOUNT_APP_ID`.
    Check: redirect URI `https://platform.ppiirlandia.com/akun/callback`,
    post sign-out URI `https://platform.ppiirlandia.com/`, token exchange off.
-3. Approve the **`platform-deploy`** run. Without the variable it stops with
+3. The release run's **`platform-deploy`** job (same approval). Without the
+   variable it stops with
    "Variable PLATFORM_ACCOUNT_APP_ID is missing" and changes nothing; set
    the variable, then re-run it.
 4. Sign in with an IT test account: the pendataan form comes first, phone

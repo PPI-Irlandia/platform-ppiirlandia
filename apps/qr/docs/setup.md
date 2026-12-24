@@ -81,7 +81,8 @@ to an hour).
 
 ## 4. After the merge: Logto, then `QR_APP_ID`
 
-1. Approve the **`sso-config`** run in `production`. Its plan must show only:
+1. Read the release run's **preview** (sso-config check), then approve the
+   run in `production`. The check must show only:
    the permission `app:qr` on "PPI Platform apps", `app:qr` added to the
    roles `student`, `alumni`, `alumni-network`, `board` and `it` (board keeps
    `app:2fauth`, it keeps `app:it` and `it:panel`), and the application
@@ -101,7 +102,8 @@ to an hour).
 
 ## 5. The deploy
 
-Approve the **`qr-deploy`** run in `production`. It stops and changes
+The release run's **`qr-deploy`** job (or Actions > qr-deploy > **Run
+workflow**), after approval in `production`. It stops and changes
 nothing if the service does not exist or has no valid `QR_APP_ID`: fix that,
 then re-run it (Actions > the failed run > **Re-run all jobs**, or Actions >
 qr-deploy > **Run workflow** on `main`).
@@ -130,11 +132,13 @@ Nobody sees a link to it yet; it still needs a sign-in with `app:qr`.
 
 ## 8. Privacy notice v1.6, then the dashboard tile
 
-1. Approve the **`sso-deploy`** run first. It publishes privacy notice v1.6
+1. The release run deploys the SSO (**`sso-deploy`**) first. It publishes
+   privacy notice v1.6
    at `https://sso.ppiirlandia.com/ppi/privacy` (section 9 names browser
    storage such as the QR history). Check its date
    ([SSO README](../../sso/README.md#privacy-notice-versions)).
-2. Then approve the **`platform-deploy`** run. It adds the "Kode QR" tile,
+2. Then **`platform-deploy`** (it waits for the SSO in the same run). It
+   adds the "Kode QR" tile,
    the new information bar text and the "(versi 1.6)" acknowledgement, which
    links to the page from step 1, so it must not go live before it.
 

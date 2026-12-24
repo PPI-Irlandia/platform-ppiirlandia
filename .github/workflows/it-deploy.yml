@@ -1,37 +1,39 @@
 # Deploys apps/it (the IT panel, guardrail MEM-15) to the existing Cloud Run
-# service ppi-ie-it after a human merges to main and approves the
-# "production" environment. Runs only when apps/it changes, so other apps are
-# never redeployed.
+# service ppi-ie-it after a human approves the "production" environment.
+# Started by the release workflow (release.yml) after a merge that changes
+# what the image holds, or by hand: Actions > it-deploy > Run workflow.
 # Uses Workload Identity Federation: no Google keys are stored in GitHub.
 # It never creates the service or the secret, never changes who may call the
 # service, and gives it exactly one secret: IT_PANEL_SECRET (MEM-15).
 name: it-deploy
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "apps/it/**"
-      - "apps/sso/docs/institutions.json" # copied into the image
-      - "assets/brand/ppi-8bit-sky-blue.svg" # favicon, copied into the image
-      - ".github/workflows/it-deploy.yml"
+  # The release workflow calls this after a merge (one approval for all apps).
+  workflow_call:
+    inputs:
+      wait_for:
+        description: "Comma-separated jobs of the release run that must finish first"
+        type: string
+        default: ""
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: it-deploy
-  cancel-in-progress: false
-
 jobs:
   deploy:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Longer in a release run: the wait for the SSO and Logto settings counts.
+    timeout-minutes: ${{ inputs.wait_for != '' && 70 || 20 }}
     environment: production
+    # One deploy of this app at a time; a newer one replaces a waiting one.
+    concurrency:
+      group: it-deploy
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
+      actions: read # the wait step reads this run's job states
     env:
       PROJECT: ${{ vars.GCP_PROJECT_ID }}
       REGION: europe-west1
@@ -42,6 +44,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Release run only: everything was approved with one click; go after
+      # the SSO deploy and the Logto settings (.github/release/wait-for-job.sh).
+      - name: Wait for the jobs that go first
+        if: inputs.wait_for != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAIT_FOR: ${{ inputs.wait_for }}
+        run: |
+          set -eu
+          IFS=','
+          set -f
+          # shellcheck disable=SC2086 # split on commas on purpose
+          sh .github/release/wait-for-job.sh $WAIT_FOR
 
       - name: Check settings and render them
         env:
