@@ -102,7 +102,8 @@ policies, so a deploy can never make the service public.
 
 ## 2. First deploy (private)
 
-A human merges the pull request. The `2fauth-deploy` workflow builds the
+A human merges the pull request and approves the `release` run. Its
+`2fauth-deploy` job builds the
 image, pushes it to `ppi-ie-apps` and deploys it. It never uses
 `--allow-unauthenticated`.
 

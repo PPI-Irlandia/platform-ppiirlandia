@@ -84,8 +84,10 @@ tests set them up in Docker.
 
 ## Deploy
 
-`platform-deploy` runs after a human merges a change in `apps/platform` or
-`assets/brand` to `main`, and waits for approval in the `production` environment. It builds the
+`platform-deploy` runs in the release run ([docs/release.md](../../docs/release.md))
+after a human merges a change that the image holds (`apps/platform` server,
+pages, settings, `assets/brand`, the institution list; not tests or docs),
+and waits for approval in the `production` environment. It builds the
 image (base image through the Docker Hub mirror, same digest), pushes it to
 `ppi-ie-apps` and deploys the existing service `ppi-ie-platform` as the
 runtime account `ppi-ie-platform`. It never creates the service, never makes

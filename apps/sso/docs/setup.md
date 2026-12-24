@@ -68,8 +68,9 @@ Step 8 adds a second environment, `sso-purge`.
 
 ## 2. First deploy (both services private)
 
-A human merges the pull request, then approves the `sso-deploy` run (it waits
-for `production`). The workflow:
+A human merges the pull request, then approves the `release` run; its
+`sso-deploy` job waits for `production` ([docs/release.md](../../../docs/release.md)).
+The workflow:
 
 1. checks that both services exist and that the admin service is not public,
 2. deploys `ppi-ie-sso`. On its first start it creates Logto's tables
@@ -156,7 +157,7 @@ option B. Do not create the first admin on an address IAP does not protect.
    [`deploy/env.yaml`](../deploy/env.yaml) to exactly that address (the
    other `run.app` address form will be refused with "Misdirected request").
    Both services must have the same value, and the file is shared, so one
-   change covers both. Merge and approve the deploy.
+   change covers both. Merge and approve the release run.
 4. Do the checks of option A step 2 and 3 on the `run.app` address.
 
 If the console was already used with the old address, sign out first. The

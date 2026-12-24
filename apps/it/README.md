@@ -104,8 +104,11 @@ sh tests/run.sh        # end-to-end, needs Docker
 
 - `.github/workflows/it-ci.yml`: lint, the one-secret check, unit tests,
   build, end-to-end tests and an image scan, on every pull request.
-- `.github/workflows/it-deploy.yml`: after a merge to `main` that changes
-  `apps/it` (or the favicon `assets/brand/ppi-8bit-sky-blue.svg`), waits for `production` approval, then deploys to `ppi-ie-it`.
+- `.github/workflows/it-deploy.yml`: called by the release run
+  ([docs/release.md](../../docs/release.md)) after a merge to `main` that
+  changes what the image holds (`apps/it` server, page, settings, the
+  institution list or the favicon; not tests or docs), waits for
+  `production` approval, then deploys to `ppi-ie-it`.
   It never creates the service or the secret and never makes it public.
 
 Related: [member-data.md](../sso/docs/member-data.md),

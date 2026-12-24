@@ -1,8 +1,8 @@
 # platform-ppiirlandia
 
 Web apps of PPI Irlandia (the Indonesian Students' Association in Ireland).
-One folder per app under `apps/`. Each app builds, tests and deploys on its own:
-its workflows only run when files in its folder change.
+One folder per app under `apps/`. Each app builds and tests on its own: its
+CI only runs when files in its folder change.
 
 | App | Folder | Address |
 | --- | --- | --- |
@@ -11,7 +11,9 @@ its workflows only run when files in its folder change.
 | Platform (member dashboard) | [apps/platform](apps/platform) | https://platform.ppiirlandia.com |
 | QR codes with the PPI logo | [apps/qr](apps/qr) | https://qr.ppiirlandia.com |
 
-Deployments happen only after a human merges to `main`.
+Deployments happen only after a human merges to `main`: one `release` run
+per merge deploys only the apps whose service files changed (never for
+tests or docs), after one approval. See [docs/release.md](docs/release.md).
 
 Tests across apps: [tests/signin](tests/signin) signs made-up members in and
 out of the platform, the QR app and the IT panel in headless Chrome, against

@@ -87,10 +87,11 @@ admin ──IAP──────> ppi-ie-sso-admin (super-sso.ppiirlandia.com) 
 | `config/sync.mjs` | Applies `logto.yaml` through Logto's Management API (check or apply) |
 | `tests/` | Node unit tests for run.js, end-to-end tests with Docker |
 
-Workflows: `.github/workflows/sso-ci.yml` (tests), `sso-deploy.yml` (deploy
-after merge, needs `production` approval), `sso-config.yml` (applies
-`config/logto.yaml` after merge, check then apply, each needs `production`
-approval), `sso-log-purge.yml` (daily), `sso-lifecycle.yml` (daily),
+Workflows: `.github/workflows/sso-ci.yml` (tests), `release.yml` (after a
+merge: previews `config/logto.yaml` without approval, then one `production`
+approval deploys the SSO, applies the settings and deploys the other changed
+apps, in that order; [docs/release.md](../../docs/release.md)),
+`sso-deploy.yml` and `sso-config.yml` (the same by hand, Run workflow), `sso-log-purge.yml` (daily), `sso-lifecycle.yml` (daily),
 `sso-backup.yml` (daily encrypted backup).
 
 ## Docs
