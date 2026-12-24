@@ -132,7 +132,7 @@ Publishing a new version (after the IT lead approves the wording, MEM-01):
 3. Never edit or delete an older version's files or entry: tests and
    `scripts/check_privacy_versions.sh` fail.
 
-v1.6 (QR history on the device, section 9 and info bar C) takes the merge
+v1.6 (app data kept only on the device, e.g. QR history; section 9 and info bar C) takes the merge
 date, so its date is a placeholder, **24 Desember 2026**, until the merge day
 is known (it cannot be earlier than v1.5's 24 Desember 2026). Before merge,
 change it in three places on the branch: `effective` and the

@@ -4,7 +4,7 @@ Controller: PPI Irlandia. Contact for data questions: ppi.irlandia@ppi.id
 (the PPI Irlandia IT team). Member data model and lawful basis:
 [member-data.md](../../sso/docs/member-data.md); wording shown to members:
 [privacy notice v1.6](../../sso/docs/privacy-notice/v1.6.md), section 9
-(browser storage for the features a member uses, such as this history).
+(data that PPI apps keep only on the member's device, such as this history).
 
 **Purpose.** Let members make QR codes with the PPI logo for PPI events and
 posts, and find the ones they made before.
