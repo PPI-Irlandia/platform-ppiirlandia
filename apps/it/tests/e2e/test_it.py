@@ -1128,7 +1128,7 @@ class ItPanelTests(unittest.TestCase):
         none = {"username": f"fake_no_role_{secrets.token_hex(3)}", "password": secrets.token_urlsafe(18), "name": "Fake Tanpa Peran"}
         none["id"] = mgmt("POST", "/users", {"username": none["username"], "password": none["password"], "name": none["name"]})["id"]  # type: ignore[index]
         S.users["no_role"] = none
-        u = {k: S.users[k]["id"] for k in ("student", "alumni", "it_nototp", "no_role")}
+        u = {k: S.users[k]["id"] for k in ("student", "alumni", "it_optout", "no_role")}
         names = ok(token, "/api/tree-names")["names"]
         self.assertEqual([(n["name"], n["system"], n["assigned"], n["assigneeName"], n["assigneeEmail"], n["hasPage"]) for n in names[:2]], [
             ("fake-ppi-cork", False, False, None, None, False),
@@ -1144,8 +1144,9 @@ class ItPanelTests(unittest.TestCase):
         # Only accounts with one of the five member roles can be chosen.
         assignees = ok(token, "/api/assignees?q=fake")["assignees"]
         by = {a["name"]: a for a in assignees}
-        self.assertEqual(sorted(by), sorted(["Fake IT Satu", "Fake IT Dua", "Fake IT Tiga", "Fake Bukan IT", "Fake Mahasiswa",
-                                             "Fake Alumni Pengurus", "Fake Menunggu Satu"]))  # not Fake Tanpa Peran
+        # Not Fake Tanpa Peran, and not Fake IT Dua: test_23 removed its role.
+        self.assertEqual(sorted(by), sorted(["Fake IT Satu", "Fake IT Tiga", "Fake Bukan IT", "Fake Mahasiswa",
+                                             "Fake Alumni Pengurus", "Fake Menunggu Satu"]))
         self.assertEqual(sorted(by["Fake Alumni Pengurus"]["roles"]), ["board", "student"])  # test_34
         self.assertEqual((by["Fake Mahasiswa"]["userId"], by["Fake Mahasiswa"]["email"]), (u["student"], "fake.student@example.test"))
         self.assertEqual([a["name"] for a in ok(token, "/api/assignees?q=FAKE.ALUMNI")["assignees"]], ["Fake Alumni Pengurus"])
@@ -1159,7 +1160,7 @@ class ItPanelTests(unittest.TestCase):
             {"name": "fake-ppi-limerick", "kind": "reserved", "assignee_id": None},
         ])
         self.assertEqual(results(token, "/api/assign-name", {"items": [
-            {"name": "fake-ppi-cork", "assigneeId": u["it_nototp"]}, {"name": "fake-ppi-galway", "assigneeId": u["student"]},
+            {"name": "fake-ppi-cork", "assigneeId": u["it_optout"]}, {"name": "fake-ppi-galway", "assigneeId": u["student"]},
             {"name": "admin", "assigneeId": u["student"]}, {"name": "fake-mahasiswa", "assigneeId": u["student"]},
             {"name": "fake-ppi-limerick", "assigneeId": u["no_role"]},
         ]}), ["ok", "unchanged", "system_name", "name_not_found", "no_role"])
@@ -1169,14 +1170,14 @@ class ItPanelTests(unittest.TestCase):
             {"name": "fake-ppi-dublin"}, {"name": "admin"}, {"name": "fake-mahasiswa"}, {"name": "fake-ppi-galway"}, {"name": "fake-ppi-limerick"},
         ]}), ["has_page", "system_name", "name_not_found", "ok", "ok"])
         self.assertEqual(rows("select name, kind, assignee_id from tree.names where name like 'fake-ppi-%' order by name"), [
-            {"name": "fake-ppi-cork", "kind": "reserved", "assignee_id": u["it_nototp"]},
+            {"name": "fake-ppi-cork", "kind": "reserved", "assignee_id": u["it_optout"]},
             {"name": "fake-ppi-dublin", "kind": "reserved", "assignee_id": u["alumni"]},
         ])
         self.assertEqual(rows("select kind from tree.names where name = 'admin'"), [{"kind": "system"}])
         status, _, body = api(token, "/api/reserve-name", {"items": [{"name": f"fake-ppi-{i:02d}"} for i in range(11)]})
         self.assertEqual((status, body), (400, {"error": "too_many"}))
 
-        # user_id: the new assignee when they have a members row (it_nototp
+        # user_id: the new assignee when they have a members row (it_optout
         # has none); a deleted name names nobody.
         log = rows("select actor_id, user_id, action, field, old_value, new_value, tree_name from ppi.it_changes"
                    " where action in ('reserve_name', 'assign_name', 'unreserve_name') order by id")

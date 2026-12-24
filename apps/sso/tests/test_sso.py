@@ -661,7 +661,7 @@ class SsoTests(unittest.TestCase):
                 " and privilege_type <> 'SELECT' or (table_name = 'it_changes' and grantee = 'ppi_lifecycle')"
             ),
             "ppi_it_panel it_changes.action INSERT,ppi_it_panel it_changes.actor_id INSERT,ppi_it_panel it_changes.field INSERT,"
-            "ppi_it_panel it_changes.link_code INSERT,ppi_it_panel it_changes.new_value INSERT,ppi_it_panel it_changes.old_value INSERT,ppi_it_panel it_changes.user_id INSERT,"
+            "ppi_it_panel it_changes.link_code INSERT,ppi_it_panel it_changes.new_value INSERT,ppi_it_panel it_changes.old_value INSERT,ppi_it_panel it_changes.tree_name INSERT,ppi_it_panel it_changes.user_id INSERT,"
             "ppi_lifecycle it_changes.at SELECT,ppi_lifecycle it_changes.id SELECT",
         )
         self.assertEqual(
