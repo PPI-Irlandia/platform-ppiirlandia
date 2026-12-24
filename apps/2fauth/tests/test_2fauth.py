@@ -38,7 +38,7 @@ from twofauth_client import Client, settings_as_dict, unwrap  # noqa: E402
 
 APP_IMAGE = os.environ.get("APP_IMAGE", "ppi-2fauth:ci")
 BACKUP_IMAGE = os.environ.get("BACKUP_IMAGE", "ppi-2fauth-backup:ci")
-PG_IMAGE = "docker.io/library/postgres:18.7-alpine3.25@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d"
+PG_IMAGE = "docker.io/library/postgres:18.7-alpine3.25@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5"
 MAILPIT_IMAGE = "docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721"
 
 NET = "ppi2fa-net"
