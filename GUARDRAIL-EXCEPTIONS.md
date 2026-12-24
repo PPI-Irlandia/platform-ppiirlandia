@@ -44,8 +44,9 @@
 ### GDPR-07: Logto activity log in the database
 - **What:** Logto's activity log (table `logs` in the SSO database, not Cloud Logging) stores the IP address, browser (user agent) and email address for sign-ins and email code requests.
 - **Reason:** upstream behaviour, used for security monitoring and support (SEC-17).
-- **Conditions:** kept **30 days**, then deleted by the daily `sso-log-purge` job (`apps/sso/sql/purge-role.sql`). Readable only by the Logto admin (behind IAP) and database admins. Cloud Run request logs for both SSO services are excluded.
+- **Conditions:** sign-in entries kept **30 days**; webhook call entries (which contain the whole account: name, email, phone, custom data, sent to the IT panel's sign-up alert) are deleted at every daily run, so kept **about 1 day**. Both deleted by the daily `sso-log-purge` job (`apps/sso/sql/purge-role.sql`). Readable only by the Logto admin (behind IAP) and database admins. Cloud Run request logs for both SSO services are excluded.
 - **Approved by:** adityaldy, 2026-12-18
+- **Updated by:** adityaldy, 2026-12-24 (webhook entries added)
 
 ## Platform (apps/platform)
 
