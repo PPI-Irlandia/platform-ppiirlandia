@@ -37,7 +37,7 @@ No database, no secret, no cookies, no analytics, no third-party requests
 | Key | Holds | Removed |
 | --- | --- | --- |
 | `logto:<QR app ID>:*` | Logto's sign-in tokens for this app: ID token (account ID, name, username, picture URL if set), access and refresh tokens | "Keluar", or the tokens expire |
-| `ppi-qr:history:<account ID>` | Up to 50 QRs: the name (max. 60 characters), the link (max. 500 characters, http/https only), the logo colour and the time made | "Hapus" (one), "Hapus riwayat" (all), or the member clears browser data. "Keluar" keeps it, so it is there at the next sign-in on this device |
+| `ppi-qr:history:<account ID>` | Up to 50 QRs: the name (max. 60 characters), the link (max. 500 characters, http/https only), the logo colour (or "no logo") and the time made | "Hapus" (one), "Hapus riwayat" (all), or the member clears browser data. "Keluar" keeps it, so it is there at the next sign-in on this device |
 
 One history per account and browser: another account signed in on the same
 browser sees its own list only. The page says "Riwayat hanya disimpan di
@@ -46,8 +46,8 @@ perangkat ini." Nobody at PPI can see, copy or restore it.
 ## What members download or share
 
 PNG and SVG files made in the browser (download, or the phone's own share
-sheet through the Web Share API). They hold the QR code, the PPI logo and
-the link's domain printed under the code; the file name comes from the QR
+sheet through the Web Share API). They hold the QR code, the PPI logo (unless
+"Logo PPI di tengah" was switched off) and the link's domain printed under the code; the file name comes from the QR
 name. They go where the member puts them; PPI receives nothing.
 
 ## Retention and deletion

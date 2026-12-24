@@ -34,13 +34,15 @@ browser ──sign in (PKCE)──> sso.ppiirlandia.com (Logto)
 - **QR:** highest error correction (H), logo exactly 20% of the width on a
   cleared, grid-aligned white box; the link's domain is printed under the
   code. The logo is one of the 10 colours in `assets/brand/` (not sky-blue,
-  not transparent), never the same as the one before.
+  not transparent), never the same as the one before. The switch "Logo PPI
+  di tengah" (on by default, applies to the next "Buat QR") makes a plain
+  code instead: no logo, nothing cleared, same error correction.
 - **Downloads:** PNG and SVG, file name from the QR name. "Bagikan" uses the
   phone's share sheet (Web Share API) where the browser has it.
 - **Riwayat:** newest first, max. 50 per account on this device. Search by
   name or link as you type, "Ganti nama", "Hapus" one, "Hapus riwayat" all.
-  Each entry stores name, link, colour and time; the QR is redrawn from
-  that. The page says "Riwayat hanya disimpan di perangkat ini."
+  Each entry stores name, link, colour (or no logo) and time; the QR is
+  redrawn from that. The page says "Riwayat hanya disimpan di perangkat ini."
 - Header: "Kembali ke platform" and "Keluar"; favicon is the PPI logo.
   Strict Content-Security-Policy: no inline script or style, only this site
   and Logto. Every text is in `web/labels.js`, as approved in #qr.
@@ -53,7 +55,7 @@ browser ──sign in (PKCE)──> sso.ppiirlandia.com (Logto)
 | `server/` | Node server (no framework): settings, token check (`auth.js`), logo files (`brand.js`), routes and security headers (`server.js`) |
 | `deploy/env.yaml` | Plain Cloud Run settings; the deploy adds them with update, so `QR_APP_ID` stays |
 | `tests/unit/` | Unit tests with a fake Logto (`npm test`) |
-| `tests/decode/` | Makes a QR with every logo colour (PNG and SVG) and reads it back with zbar (`sh tests/decode/check.sh`, needs `rsvg-convert` and `zbarimg`) |
+| `tests/decode/` | Makes a QR with every logo colour and one without a logo (SVG) and reads each back with zbar (`sh tests/decode/check.sh`, needs `rsvg-convert` and `zbarimg`) |
 | `tests/e2e/` | End-to-end tests with a real Logto, Postgres and fake users (`sh tests/run.sh`, needs Docker) |
 | `docs/setup.md` | What the admin session does, once |
 | `docs/data-map.md` | What the app receives, keeps and logs |

@@ -46,6 +46,29 @@ test('links of every length up to 500 characters read back', () => {
   }
 });
 
+test('without the logo: the plain code, nothing cleared, still reads back', () => {
+  for (const link of [SHORT, LONG]) {
+    const plain = buildQr(link, null);
+    const withLogo = buildQr(link, logo('coral'));
+    assert.equal(plain.n, withLogo.n, 'same size with or without the logo');
+    assert.equal(plain.box, null);
+    assert.equal(plain.logoBox, null);
+    const centre = Math.floor(plain.n / 2);
+    const { box } = withLogo;
+    const cleared = plain.dark.slice(box.y, box.y + box.size).some((row) => row.slice(box.x, box.x + box.size).some(Boolean));
+    assert.ok(cleared, 'the middle keeps its modules');
+    assert.ok(withLogo.dark[centre].slice(box.x, box.x + box.size).every((on) => !on), 'with the logo the middle is cleared');
+    assert.equal(decodeQR(rasterise(plain, 4)), link, `${link.length} characters`);
+    const svg = toSvg(plain, 'example.com');
+    assert.ok(!svg.includes('<svg x='), 'no logo in the SVG');
+    assert.equal((svg.match(/<rect /g) ?? []).length, 1, 'only the white background');
+  }
+});
+
+test('the logo must be squares from parseLogo or null', () => {
+  for (const bad of [undefined, 'coral', {}]) assert.throws(() => buildQr(SHORT, bad), String(bad));
+});
+
 test('a link too long for any QR code throws (the page checks length first)', () => {
   assert.throws(() => buildQr(`https://example.com/${'x'.repeat(4000)}`, logo('coral')));
 });

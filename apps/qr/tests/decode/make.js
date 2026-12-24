@@ -1,9 +1,9 @@
 // Writes the QR code SVG files that CI decodes with zbar (a different
-// decoder from the unit tests'): every logo colour, with the shortest and
-// the longest allowed link. tests/decode/check.sh turns each SVG into a PNG
+// decoder from the unit tests'): every logo colour and the code without a
+// logo ("none"), with the shortest and the longest allowed link. tests/decode/check.sh turns each SVG into a PNG
 // (rsvg-convert) and checks that zbarimg reads exactly the link.
 //
-// Output: tests/decode/out/<colour>-<short|long>.svg and a .txt file with
+// Output: tests/decode/out/<colour|none>-<short|long>.svg and a .txt file with
 // the link each one must read as. Made-up links only.
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -22,8 +22,8 @@ const LINKS = {
 };
 
 let count = 0;
-for (const colour of COLOURS) {
-  const logo = parseLogo(readFileSync(new URL(`../../../../assets/brand/ppi-8bit-${colour}.svg`, import.meta.url), 'utf8'));
+for (const colour of [...COLOURS, 'none']) {
+  const logo = colour === 'none' ? null : parseLogo(readFileSync(new URL(`../../../../assets/brand/ppi-8bit-${colour}.svg`, import.meta.url), 'utf8'));
   for (const [kind, link] of Object.entries(LINKS)) {
     const checked = checkLink(link);
     if (!checked.ok || checked.link !== link) throw new Error(`test link ${kind} is not a valid link`);
@@ -32,4 +32,4 @@ for (const colour of COLOURS) {
     count += 1;
   }
 }
-process.stdout.write(`wrote ${count} QR codes (${COLOURS.length} colours x ${Object.keys(LINKS).length} links)\n`);
+process.stdout.write(`wrote ${count} QR codes (${COLOURS.length} colours + no logo, x ${Object.keys(LINKS).length} links)\n`);

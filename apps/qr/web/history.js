@@ -3,7 +3,8 @@
 //
 // Key: "ppi-qr:history:<account ID>" (the token's "sub"). Value: a JSON list,
 // newest first, at most MAX_HISTORY entries of
-//   { name, link, colour, at }   (at = time made, milliseconds since 1970)
+//   { name, link, colour, at }   (at = time made, milliseconds since 1970;
+//                                 colour = null: made without the logo)
 // Every entry is checked again when read, so a damaged or hand-edited entry
 // is dropped instead of drawn. "Keluar" keeps the list; "Hapus riwayat"
 // removes it.
@@ -25,7 +26,7 @@ export function checkEntry(value) {
   const link = checkLink(value.link);
   if (!link.ok || link.link !== value.link) return null;
   if (typeof value.name !== 'string' || value.name === '' || cleanName(value.name, link.domain) !== value.name || Array.from(value.name).length > MAX_NAME) return null;
-  if (!isColour(value.colour)) return null;
+  if (value.colour !== null && !isColour(value.colour)) return null;
   if (!Number.isSafeInteger(value.at) || value.at < 0) return null;
   return Object.freeze({ name: value.name, link: value.link, colour: value.colour, at: value.at });
 }

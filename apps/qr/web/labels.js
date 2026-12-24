@@ -8,6 +8,7 @@ export const TEXTS = Object.freeze({
   link: 'Link',
   name: 'Nama QR (opsional)',
   nameHelp: 'Maks. 60 karakter. Kosong = nama domain link.',
+  logo: 'Logo PPI di tengah',
   make: 'Buat QR',
   png: 'Unduh PNG',
   svg: 'Unduh SVG',
