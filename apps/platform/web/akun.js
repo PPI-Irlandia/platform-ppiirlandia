@@ -10,10 +10,16 @@
 // never sees them, has no secret and never connects to Neon
 // (apps/sso/docs/member-data.md).
 //
+// Sign-in works as in every PPI app (web/signin.js, docs/sign-in.md):
+// straight to Logto when not signed in, no offline_access, and a session
+// check at Logto when the page opens.
+//
 // Storage in the member's browser:
 //   localStorage   logto:<accountAppId>:*  tokens of this app (sign-in)
 //   sessionStorage logto:<accountAppId>:*  sign-in state during the redirect
-//   sessionStorage ppi-akun:after           page to open after the sign-in
+//   sessionStorage ppi-akun:signin          page to open after the sign-in,
+//                                           and when this tab last went to
+//                                           Logto (web/signin.js)
 //   localStorage   ppi-akun:scopes          the scopes asked for at sign-in
 //   localStorage   ppi-akun:notice          "<member ID>:<version>" once read
 //   localStorage   ppi:infobar              "1" after "Mengerti"
@@ -22,11 +28,14 @@
 
 import LogtoClient from '@logto/browser';
 
+import { clientConfig, createSignIn, sessionEnded } from './signin.js';
+
 import {
   MESSAGES, byId, fetchWhileWaking, loadConfig, setStatus, showInfoBar, wakingUpWhile,
 } from './common.js';
 import {
-  ACCOUNT_SCOPES_KEY, COUNTIES, NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY, PROGRAMME_LENGTHS, STUDY_LEVELS,
+  ACCOUNT_SCOPES_KEY, ACCOUNT_SIGNIN_KEY, COUNTIES, NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY,
+  PLATFORM_SIGNIN_KEY, PROGRAMME_LENGTHS, STUDY_LEVELS,
   applyChanges, campusEmailOf, canSwitchSignIn, forgetApp, isCounty, isMonth, isProgrammeLength, isStudyLevel,
   normalizeEmail, normalizeName, normalizePhone, readAlternativeEmail,
   readChoices, readStudy, showGraduationReminder, whatToAsk,
@@ -36,9 +45,8 @@ import { CAMPUS_TEXTS, campusField } from './campus.js';
 const B1_PATH = '/akun/';
 const SETTINGS_PATH = '/akun/pengaturan';
 const CALLBACK_PATH = '/akun/callback';
-const AFTER_KEY = 'ppi-akun:after';
-// Besides the SDK's own (openid, offline_access, profile). Logto's Account
-// API needs profile to change the name, custom_data to change customData and
+// Besides openid and profile (web/signin.js). Logto's Account API needs
+// profile to change the name, custom_data to change customData and
 // email to change the sign-in email; roles shows "terverifikasi" or
 // "menunggu verifikasi".
 const ACCOUNT_SCOPES = ['custom_data', 'email', 'roles'];
@@ -89,8 +97,8 @@ function accountApi(endpoint, client) {
     let token;
     try {
       token = await wakingUpWhile(client.getAccessToken());
-    } catch {
-      throw new SessionEnded();
+    } catch (error) {
+      throw sessionEnded(error) ? new SessionEnded() : new Unavailable();
     }
     const response = await wakingUpWhile(fetchWhileWaking(`${endpoint}${path}`, {
       method,
@@ -441,45 +449,55 @@ function rememberNotice(memberId) {
 async function main() {
   showInfoBar();
   const config = await loadConfig();
-  const client = new LogtoClient({
+  const client = new LogtoClient(clientConfig({
     endpoint: config.endpoint,
     appId: config.accountAppId,
     scopes: ACCOUNT_SCOPES,
+  }));
+  const signIn = createSignIn({
+    client, key: ACCOUNT_SIGNIN_KEY, scopesKey: ACCOUNT_SCOPES_KEY, scopes: ACCOUNT_SCOPES, callbackPath: CALLBACK_PATH,
   });
   const { origin, pathname } = window.location;
-  const wanted = ACCOUNT_SCOPES.join(' ');
 
   if (pathname === CALLBACK_PATH) {
     try {
-      await client.handleSignInCallback(window.location.href);
+      await signIn.callback({ fallback: B1_PATH, allowed: (path) => path === B1_PATH || path === SETTINGS_PATH });
     } catch {
       // Remove the one-time code from the address bar and history.
       window.history.replaceState(null, '', B1_PATH);
       setStatus(MESSAGES.signInFailed);
-      return;
     }
-    const after = window.sessionStorage.getItem(AFTER_KEY);
-    window.sessionStorage.removeItem(AFTER_KEY);
-    window.location.replace(after === SETTINGS_PATH ? SETTINGS_PATH : B1_PATH);
     return;
   }
 
   const page = pathname === SETTINGS_PATH ? SETTINGS_PATH : B1_PATH;
-  const signIn = async () => {
-    window.sessionStorage.setItem(AFTER_KEY, page);
-    window.localStorage.setItem(ACCOUNT_SCOPES_KEY, wanted);
-    await client.signIn(`${origin}${CALLBACK_PATH}`);
+  // Straight to Logto; usually no prompt, because the member just signed in
+  // to the dashboard and the Logto session is active. After a sign-in in
+  // this tab that did not get in less than a minute ago: a message instead.
+  const goSignIn = async (message) => {
+    setStatus(MESSAGES.loading);
+    try {
+      if (await signIn.auto()) return;
+      setStatus(message);
+    } catch {
+      setStatus(MESSAGES.unreachable);
+    }
   };
-  // Usually no prompt: the member just signed in to the dashboard, and the
-  // SSO session is still active. Signed in before these scopes were asked
-  // for (Logto only gives the scopes asked for at sign-in): sign in again.
-  if (!(await client.isAuthenticated())) {
-    await signIn();
+  // Signed in before these scopes were asked for (Logto only gives the
+  // scopes asked for at sign-in): sign in again.
+  if (await signIn.needsSignIn()) {
+    await goSignIn(MESSAGES.signInFailed);
     return;
   }
-  if (window.localStorage.getItem(ACCOUNT_SCOPES_KEY) !== wanted) {
-    await client.clearAllTokens();
-    await signIn();
+  // A new token from Logto: signed out in another PPI app means signed out
+  // here too.
+  const checked = await wakingUpWhile(signIn.check());
+  if (checked.ended) {
+    await goSignIn(MESSAGES.sessionEnded);
+    return;
+  }
+  if (checked.unavailable) {
+    setStatus(MESSAGES.unavailable);
     return;
   }
 
@@ -499,9 +517,11 @@ async function main() {
     for (const storage of [window.localStorage, window.sessionStorage]) {
       forgetApp(storage, config.appId);
     }
-    for (const key of [NOTICE_KEY, PLATFORM_SCOPES_KEY, ACCOUNT_SCOPES_KEY]) {
+    for (const key of [NOTICE_KEY, PLATFORM_SCOPES_KEY]) {
       window.localStorage.removeItem(key);
     }
+    window.sessionStorage.removeItem(PLATFORM_SIGNIN_KEY);
+    signIn.forget();
     client.signOut(`${origin}/`).catch(() => window.location.assign('/'));
   };
 
@@ -512,6 +532,7 @@ async function main() {
     await fail(error);
     return;
   }
+  signIn.done();
   // Role names, fresh from Logto: any role means IT verified the account.
   // Only used for the status line and the switcher (Logto and every app
   // check roles themselves).

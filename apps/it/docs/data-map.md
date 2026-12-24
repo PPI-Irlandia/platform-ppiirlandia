@@ -67,6 +67,23 @@ its one Discord alert went out, so saving the form again never alerts again.
 Kept while the account exists, deleted with it (database key). The panel can
 only add an account ID: it cannot read, change or delete the list.
 
+## What stays in the IT member's browser
+
+Needed for the sign-in only (privacy notice v1.6 section 9, MEM-04). No
+cookies.
+
+- `localStorage` `logto:<PPI IT app ID>:*`: Logto's tokens (ID token with
+  account ID, name, username and picture URL if set; access and refresh
+  tokens). No `offline_access`: the refresh token works only while the
+  Logto session lasts, so signing out of any PPI app ends it
+  ([sign-in](../../platform/docs/sign-in.md)). Deleted at "Keluar", at the
+  next session check after a sign-out elsewhere, or when the tokens expire.
+- `localStorage` `ppi-it:scopes`: the scopes asked for at sign-in. Deleted
+  at "Keluar".
+- `sessionStorage` `ppi-it:signin`: the page to open after sign-in and when
+  this tab last went to Logto. Deleted when the panel opens, at "Keluar",
+  or when the tab closes.
+
 ## Logs outside the database
 
 | Where | What | Kept for |

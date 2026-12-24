@@ -331,7 +331,7 @@ class PlatformTests(unittest.TestCase):
                 "type": "SPA",
                 "oidcClientMetadata": {"redirectUris": [f"{PUBLIC_URL}{callback}"], "postLogoutRedirectUris": [f"{PUBLIC_URL}/"]},
                 # Test only (see module docstring). Off in production.
-                "customClientMetadata": {"allowTokenExchange": True},
+                "customClientMetadata": {"allowTokenExchange": True, "alwaysIssueRefreshToken": True},
             })
             self.assertEqual(app["type"], "SPA")  # type: ignore[index]
             return app["id"]  # type: ignore[index,return-value]
@@ -437,7 +437,7 @@ class PlatformTests(unittest.TestCase):
         def authorize(redirect_uri: str) -> tuple[int, str]:
             query = urllib.parse.urlencode({
                 "client_id": S.spa_id, "redirect_uri": redirect_uri, "response_type": "code",
-                "scope": "openid offline_access profile app:2fauth", "resource": S.resource,
+                "scope": "openid profile app:2fauth", "resource": S.resource,
                 "code_challenge": challenge, "code_challenge_method": "S256", "state": "fake-state",
                 "prompt": "consent",
             })

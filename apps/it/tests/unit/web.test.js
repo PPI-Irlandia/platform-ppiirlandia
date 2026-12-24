@@ -62,7 +62,7 @@ test('results of a change action in words', () => {
 });
 
 test('the page script never writes HTML from strings', () => {
-  for (const name of ['main.js', 'labels.js']) {
+  for (const name of ['main.js', 'labels.js', 'signin.js']) {
     const src = web(name);
     for (const sink of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'eval(', 'new Function']) {
       assert.ok(!src.includes(sink), `${name} uses ${sink}`);

@@ -57,6 +57,7 @@ applications:
     redirectUris: [https://dash.sso.test/callback]
     postLogoutRedirectUris: [https://dash.sso.test/]
     allowTokenExchange: false
+    alwaysIssueRefreshToken: true
   - name: E2E server app
     type: Traditional
     redirectUris: [https://server.sso.test/callback]

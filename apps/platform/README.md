@@ -31,6 +31,12 @@ browser ──sign in (PKCE, scopes custom_data email roles)──> sso.ppiirlan
   model: [member-data.md](../sso/docs/member-data.md).
 - **No database, no secrets, no cookies.** Who sees what lives in Logto:
   roles and their permissions ([docs/access-rules.md](docs/access-rules.md)).
+- **Sign-in** ([docs/sign-in.md](docs/sign-in.md)): not signed in, the
+  dashboard and the account pages go straight to Logto and come back to the
+  page opened. No `offline_access`: signing out of any PPI app (dashboard,
+  akun, QR, IT panel) signs out of all of them; a page checks the Logto
+  session when it opens. Same module, `web/signin.js`, in QR and the IT
+  panel.
 - **Deny by default.** No token, a wrong token or no permission: no apps.
 - App list: [`config/apps.json`](config/apps.json), one icon per app in
   [`web/icons/`](web/icons). The server refuses to start if either is wrong.

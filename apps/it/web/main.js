@@ -5,6 +5,13 @@
 // everything (MEM-15: "the browser decides nothing"), the page only shows its
 // answers and sends what IT picked.
 //
+// Sign-in works as in every PPI app (signin.js): straight to Logto when not
+// signed in, back to this page, no offline_access, and a session check at
+// Logto when the page opens or comes back into view. Browser storage: the
+// Logto SDK's keys "logto:<app ID>:…", sessionStorage "ppi-it:signin" (page
+// to open after the sign-in, when this tab last went to Logto) and
+// localStorage "ppi-it:scopes" (the scopes asked for).
+//
 // Every value from the server goes into the page as text (textContent or
 // text nodes), never as HTML.
 
@@ -16,8 +23,10 @@ import {
   actionLabel, approveConfirm, bulkRoleText, failureText, fieldLabel, formatDate, formatDateTime, formatMonth,
   levelLabel, programmeLabel, resultText, roleLabel, rolesText, selectedText, statusLabel, tabText, typeLabel, valueText,
 } from './labels.js';
+import { clientConfig, createSignIn, sessionEnded } from './signin.js';
 
 const ACR_MFA = 'urn:logto:acr:mfa';
+const SCOPES = ['it:panel'];
 
 const byId = (id) => document.getElementById(id);
 
@@ -75,24 +84,36 @@ const state = {
 };
 
 let client;
+let session;
 let config;
 
 function signIn(again = false) {
-  return client.signIn({
-    redirectUri: `${window.location.origin}/callback`,
-    extraParams: { acr_values: ACR_MFA },
-    // "Masuk ulang": a fresh sign-in, so Logto asks for the authenticator
-    // (or sets one up). consent keeps the refresh token (offline_access).
-    ...(again ? { prompt: ['login', 'consent'] } : {}),
-  });
+  // "Masuk ulang": a fresh sign-in, so Logto asks for the authenticator (or
+  // sets one up); consent, as in every sign-in, lets Logto add missing
+  // permissions. The refresh token comes without offline_access
+  // (alwaysIssueRefreshToken) and ends with the Logto session.
+  return session.start(again ? { prompt: ['login', 'consent'] } : {});
+}
+
+/** To Logto at once ("Memuat…"). After a sign-in in this tab that did not
+ * get in less than a minute ago: the gate `kind` with its button. */
+async function goSignIn(kind) {
+  byId('sign-out').hidden = true;
+  showGate('loading');
+  try {
+    if (await session.auto()) return;
+    showGate(kind);
+  } catch {
+    showGate('error');
+  }
 }
 
 async function api(path, body) {
   let token;
   try {
     token = await client.getAccessToken(config.resource);
-  } catch {
-    throw new Stop('sessionEnded');
+  } catch (error) {
+    throw new Stop(sessionEnded(error) ? 'sessionEnded' : 'error');
   }
   const res = await fetch(path, body === undefined
     ? { headers: { Authorization: `Bearer ${token}` } }
@@ -133,7 +154,17 @@ function showGate(kind) {
 
 async function stopOn(error) {
   if (error instanceof Stop) {
-    if (error.kind === 'sessionEnded') await client.clearAllTokens().catch(() => {});
+    if (error.kind === 'sessionEnded') {
+      await client.clearAllTokens().catch(() => {});
+      await goSignIn('sessionEnded');
+      return true;
+    }
+    // Without the panel's permission: sign in once more (prompt consent)
+    // before "Akses ditolak", in case Logto left it out of the grant.
+    if (error.kind === 'denied') {
+      showGate('loading');
+      if (await session.retry().catch(() => false)) return true;
+    }
     showGate(error.kind);
     return true;
   }
@@ -497,35 +528,57 @@ async function handleLoadError(error) {
 async function main() {
   showGate('loading');
   config = await (await fetch('/config.json')).json();
-  client = new LogtoClient({
+  client = new LogtoClient(clientConfig({
     endpoint: config.endpoint,
     appId: config.appId,
     resources: [config.resource],
-    scopes: ['it:panel'],
+    scopes: SCOPES,
+  }));
+  session = createSignIn({
+    client,
+    key: 'ppi-it:signin',
+    scopesKey: 'ppi-it:scopes',
+    scopes: SCOPES,
+    callbackPath: '/callback',
+    extraParams: { acr_values: ACR_MFA },
   });
   const home = `${window.location.origin}/`;
   const signOut = byId('sign-out');
   signOut.textContent = BUTTONS.signOut;
-  signOut.addEventListener('click', () => { client.signOut(home).catch(() => window.location.assign(home)); });
+  signOut.addEventListener('click', () => {
+    session.forget();
+    client.signOut(home).catch(() => window.location.assign(home));
+  });
 
   if (window.location.pathname === '/callback') {
     try {
-      await client.handleSignInCallback(window.location.href);
+      await session.callback();
     } catch {
       window.history.replaceState(null, '', '/');
       showGate('error');
-      return;
     }
-    window.location.replace('/');
     return;
   }
-  if (!(await client.isAuthenticated())) {
-    showGate('signedOut');
+  if (await session.needsSignIn()) {
+    await goSignIn('signedOut');
+    return;
+  }
+  // A new token from Logto, not the one kept here: signed out in another
+  // PPI app means signed out here.
+  const checked = await session.check(config.resource);
+  if (checked.ended) {
+    await goSignIn('sessionEnded');
+    return;
+  }
+  if (checked.unavailable) {
+    showGate('error');
     return;
   }
   signOut.hidden = false;
   try {
     state.me = await api('/api/session');
+    session.done();
+    session.watch(config.resource, () => { goSignIn('sessionEnded'); });
     byId('me').textContent = state.me.name ?? '';
     byId('gate').hidden = true;
     byId('panel').hidden = false;

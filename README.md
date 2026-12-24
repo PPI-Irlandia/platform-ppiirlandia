@@ -12,3 +12,7 @@ its workflows only run when files in its folder change.
 | QR codes with the PPI logo | [apps/qr](apps/qr) | https://qr.ppiirlandia.com |
 
 Deployments happen only after a human merges to `main`.
+
+Tests across apps: [tests/signin](tests/signin) signs made-up members in and
+out of the platform, the QR app and the IT panel in headless Chrome, against
+the pinned Logto (workflow `signin-ci`).

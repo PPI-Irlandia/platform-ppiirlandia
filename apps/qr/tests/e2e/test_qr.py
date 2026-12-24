@@ -329,7 +329,7 @@ class QrTests(unittest.TestCase):
                 "type": "SPA",
                 "oidcClientMetadata": {"redirectUris": [f"{PUBLIC_URL}/callback"], "postLogoutRedirectUris": [f"{PUBLIC_URL}/"]},
                 # Test only (see module docstring). Off in production.
-                "customClientMetadata": {"allowTokenExchange": True},
+                "customClientMetadata": {"allowTokenExchange": True, "alwaysIssueRefreshToken": True},
             })
             self.assertEqual(app["type"], "SPA")  # type: ignore[index]
             return app["id"]  # type: ignore[index,return-value]
@@ -415,7 +415,7 @@ class QrTests(unittest.TestCase):
         def authorize(redirect_uri: str) -> str:
             query = urllib.parse.urlencode({
                 "client_id": S.qr_id, "redirect_uri": redirect_uri, "response_type": "code",
-                "scope": "openid offline_access app:qr", "resource": S.resource,
+                "scope": "openid profile app:qr", "resource": S.resource,
                 "code_challenge": challenge, "code_challenge_method": "S256", "state": "fake-state",
                 "prompt": "consent",
             })

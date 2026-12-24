@@ -20,6 +20,10 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
 - **The server decides everything.** The page only shows what the server
   allows. A missing role, a missing authenticator or a sign-in without it
   is refused on every request, not only at sign-in.
+- **Sign-in** as in every PPI member app
+  ([sign-in](../platform/docs/sign-in.md), `web/signin.js`): straight to
+  Logto and back to the panel, signed out when the Logto session ends, and
+  one more sign-in before "Akses ditolak" when the token has no `it:panel`.
 - **Authenticator set-up is Logto's.** The panel's sign-in asks for
   `acr_values=urn:logto:acr:mfa`; an IT member without an authenticator
   app is asked by Logto to set one up during that sign-in. The panel has no

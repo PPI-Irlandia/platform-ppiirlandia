@@ -19,6 +19,10 @@ browser ──sign in (PKCE)──> sso.ppiirlandia.com (Logto)
 - **The server decides access.** `/api/access` checks the token (issuer,
   audience, client ID = `QR_APP_ID`, scope `app:qr`) on every page load.
   The page shows the maker only after a 204.
+- **Sign-in** as in every PPI member app
+  ([sign-in](../platform/docs/sign-in.md), `web/signin.js`): straight to
+  Logto and back to QR, signed out when the Logto session ends, and one more
+  sign-in before "belum tersedia" when the token has no `app:qr`.
 - **No secret, no database, no cookies.** Settings are plain environment
   variables: `deploy/env.yaml`, plus `QR_APP_ID` set on the Cloud Run
   service by the admin (docs/setup.md).

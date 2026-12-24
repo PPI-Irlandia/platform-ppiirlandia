@@ -51,7 +51,7 @@ test('the page shows the same words as labels.js', () => {
 });
 
 test('the page script never writes HTML from strings', () => {
-  for (const name of ['main.js', 'labels.js', 'link.js', 'logo.js', 'qr.js', 'history.js']) {
+  for (const name of ['main.js', 'labels.js', 'link.js', 'logo.js', 'qr.js', 'history.js', 'signin.js']) {
     const src = web(name);
     for (const sink of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'eval(', 'new Function', 'DOMParser']) {
       assert.ok(!src.includes(sink), `${name} uses ${sink}`);
