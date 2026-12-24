@@ -33,8 +33,10 @@ Rules the script enforces:
   takes it away from every member who has it.
 - **Role permissions** are compared only for the API resources listed under
   that role. A role without `permissions:` keeps whatever is ticked in the
-  console. Today only `alumni-network` lists them, with an empty list, so it
-  opens no app (MEM-08); the other roles' ticks stay a console job
+  console. Today all five roles list them, so every app tick on the
+  dashboard's resource comes from the file: every role has the QR app
+  (`app:qr`), board also `app:2fauth`, it also `app:it` and `it:panel`, and
+  `alumni-network` only the QR app, which IT named for it (MEM-08)
   ([access-rules.md](../../platform/docs/access-rules.md)).
 - **Account API:** every field the file does not name is set to `Off`, also
   fields a newer Logto adds. Only `customData` and `email` may be anything

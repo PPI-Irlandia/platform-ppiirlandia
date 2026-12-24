@@ -1,0 +1,6 @@
+# Installed packages and the built page script (made by npm / the Dockerfile).
+node_modules/
+dist/
+# Made by the decode test (tests/decode/make.js).
+tests/decode/out/
+__pycache__/

@@ -7,12 +7,18 @@ roles listed there. Every app on the dashboard has a
 (`https://platform.ppiirlandia.com/apps`). A member sees an app when one of
 their roles has its permission.
 
-| Role | Who | Apps now |
+| Role | Who | Apps now (all set in `logto.yaml`) |
 | --- | --- | --- |
-| `student` | Active Indonesian students in Ireland | as ticked |
-| `alumni` | Former students (limited apps) | as ticked |
-| `board` | PPI Irlandia board | as ticked |
-| `it` | PPI IT team | IT panel (`app:it`), set in `logto.yaml` |
+| `student` | Active Indonesian students in Ireland | Kode QR (`app:qr`) |
+| `alumni` | Former students (limited apps) | Kode QR (`app:qr`) |
+| `alumni-network` | Jaringan Alumni (MEM-08: only apps IT names) | Kode QR (`app:qr`) |
+| `board` | PPI Irlandia board | 2FAuth (`app:2fauth`), Kode QR (`app:qr`) |
+| `it` | PPI IT team | IT panel (`app:it`), Kode QR (`app:qr`) |
+
+All five roles list their app permissions in `apps/sso/config/logto.yaml`,
+so a tick made in the console on **PPI Platform apps** is removed at the next
+config apply. Change them in a pull request instead (the console steps below
+are for a role the file does not list).
 
 A member with no role, or a role without permissions, sees no apps. The
 dashboard then shows only 10 faded placeholder tiles (no names, no links);

@@ -13,7 +13,7 @@ Controller: PPI Irlandia. Contact for data questions: ppi.irlandia@ppi.id
 
 Member data model and lawful basis: [member-data.md](../../sso/docs/member-data.md)
 (this service follows it; it has no data model of its own).
-Wording shown to members: [privacy notice v1.5](../../sso/docs/privacy-notice/v1.5.md),
+Wording shown to members: [privacy notice v1.6](../../sso/docs/privacy-notice/v1.6.md),
 parts B1, B3, C, D and E, word for word (guardrail MEM-01).
 
 ## Personal data held by this service: none

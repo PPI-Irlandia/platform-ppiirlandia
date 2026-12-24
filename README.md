@@ -9,5 +9,6 @@ its workflows only run when files in its folder change.
 | 2FAuth (shared 2FA codes) | [apps/2fauth](apps/2fauth) | https://2fa.ppiirlandia.com |
 | SSO (member sign-in, Logto) | [apps/sso](apps/sso) | https://sso.ppiirlandia.com |
 | Platform (member dashboard) | [apps/platform](apps/platform) | https://platform.ppiirlandia.com |
+| QR codes with the PPI logo | [apps/qr](apps/qr) | https://qr.ppiirlandia.com |
 
 Deployments happen only after a human merges to `main`.

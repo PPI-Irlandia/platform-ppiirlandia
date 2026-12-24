@@ -1,0 +1,6 @@
+# Only what the Dockerfile copies. Never local settings or build output.
+*
+!package.json
+!package-lock.json
+!server
+!web

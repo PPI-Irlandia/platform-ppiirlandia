@@ -49,6 +49,23 @@ updates:
       interval: "weekly"
     labels:
       - "dependencies"
+  # apps/qr: the QR code app (same Node base image; jose for the server, the
+  # Logto browser SDK, the qr library and esbuild for the page script).
+  - package-ecosystem: "docker"
+    directory: "/apps/qr"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+    ignore:
+      - dependency-name: "library/node"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: "npm"
+    directory: "/apps/qr"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

@@ -165,6 +165,21 @@ test('v1.5 added the programme length: a v1.2 to v1.4 reader is asked it and the
   assert.equal(whatToAsk(skipped).programme, true);
 });
 
+test('v1.6 only changed section 9 and the information bar: a v1.5 reader is asked the acknowledgement, nothing else', () => {
+  assert.equal(NOTICE_VERSION, '1.6');
+  const before = {
+    ...readBefore('1.5'),
+    display: { ...readBefore('1.5').display, programmeLength: '1_year_or_more' },
+  };
+  assert.deepEqual(whatToAsk(before), { firstTime: false, acknowledge: true, details: false, programme: false, items: [] });
+  const done = applyChanges(before, { acknowledge: true }, T2);
+  assert.deepEqual(done.noticeRead, { version: '1.6', at: T2 });
+  assert.deepEqual(whatToAsk(done), { firstTime: false, acknowledge: false, details: false, programme: false, items: [] });
+  // No consent box: earlier answers keep their own version and time.
+  assert.deepEqual(done.consents, before.consents);
+  assert.deepEqual(done.display, before.display);
+});
+
 test('v1.2 widened the phone purpose: a yes from v1.0 is asked again, a no is not', () => {
   const yes = {
     noticeRead: { version: '1.1', at: T1 },
