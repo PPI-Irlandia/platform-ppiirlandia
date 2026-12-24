@@ -66,6 +66,23 @@ updates:
       interval: "weekly"
     labels:
       - "dependencies"
+  # apps/shortlink: the link shortener (same Node base image; jose and pg for
+  # the server, the Logto browser SDK and esbuild for the page script).
+  - package-ecosystem: "docker"
+    directory: "/apps/shortlink"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+    ignore:
+      - dependency-name: "library/node"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: "npm"
+    directory: "/apps/shortlink"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
   # The workflows and the sso-config action used by the release workflow.
   - package-ecosystem: "github-actions"
     directories:

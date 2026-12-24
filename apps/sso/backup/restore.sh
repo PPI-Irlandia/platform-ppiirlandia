@@ -54,6 +54,6 @@ pg_restore "$@" --dbname="$TARGET_PGURL" "$work/db.dump" || fail "pg_restore fai
 tables="$(psql --dbname="$TARGET_PGURL" --no-psqlrc --quiet --tuples-only --no-align \
   --set=ON_ERROR_STOP=1 --command="
     SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE c.relkind IN ('r', 'p') AND n.nspname IN ('public', 'ppi')")" \
+    WHERE c.relkind IN ('r', 'p') AND n.nspname IN ('public', 'ppi', 'shortlink')")" \
   || fail "could not count the restored tables"
 echo "ppi-sso-restore: restore finished ($tables tables)"

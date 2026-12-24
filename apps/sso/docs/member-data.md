@@ -2,7 +2,7 @@
 
 The one shape every PPI app uses for member data. Rules: guardrail
 `03-ppi-membership.md` (MEM-01 to MEM-15). Wording shown to members: the
-approved privacy notice, now [v1.6](privacy-notice/v1.6.md) (all versions:
+approved privacy notice, now [v1.7](privacy-notice/v1.7.md) (all versions:
 [privacy-notice/](privacy-notice/)). Where it is held and
 for how long: [data-map.md](data-map.md).
 
@@ -19,7 +19,9 @@ job, phase 1 ([`tools/lifecycle/`](../tools/lifecycle/README.md), workflow
 `sso-lifecycle`, its own role in [`sql/lifecycle-role.sql`](../sql/lifecycle-role.sql)),
 in dry run until IT switches it on (section 5); the IT panel at
 `it.ppiirlandia.com` ([apps/it](../../it), MEM-15) with its role
-[`sql/it-panel.sql`](../sql/it-panel.sql) and change log `ppi.it_changes`. Next: the pendataan form
+[`sql/it-panel.sql`](../sql/it-panel.sql) and change log `ppi.it_changes`; the link shortener's table
+`shortlink.links` and its role ([`sql/shortlink.sql`](../sql/shortlink.sql), section 3a,
+notice v1.7). Next: the pendataan form
 (v1.2 B1, D) on the platform. Later: B2 and the rest of the lifecycle jobs.
 
 ## Three places, three owners
@@ -57,7 +59,7 @@ Roles (in [`logto.yaml`](../config/logto.yaml)):
 | --- | --- | --- |
 | `student` | Members studying now | As ticked in `logto.yaml` |
 | `alumni` | Members after graduation, up to 5 years (AD Pasal 18) | Limited |
-| `alumni-network` | Former members who chose Jaringan Alumni (MEM-08) | **None**, until IT names the alumni apps |
+| `alumni-network` | Former members who chose Jaringan Alumni (MEM-08) | Only the apps IT named for it: the QR app and the link shortener |
 | `board` | PPI Irlandia board | As ticked |
 
 Membership type (Anggota Biasa / Luar Biasa) is a data field in Neon, not a
@@ -401,6 +403,33 @@ steps in the admin session, as `logto`:
 Phone and county stay member-editable in `customData`; they are not copied to
 `ppi.members`.
 
+## 3a. Neon, schema `shortlink`: short links (notice v1.7)
+
+**`shortlink.links`**, the link shortener at `s.ppiirlandia.com`
+([`sql/shortlink.sql`](../sql/shortlink.sql), [apps/shortlink](../../shortlink)).
+A new data item since notice v1.7 (section 3: legitimate interest; section 5:
+short links are public; section 6: retention):
+
+| Column | Example (made up) | Notes |
+| --- | --- | --- |
+| `code` | `fake-acara` | The short code, never used again for another target |
+| `target` | `https://example.org/acara` | The link it opens (http/https, at most 500 characters) |
+| `creator_id` | `fake-user-id` | The Logto account that made it; foreign key to `users` |
+| `created_at` | set by the database | When it was made (the daily limit counts these) |
+| `clicks` | `0` | How often it was opened: a number only. No IP address or visitor data is recorded |
+| `disabled_at`, `disabled_reason` | set by the IT panel | A misused link IT disabled; every disable and re-enable is logged in `ppi.it_changes` (`disable_link`, `enable_link`, with `link_code` and no member) |
+
+Kept (notice v1.7 section 6): **until the member deletes the link**. Deleting
+empties every column but `code`, so the code is never reused for another
+target. When the member's account is deleted, `creator_id` is emptied at once
+(`on delete set null`) and the link keeps working. Who may do what: the
+shortener's role `ppi_shortlink` reads links, adds links (code, target,
+creator only), counts clicks and deletes a member's own links through
+`shortlink.delete_link()`; the IT panel's `ppi_it_panel` reads them and
+changes only the two disable columns; the backup reads them. A deleted link
+never comes back, a target never changes, and the click count only goes up
+(trigger `shortlink.links_guard`).
+
 ## 4. Which app gets what (MEM-06)
 
 | App | Gets | Never gets |
@@ -408,6 +437,8 @@ Phone and county stay member-editable in `customData`; they are not copied to
 | Platform dashboard, Logto app "PPI Platform" (`platform.ppiirlandia.com/`) | Roles (`app:<id>` permissions; role names for messages E1/E2) | `customData`, emails, phone, county, Neon data |
 | Account pages, Logto app "PPI Akun" (`platform.ppiirlandia.com/akun/`) | The member's own `customData` (with the display copy), name, sign-in email and role names (to show "terverifikasi" or "menunggu verifikasi"), through the Account API and the ID token, with the member's own sign-in, in the browser only | Other members' data; Neon (never connects to it); the platform server never sees `customData` |
 | IT panel, Logto app "PPI IT" (`it.ppiirlandia.com`, [apps/it](../../it), role `it` with an authenticator app only, MEM-15) | Name, sign-in email, roles and sign-up date (Management API, server only); the `ppi` rows through `ppi_it_panel`; the change log | Phone, county, `customData`; deleting accounts; giving or removing `it` or `board`; more than 10 changes per action |
+| Link shortener, Logto app "PPI Shortlink" (`s.ppiirlandia.com`, [apps/shortlink](../../shortlink), `app:shortlink`, every role) | The member's account ID from their own sign-in; `shortlink.links` through `ppi_shortlink` (section 3a) | Names, emails, `customData`, Neon `ppi` tables; visitor data of a short link (only the click count goes up) |
+| IT panel, short links (notice v1.7 section 5) | Every short link that is not deleted, with its creator's name and sign-in email ([apps/it data map](../../it/docs/data-map.md)); disables and re-enables a link with a reason, logged | Changing a target, deleting or adding links |
 | Lifecycle job ([`tools/lifecycle/`](../tools/lifecycle/README.md), GitHub Actions) | Users, roles and `customData` (Management API), the `ppi` tables through `ppi_lifecycle` | Anything outside its tasks; it never reads `ppi.member_stats` |
 | KPU import tool (IT lead's computer, MEM-13) | Creates or updates accounts (name, campus email, role), `ppi.members` / `ppi.member_emails` rows, and `customData.display` | Phone, county, any other `customData` key; the file never leaves that computer |
 | Any later app | Only what its own row in [data-map.md](data-map.md) lists | The rest |
@@ -434,7 +465,7 @@ flowchart LR
 | Still in Ireland? | Yearly email; no answer is not proof of leaving, IT decides (MEM-07) |
 | End of membership | 5 years after graduation, leaving Ireland, or ART Pasal 6: B2 screen at next sign-in, 3 months to answer (MEM-08) |
 | Inactivity | No sign-in for 3 years: email 30 days before deleting; a sign-in resets it (MEM-09) |
-| Deletion | Within 3 months; Logto user, `ppi.members` row and corrections together; backups age out in 30 days (MEM-10) |
+| Deletion | Within 3 months; Logto user, `ppi.members` row and corrections together; the creator ID on the member's short links goes at once with the account (database key), the links keep working (notice v1.7 section 6); backups age out in 30 days (MEM-10) |
 | Optional data | Removes `phone` / `county` without a current consent (MEM-10) |
 | Study details | Applies the member's direct changes from `display` to `ppi.members`; queues a later graduation, a different study level or a different programme length (from `requests`, or found in `display`) in `ppi.member_corrections`; writes Neon's values back to `display` (section 1b) |
 | New accounts | A Logto user without a `ppi.members` row: adds one, `source = self_signup`, not verified, and its sign-in email as campus email (MEM-14) |

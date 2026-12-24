@@ -26,6 +26,13 @@ test('the committed apps.json and icons are valid', () => {
   assert.equal(qr.name, 'Kode QR');
   assert.equal(qr.description, 'Buat kode QR dengan logo PPI');
   assert.equal(qr.url, 'https://qr.ppiirlandia.com/');
+  // The link shortener: every role holds app:shortlink (sso/config), and
+  // s.ppiirlandia.com checks it again.
+  const shortlink = apps.find((a) => a.id === 'shortlink');
+  assert.equal(shortlink.permission, 'app:shortlink');
+  assert.equal(shortlink.name, 'Link Pendek');
+  assert.equal(shortlink.description, 'Buat link pendek s.ppiirlandia.com');
+  assert.equal(shortlink.url, 'https://s.ppiirlandia.com/');
 });
 
 test('permission is always app:<id>', () => {

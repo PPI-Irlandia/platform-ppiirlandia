@@ -88,12 +88,12 @@ export class FakeLogto {
   }
 }
 
-/** ppi.members, ppi.member_corrections, ppi.member_consents and
- * ppi.it_changes in memory, with the store's interface. A transaction works
+/** ppi.members, ppi.member_corrections, ppi.member_consents,
+ * ppi.it_changes and shortlink.links in memory, with the store's interface. A transaction works
  * on a copy that replaces the tables only when it succeeds. */
 export class FakeStore {
   constructor() {
-    this.tables = { members: new Map(), corrections: new Map(), consents: [], changes: [] };
+    this.tables = { members: new Map(), corrections: new Map(), consents: [], changes: [], links: new Map() };
     this.commitFails = false;
     this.clock = 0;
     this.signupAlerts = new Set(); // ppi.signup_alerts
@@ -131,6 +131,28 @@ export class FakeStore {
     this.tables.corrections.set(id, { id, userId, field, proposed, requestedAt: '2026-12-01T00:00:00.000Z', decidedAt: null, accepted: null });
   }
 
+  /** A short link; target null is a deleted link (only the code kept). */
+  link(code, extra = {}) {
+    this.tables.links.set(code, {
+      code,
+      target: `https://example.com/${code}`,
+      creatorId: null,
+      createdAt: `2026-12-${String(this.tables.links.size + 1).padStart(2, '0')}T10:00:00.000Z`,
+      clicks: 0,
+      disabledAt: null,
+      disabledReason: null,
+      ...extra,
+    });
+  }
+
+  async links({ q = '' } = {}) {
+    const needle = q.toLowerCase();
+    return [...this.tables.links.values()]
+      .filter((l) => l.target !== null && (!needle || l.code.includes(needle) || l.target.toLowerCase().includes(needle)))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((l) => ({ ...l }));
+  }
+
   consent(userId, given) {
     this.tables.consents.push({ userId, choice: 'alumniNetwork', given, recordedAt: this.tables.consents.length });
   }
@@ -163,6 +185,7 @@ export class FakeStore {
       corrections: new Map([...this.tables.corrections].map(([k, v]) => [k, { ...v }])),
       consents: this.tables.consents,
       changes: [...this.tables.changes],
+      links: new Map([...this.tables.links].map(([k, v]) => [k, { ...v }])),
     };
     const touch = (m) => { this.clock += 1; m.version = `v${this.clock}`; };
     const t = {
@@ -195,7 +218,17 @@ export class FakeStore {
         Object.assign(copy.corrections.get(id), { decidedAt: 'now', accepted });
         return 1;
       },
-      log: async (row) => { copy.changes.push({ field: null, oldValue: null, newValue: null, ...row, id: copy.changes.length + 1, at: new Date().toISOString() }); },
+      lockLink: async (code) => {
+        const l = copy.links.get(code);
+        return l && l.target !== null ? { ...l } : null;
+      },
+      setLinkStatus: async (code, reason) => {
+        const l = copy.links.get(code);
+        if (!l || l.target === null) return 0;
+        Object.assign(l, { disabledAt: reason === null ? null : 'now', disabledReason: reason });
+        return 1;
+      },
+      log: async (row) => { copy.changes.push({ userId: null, field: null, oldValue: null, newValue: null, linkCode: null, ...row, id: copy.changes.length + 1, at: new Date().toISOString() }); },
     };
     const result = await fn(t);
     if (this.commitFails) throw new CommitError('fake commit failed');

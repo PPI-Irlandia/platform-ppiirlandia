@@ -155,7 +155,8 @@ that changes the database:
    select count(*) from users where tenant_id = 'admin';  -- the admin account(s)
    select count(*) from users where tenant_id = 'default';
    select count(*) from ppi.members;
-   select count(*) from pg_tables where schemaname in ('public', 'ppi');
+   select count(*) from shortlink.links;
+   select count(*) from pg_tables where schemaname in ('public', 'ppi', 'shortlink');
    ```
 
    Compare with the same counts on production (they may differ by the

@@ -1,5 +1,6 @@
 // Words the IT panel shows (Bahasa Indonesia, approved by the IT lead in
-// #it-panel, 23 Dec 2026). Pure functions only, so the unit tests can check
+// #it-panel, 23 Dec 2026; the short-link words, marked "#shortlink", wait
+// for the IT lead's approval in the pull request). Pure functions only, so the unit tests can check
 // them without a browser. The server decides everything; these only name
 // what it answered.
 
@@ -25,6 +26,9 @@ export const MESSAGES = Object.freeze({
   campusEmail: 'Koreksi email kampus dilakukan oleh IT lead, tidak di panel ini.',
   manualNote: 'Jenis yang diatur manual tidak lagi diubah otomatis oleh sistem untuk akun ini.',
   deletedAccount: '(akun sudah dihapus)',
+  // #shortlink
+  linkGone: 'Link tidak ditemukan. Mungkin sudah dihapus oleh pembuatnya.',
+  reasonNeeded: 'Tulis alasan penonaktifan (1–200 karakter).',
   yesApprove: 'Ya, setujui',
   cancel: 'Batal',
 });
@@ -34,17 +38,21 @@ export const TABS = Object.freeze({
   members: 'Anggota',
   corrections: 'Koreksi',
   changes: 'Catatan perubahan',
+  links: 'Link pendek', // #shortlink
 });
 
 export const INTROS = Object.freeze({
   pending: 'Akun yang mendaftar sendiri dan belum diverifikasi. Verifikasi dilakukan secara tatap muka atau video call: anggota menunjukkan kartu pelajar atau LoA. Jangan meminta, memfoto, atau menyimpan dokumen.',
   corrections: 'Perubahan data studi yang memengaruhi jenis keanggotaan (AD Pasal 18) dan menunggu keputusan tim IT.',
   changes: 'Setiap perubahan melalui panel ini dicatat dan disimpan 1 tahun, lalu dihapus.',
+  // #shortlink
+  links: 'Semua link pendek s.ppiirlandia.com yang masih ada. Nonaktifkan link yang disalahgunakan; setiap penonaktifan dan pengaktifan kembali dicatat.',
 });
 
 export const EMPTY = Object.freeze({
   pending: 'Tidak ada akun yang menunggu verifikasi.',
   corrections: 'Tidak ada koreksi yang menunggu.',
+  links: 'Tidak ada link.', // #shortlink
 });
 
 export const COLUMNS = Object.freeze({
@@ -52,6 +60,7 @@ export const COLUMNS = Object.freeze({
   members: ['Nama', 'Email masuk', 'Peran', 'Universitas', 'Jenjang', 'Perkiraan lulus', 'Lama program studi', 'Jenis keanggotaan', 'Status'],
   corrections: ['Nama', 'Data', 'Sekarang', 'Diminta', 'Tanggal permintaan'],
   changes: ['Waktu', 'Oleh', 'Tindakan', 'Anggota', 'Data', 'Sebelumnya', 'Sesudahnya'],
+  links: ['Kode', 'Link tujuan', 'Dibuat', 'Klik', 'Pembuat', 'Status'], // #shortlink
 });
 
 export const BUTTONS = Object.freeze({
@@ -65,6 +74,10 @@ export const BUTTONS = Object.freeze({
   accept: 'Terima',
   refuse: 'Tolak',
   signOut: 'Keluar',
+  // #shortlink
+  searchLinks: 'Cari kode atau link',
+  disableLink: 'Nonaktifkan',
+  enableLink: 'Aktifkan lagi',
 });
 
 export const HEADINGS = Object.freeze({
@@ -72,6 +85,7 @@ export const HEADINGS = Object.freeze({
   membershipType: 'Jenis keanggotaan',
   filterMember: 'Anggota',
   filterActor: 'Dilakukan oleh',
+  reason: 'Alasan penonaktifan (maks. 200 karakter)', // #shortlink
 });
 
 export const OUTSIDE_LIST = '⚠ Email di luar daftar universitas';
@@ -131,6 +145,8 @@ export const ACTION_LABELS = Object.freeze({
   set_automatic: 'Mengembalikan ke otomatis',
   accept_correction: 'Menerima koreksi',
   refuse_correction: 'Menolak koreksi',
+  disable_link: 'Menonaktifkan link', // #shortlink
+  enable_link: 'Mengaktifkan lagi link', // #shortlink
 });
 
 const DASH = '—';
@@ -198,6 +214,37 @@ export function approveConfirm(n, role) {
   return `Setujui ${n} akun sebagai ${roleLabel(role)}? Pastikan Anda sudah memeriksa kartu pelajar atau LoA setiap orang secara tatap muka atau video call.`;
 }
 
+// ----------------------------------------------------- short links (#shortlink)
+
+/** The short link's host, as members see it. */
+export const SHORT_HOST = 's.ppiirlandia.com';
+export const MAX_REASON = 200;
+export const REASON_HELP = 'Alasan terlihat oleh tim IT. Jangan tulis data pribadi.';
+export const LINK_ACTIVE = 'Aktif';
+
+export const shortLink = (code) => `${SHORT_HOST}/${code}`;
+/** The member column of the change log for a short-link row. */
+export const linkLogText = (code) => `Link: ${code}`;
+export const linkStatusText = (link) => (link?.disabled ? `Dinonaktifkan: ${link.disabledReason ?? '—'}` : LINK_ACTIVE);
+export const clicksText = (n) => (Number.isSafeInteger(n) && n >= 0 ? String(n) : DASH);
+
+export function disableConfirm(code) {
+  return `Nonaktifkan link ${shortLink(code)}? Pengunjung akan melihat halaman "Link tidak ditemukan" sampai link diaktifkan lagi.`;
+}
+
+export function enableConfirm(code) {
+  return `Aktifkan lagi link ${shortLink(code)}? Link akan kembali mengarah ke link tujuannya.`;
+}
+
+/** The reason as the server takes it (1 to MAX_REASON characters, one
+ * line), or null. */
+export function reasonOk(value) {
+  if (typeof value !== 'string') return null;
+  const reason = value.trim();
+  const length = [...reason].length;
+  return length >= 1 && length <= MAX_REASON && !/[\u0000-\u001f\u007f]/.test(reason) ? reason : null;
+}
+
 export const ACCEPT_CONFIRM = 'Terima perubahan ini? Data resmi anggota akan diubah.';
 export const REFUSE_CONFIRM = 'Tolak perubahan ini? Data resmi tidak berubah. Jika perlu, beri tahu anggota alasannya melalui email.';
 
@@ -209,6 +256,8 @@ export function failureText(code) {
     case 'no_consent': return MESSAGES.alumniLocked;
     case 'too_many': return MESSAGES.tooMany;
     case 'admin_session': return MESSAGES.campusEmail;
+    case 'not_found': return MESSAGES.linkGone;
+    case 'bad_reason': return MESSAGES.reasonNeeded;
     default: return MESSAGES.notSaved;
   }
 }

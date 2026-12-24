@@ -1,0 +1,4 @@
+# Installed packages and the built page script (made by npm / the Dockerfile).
+node_modules/
+dist/
+__pycache__/

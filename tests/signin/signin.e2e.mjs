@@ -423,11 +423,13 @@ async function setUp() {
   const fields = Object.fromEntries(Object.keys(current.fields ?? {}).map((k) => [k, 'Off']));
   await mgmt('PATCH', '/account-center', { enabled: true, fields: { ...fields, ...config.accountCenter.fields } });
 
-  // The IT panel's tables and database role, as the admin session does it.
-  for (const name of ['ppi-members.sql', 'it-panel.sql']) psql(read(`apps/sso/sql/${name}`));
+  // The IT panel's tables and database role, as the admin session does it
+  // (shortlink.sql before it-panel.sql: the panel's first load lists the
+  // short links, apps/it/web/main.js).
+  for (const name of ['ppi-members.sql', 'shortlink.sql', 'it-panel.sql']) psql(read(`apps/sso/sql/${name}`));
   psql("alter role ppi_it_panel password :'pw';\n", { pw: S.panelDbPassword });
 
-  // Made-up people who have read notice v1.6 and answered everything, so
+  // Made-up people who have read the current notice and answered everything, so
   // the account pages send them straight back to the dashboard.
   const customData = applyChanges({}, {
     acknowledge: true,

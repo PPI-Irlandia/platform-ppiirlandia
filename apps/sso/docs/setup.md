@@ -385,6 +385,22 @@ psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/lifecycle-role.sql   # again: 
 Then reset the password of `ppi_it_panel` in Neon and copy it only into the
 secret `ppi-ie-it-config`.
 
+### 8e. Link shortener (notice v1.7)
+
+The short links and their role, then the shortener's service:
+[apps/shortlink/docs/setup.md](../../shortlink/docs/setup.md). As `logto`
+with `psql`, in this order (the IT panel and the backup get their rights on
+the new table only when their files run after it):
+
+```sh
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/shortlink.sql
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/it-panel.sql
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/backup-role.sql
+```
+
+Then reset the password of `ppi_shortlink` in Neon and copy it only into the
+secret `ppi-ie-shortlink-config`.
+
 ## 9. Email and branding
 
 - [email.md](email.md): connect Brevo and switch sign-in to email codes.

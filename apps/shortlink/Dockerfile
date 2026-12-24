@@ -1,0 +1,59 @@
+# PPI Irlandia link shortener (s.ppiirlandia.com): a small Node server and a
+# static page. GET /<code> redirects anyone to the link's target; members
+# sign in to create, list and delete their own links. The links are in the
+# SSO database (schema shortlink, apps/sso/sql/shortlink.sql).
+#
+# The base image is pinned to an exact version AND digest, the same image as
+# apps/platform, apps/qr and apps/it. Dependabot proposes updates as pull
+# requests. The deploy workflow only swaps the registry host for the Artifact
+# Registry Docker Hub mirror and checks that the digest stays the same.
+
+# The PPI favicon (one folder for the whole repo: assets/brand), as the named
+# build context "brand", which replaces this empty stage:
+#   docker build --build-context brand=assets/brand apps/shortlink
+# Without the flag the COPY below finds nothing and the build stops; nothing
+# is ever pulled for it.
+FROM scratch AS brand
+
+# Build stage: bundle the page script (Logto browser SDK) with esbuild, then
+# drop the build tools so only the server's runtime packages (jose, pg) are
+# left.
+FROM docker.io/library/node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
+WORKDIR /build
+COPY package.json package-lock.json ./
+# Exact versions from the lock file; no install scripts run (esbuild ships its
+# binary as an optional platform package, so it works without them).
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY web ./web
+RUN npm run build \
+ && npm prune --omit=dev --ignore-scripts --no-audit --no-fund
+
+FROM docker.io/library/node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
+
+# Alpine security fixes published after the base image was built (same Alpine
+# release, patch updates only). npm, npx, yarn and corepack are build tools
+# the server never calls; removing them removes their known issues too.
+# hadolint ignore=DL3017
+RUN apk upgrade --no-cache \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+           /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
+
+ENV NODE_ENV=production
+WORKDIR /app
+# Owned by root and read-only (0555 so folders can be opened): the server
+# (user "node") cannot change its own code.
+COPY --chmod=0444 package.json ./
+COPY --from=build --chmod=0555 /build/node_modules ./node_modules
+COPY --from=build --chmod=0555 /build/dist ./dist
+COPY --chmod=0555 server ./server
+# web/link.js: the server checks new links with the page's own rules;
+# web/not-found.html: the page for an unknown or disabled code.
+COPY --chmod=0555 web/index.html web/not-found.html web/style.css web/link.js ./web/
+# The favicon. server/index.js reads ../../assets/brand/ from /app/, which is
+# /assets/brand/.
+COPY --from=brand --chmod=0444 ppi-8bit-sky-blue.svg /assets/brand/
+
+USER node
+EXPOSE 8080
+CMD ["node", "server/index.js"]

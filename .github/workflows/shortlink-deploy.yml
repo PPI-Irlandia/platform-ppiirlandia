@@ -1,0 +1,177 @@
+# Deploys apps/shortlink (the link shortener, s.ppiirlandia.com) to the
+# existing Cloud Run service ppi-ie-shortlink after a human approves the
+# "production" environment. Started by the release workflow (release.yml)
+# after a merge that changes what the image holds, or by hand:
+# Actions > shortlink-deploy > Run workflow.
+# Uses Workload Identity Federation: no Google keys are stored in GitHub.
+# It never creates the service or the secret, never changes who may call the
+# service, and gives it exactly one secret: SHORTLINK_CONFIG (the database
+# login, from ppi-ie-shortlink-config). It adds or updates only the settings
+# in apps/shortlink/deploy/env.yaml (--update-env-vars): SHORTLINK_APP_ID,
+# which the admin sets on the service from Logto
+# (apps/shortlink/docs/setup.md), stays as it is. Without it yet (the first
+# deploy) the server starts with redirects only.
+name: shortlink-deploy
+
+on:
+  # The release workflow calls this after a merge (one approval for all apps).
+  workflow_call:
+    inputs:
+      wait_for:
+        description: "Comma-separated jobs of the release run that must finish first"
+        type: string
+        default: ""
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    # Longer in a release run: the wait for the SSO and Logto settings counts.
+    timeout-minutes: ${{ inputs.wait_for != '' && 70 || 20 }}
+    environment: production
+    # One deploy of this app at a time; a newer one replaces a waiting one.
+    concurrency:
+      group: shortlink-deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+      actions: read # the wait step reads this run's job states
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      REGION: europe-west1
+      SERVICE: ppi-ie-shortlink
+      RUNTIME_SA_NAME: ppi-ie-shortlink
+      SECRET_NAME: ppi-ie-shortlink-config
+      # Hard-coded on purpose (IT lead's decision): no GitHub variable.
+      DEPLOY_SA: ppi-ie-shortlink-deploy@ppi-ie-dev.iam.gserviceaccount.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Release run only: everything was approved with one click; go after
+      # the SSO deploy and the Logto settings (.github/release/wait-for-job.sh).
+      - name: Wait for the jobs that go first
+        if: inputs.wait_for != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAIT_FOR: ${{ inputs.wait_for }}
+        run: |
+          set -eu
+          IFS=','
+          set -f
+          # shellcheck disable=SC2086 # split on commas on purpose
+          sh .github/release/wait-for-job.sh $WAIT_FOR
+
+      - name: Check settings and render them
+        id: settings
+        run: |
+          set -eu
+          [ -n "$PROJECT" ] || { echo "::error::Variable GCP_PROJECT_ID is not set"; exit 1; }
+          f=apps/shortlink/deploy/env.yaml
+          if grep -Eq '^(SHORTLINK_APP_ID|SHORTLINK_CONFIG):' "$f"; then
+            echo "::error::SHORTLINK_APP_ID and SHORTLINK_CONFIG do not belong in deploy/env.yaml (the admin sets them on the service)"; exit 1
+          fi
+          # Every setting line must be NAME: "value" with a plain value, so
+          # the list below cannot carry a comma, quote or shell character.
+          pairs=""
+          while IFS= read -r line; do
+            case "$line" in ''|'#'*) continue ;; esac
+            if ! grep -Eqx '[A-Z][A-Z0-9_]*: "[A-Za-z0-9:/._-]+"' <<< "$line"; then
+              echo "::error::$f: line is not NAME: \"value\" with letters, digits and :/._- only"; exit 1
+            fi
+            name="${line%%:*}"
+            value="$(sed -E 's/^[^:]*: "(.*)"$/\1/' <<< "$line")"
+            pairs="${pairs:+$pairs,}${name}=${value}"
+          done < "$f"
+          [ -n "$pairs" ] || { echo "::error::$f has no settings"; exit 1; }
+          echo "pairs=$pairs" >> "$GITHUB_OUTPUT"
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOY_SA }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: The service exists (SHORTLINK_APP_ID may still be missing)
+        run: |
+          set -eu
+          if ! service="$(gcloud run services describe "$SERVICE" --project="$PROJECT" --region="$REGION" --format=json)"; then
+            echo "::error::Service $SERVICE does not exist. The admin creates it (apps/shortlink/docs/setup.md); this workflow never does."
+            exit 1
+          fi
+          # The Logto app ID is public, but there is no need to print it.
+          # Missing on the first deploy (Logto makes the app in this same
+          # release run): redirects work, the page and API answer "not ready"
+          # until the admin sets it (no re-run of this workflow needed).
+          app_id="$(jq -r '[.spec.template.spec.containers[0].env[]? | select(.name == "SHORTLINK_APP_ID") | .value][0] // ""' <<< "$service")"
+          if [ -z "$app_id" ]; then
+            echo "::warning::Service $SERVICE has no SHORTLINK_APP_ID yet: redirects work, sign-in waits. The admin sets it from Logto (apps/shortlink/docs/setup.md)."
+          elif ! grep -Eqx '[a-z0-9]{8,64}' <<< "$app_id"; then
+            echo "::error::Service $SERVICE has an invalid SHORTLINK_APP_ID (the server would not start). The admin fixes it (apps/shortlink/docs/setup.md), then re-runs this workflow."
+            exit 1
+          fi
+
+      - name: Pull the base image through the Docker Hub mirror (same digest)
+        run: |
+          set -eu
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          mirror="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-dockerhub"
+          f=apps/shortlink/Dockerfile
+          # Every FROM line that pulls an image must be pinned by digest, move
+          # to the mirror, and keep the same digest. "FROM scratch AS brand"
+          # pulls nothing: the build step fills it with the PPI favicon.
+          images() { grep '^FROM ' "$f" | grep -v -x -e 'FROM scratch AS brand' || true; }
+          [ -n "$(images)" ] || { echo "$f: no base image"; exit 1; }
+          before="$(images | sed 's/.*@//')"
+          if grep -qv '@sha256:' <<< "$(images)"; then echo "$f: base image is not pinned by digest"; exit 1; fi
+          sed -i "s#^FROM docker.io/#FROM ${mirror}/#" "$f"
+          after="$(images | sed 's/.*@//')"
+          if grep -qv "^FROM ${mirror}/" <<< "$(images)"; then echo "$f: FROM is not on the mirror"; exit 1; fi
+          [ "$before" = "$after" ] || { echo "$f: digest changed"; exit 1; }
+
+      - name: Build and push the image
+        id: image
+        run: |
+          set -eu
+          ref="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-apps/shortlink:${GITHUB_SHA}"
+          docker build --build-context brand=assets/brand -t "$ref" apps/shortlink
+          docker push "$ref"
+          echo "digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$ref")" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy (stays private or public as it was)
+        env:
+          IMAGE: ${{ steps.image.outputs.digest }}
+          PAIRS: ${{ steps.settings.outputs.pairs }}
+        run: |
+          set -eu
+          # --update-env-vars adds or changes only these settings;
+          # SHORTLINK_APP_ID and anything else on the service stays.
+          # One secret only; setting secrets replaces any other.
+          # --max-instances=1: ppi_shortlink may open 3 Neon connections and
+          # one instance uses 2 (server/store.js).
+          # --timeout=120: an API request may wait up to 45 s for the SSO's
+          # keys when the SSO starts cold (server/auth.js).
+          gcloud run deploy "$SERVICE" --project="$PROJECT" --region="$REGION" \
+            --image="$IMAGE" \
+            --service-account="${RUNTIME_SA_NAME}@${PROJECT}.iam.gserviceaccount.com" \
+            --update-env-vars="$PAIRS" \
+            --set-secrets="SHORTLINK_CONFIG=${SECRET_NAME}:latest" \
+            --port=8080 \
+            --cpu=1 --memory=256Mi \
+            --concurrency=40 --timeout=120 \
+            --min-instances=0 --max-instances=1 \
+            --cpu-throttling \
+            --quiet
+          policy="$(gcloud run services get-iam-policy "$SERVICE" --project="$PROJECT" --region="$REGION" --format=json)"
+          if grep -q '"allUsers"' <<< "$policy"; then access="public"; else access="private (the admin makes it public after the first check, docs/setup.md)"; fi
+          {
+            echo "Deployed \`$IMAGE\`"
+            echo ""
+            echo "Service access: $access"
+          } >> "$GITHUB_STEP_SUMMARY"

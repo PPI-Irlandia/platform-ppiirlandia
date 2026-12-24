@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """End-to-end tests for the PPI Irlandia IT panel (apps/it).
 
-Runs the real pieces together: PostgreSQL 17 with the ppi tables and the
-role ppi_it_panel (apps/sso/sql/ppi-members.sql, it-panel.sql), the pinned
+Runs the real pieces together: PostgreSQL 17 with the ppi tables, the short
+links and the role ppi_it_panel (apps/sso/sql/ppi-members.sql,
+shortlink.sql, it-panel.sql), the pinned
 Logto image the way the SSO deploys it (apps/sso/scripts/render_env.sh), and
 the panel image built from apps/it with the settings from deploy/env.yaml
 plus the one secret IT_PANEL_SECRET, and a fake Discord (a few lines of Node
@@ -252,6 +253,13 @@ def psql(sql: str, variables: dict[str, str] | None = None, user: str = "logto")
         args += ["-v", f"{key}={value}"]
     args += ["-f", "-"]
     return docker(*args, input_text=sql).stdout
+
+
+def psql_as_panel(sql: str) -> subprocess.CompletedProcess:
+    """One statement as the role ppi_it_panel (local socket, no password),
+    allowed to fail: for the checks of what the role may not do."""
+    return docker("exec", "-i", DB, "psql", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-U", "ppi_it_panel", "-d", "logto",
+                  "-f", "-", input_text=sql, check=False)
 
 
 def rows(sql: str, variables: dict[str, str] | None = None) -> list[dict]:
@@ -620,7 +628,7 @@ class ItPanelTests(unittest.TestCase):
     def test_06_ppi_tables_and_panel_role(self) -> None:
         """As the admin session does it (apps/sso/sql/it-panel.sql header),
         then the password the admin would reset in the Neon console."""
-        for name in ("ppi-members.sql", "it-panel.sql"):
+        for name in ("ppi-members.sql", "shortlink.sql", "it-panel.sql"):
             psql((SSO_DIR / "sql" / name).read_text())
         psql("alter role ppi_it_panel password :'pw';\n", {"pw": S.panel_db_password})
 
@@ -682,6 +690,18 @@ class ItPanelTests(unittest.TestCase):
         for row in rows("select id, user_id, field from ppi.member_corrections"):
             key = next(k for k, u in S.users.items() if u["id"] == row["user_id"])
             S.corrections[f"{key}:{row['field']}"] = row["id"]
+        # Short links as the shortlink app would have written them (made-up
+        # codes and targets), and one its creator deleted (only the code).
+        psql(
+            "insert into shortlink.links (code, target, creator_id, created_at, clicks) values"
+            " ('rapat-umum', 'https://example.test/agenda-rapat', :'student', now() - interval '2 days', 7),"
+            " ('daftar-ulang', 'https://example.test/formulir?id=1', :'waiting_in_list', now() - interval '1 day', 0),"
+            " ('abc123', 'https://example.test/Info', :'it_totp', now(), 3);\n"
+            "insert into shortlink.links (code, target, creator_id) values ('dihapus', 'https://example.test/lama', :'student');\n"
+            "select shortlink.delete_link('dihapus', :'student');\n",
+            ids(),
+        )
+        self.assertEqual(rows("select code from shortlink.links where target is null"), [{"code": "dihapus"}])
 
     # ------------------------------------------------------------ panel --
     def test_10_panel_starts_as_non_root(self) -> None:
@@ -951,6 +971,73 @@ class ItPanelTests(unittest.TestCase):
         status, _, _ = api(token, "/api/type")
         self.assertEqual(status, 405)
         self.assertEqual(rows("select count(*)::int as n from ppi.it_changes where user_id = :'student'", ids()), [{"n": 5}])  # 3 + the programme length refused and accepted (test_33)
+
+    # ------------------------------------------------------ short links --
+    def test_37_short_links_list_disable_enable(self) -> None:
+        token = token_for("it_totp")
+        links = ok(token, "/api/links")["links"]
+        self.assertEqual([link["code"] for link in links], ["abc123", "daftar-ulang", "rapat-umum"])  # newest first, no deleted link
+        rapat = next(link for link in links if link["code"] == "rapat-umum")
+        self.assertEqual((rapat["target"], rapat["clicks"], rapat["creatorName"], rapat["creatorEmail"], rapat["creatorDeleted"], rapat["disabled"]),
+                         ("https://example.test/agenda-rapat", 7, "Fake Mahasiswa", "fake.student@example.test", False, False))
+        self.assertNotIn("creatorId", rapat)
+        self.assertEqual([link["code"] for link in ok(token, "/api/links?q=AGENDA")["links"]], ["rapat-umum"])
+        self.assertEqual([link["code"] for link in ok(token, "/api/links?q=dihapus")["links"]], [])
+
+        self.assertEqual(results(token, "/api/link-status", {"disable": True, "reason": " Penipuan berhadiah ", "items": [{"code": "rapat-umum"}]}), ["ok"])
+        self.assertEqual(rows("select target, disabled_at is not null as off, disabled_reason, clicks from shortlink.links where code = 'rapat-umum'"),
+                         [{"target": "https://example.test/agenda-rapat", "off": True, "disabled_reason": "Penipuan berhadiah", "clicks": 7}])
+        self.assertEqual(results(token, "/api/link-status", {"disable": True, "reason": "Lagi", "items": [{"code": "rapat-umum"}]}), ["unchanged"])
+        self.assertEqual(results(token, "/api/link-status", {"disable": False, "items": [{"code": "rapat-umum"}]}), ["ok"])
+        self.assertEqual(rows("select disabled_at, disabled_reason from shortlink.links where code = 'rapat-umum'"),
+                         [{"disabled_at": None, "disabled_reason": None}])
+        # A deleted link stays deleted; a bad reason or code changes nothing.
+        self.assertEqual(results(token, "/api/link-status", {"disable": True, "reason": "Spam", "items": [{"code": "dihapus"}, {"code": "BAD"}]}),
+                         ["not_found", "bad_request"])
+        for reason in ("", "x" * 201, "baris\nkedua"):
+            status, _, body = api(token, "/api/link-status", {"disable": True, "reason": reason, "items": [{"code": "abc123"}]})
+            self.assertEqual((status, body), (400, {"error": "bad_reason"}))
+        status, _, _ = api(token_for("no_it"), "/api/links")
+        self.assertEqual(status, 403)
+
+        log = rows("select actor_id, user_id, action, field, old_value, new_value, link_code from ppi.it_changes where link_code is not null order by id")
+        me = S.users["it_totp"]["id"]
+        self.assertEqual(log, [
+            {"actor_id": me, "user_id": None, "action": "disable_link", "field": None, "old_value": None, "new_value": None, "link_code": "rapat-umum"},
+            {"actor_id": me, "user_id": None, "action": "enable_link", "field": None, "old_value": None, "new_value": None, "link_code": "rapat-umum"},
+        ])
+        changes = [c for c in ok(token, "/api/changes")["changes"] if c["linkCode"]]
+        self.assertEqual([(c["action"], c["linkCode"], c["member"], c["actor"]) for c in changes],
+                         [("enable_link", "rapat-umum", None, "Fake IT Satu"), ("disable_link", "rapat-umum", None, "Fake IT Satu")])
+
+    def test_38_panel_role_cannot_create_delete_or_retarget_links(self) -> None:
+        for sql in ("delete from shortlink.links where code = 'abc123';",
+                    "insert into shortlink.links (code, target) values ('baru-sekali', 'https://example.test/baru');",
+                    "update shortlink.links set target = 'https://example.test/lain' where code = 'abc123';",
+                    "update shortlink.links set clicks = 0 where code = 'abc123';",
+                    "update shortlink.links set creator_id = null where code = 'abc123';",
+                    "truncate shortlink.links;",
+                    "select shortlink.delete_link('abc123', 'x');"):
+            res = psql_as_panel(sql + "\n")
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn("permission denied", res.stderr, sql)
+        self.assertEqual(rows("select code, target, clicks from shortlink.links where code = 'abc123'"),
+                         [{"code": "abc123", "target": "https://example.test/Info", "clicks": 3}])
+        self.assertEqual(rows("select 1 from shortlink.links where code = 'baru-sekali'"), [])
+        # A link row in the change log names no member (it-panel.sql check).
+        res = psql_as_panel("insert into ppi.it_changes (actor_id, user_id, action, link_code) values ('x', 'y', 'disable_link', 'abc123');\n")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("it_changes_link_check", res.stderr)
+
+    def test_39_deleted_creator_link_keeps_working(self) -> None:
+        """Deleting the creator's account in Logto sets creator_id null
+        (foreign key, shortlink.sql); the link stays, the panel shows the
+        creator as deleted."""
+        mgmt("DELETE", f"/users/{S.users['waiting_in_list']['id']}")
+        self.assertEqual(rows("select target, creator_id from shortlink.links where code = 'daftar-ulang'"),
+                         [{"target": "https://example.test/formulir?id=1", "creator_id": None}])
+        link = next(x for x in ok(token_for("it_totp"), "/api/links")["links"] if x["code"] == "daftar-ulang")
+        self.assertEqual((link["creatorDeleted"], link["creatorName"], link["creatorEmail"]), (True, None, None))
 
     # --------------------------------------------------- deletion, logs --
     def test_40_deleting_an_account_strips_its_log_rows(self) -> None:
