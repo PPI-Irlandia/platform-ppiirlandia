@@ -1,0 +1,45 @@
+# Sign-in end-to-end test
+
+One test across the member apps, in a real browser: the platform dashboard
+and account pages (`apps/platform`), the QR app (`apps/qr`) and the IT panel
+(`apps/it`), against the Logto version in `apps/sso/deploy/image.txt`. How
+sign-in works and why: [apps/platform/docs/sign-in.md](../../apps/platform/docs/sign-in.md).
+
+What it checks:
+
+- **A. Dashboard opened directly.** No session: straight to Logto, no
+  button. After the sign-in, the account pages check the privacy notice and
+  send the member back without another Logto page. Then a permission missing
+  from Logto's grant (the QR app before and after `app:qr` exists): the app
+  signs in once more with `prompt=consent`, and only then says "belum
+  tersedia".
+- **B. Direct links without a session.** The QR app, the account settings
+  page and the IT panel (with the authenticator code) each go to Logto and
+  come back to the exact page that was opened.
+- **C. One sign-in, one sign-out.** Signed in on the dashboard, the QR app
+  and the IT panel open without a Logto page. Signing out of the dashboard
+  makes Logto refuse the QR app's refresh token; the open QR tab, back in
+  view, goes to Logto; a new IT panel tab goes to Logto.
+- **D. No loop.** An app that gets no refresh token goes to Logto once,
+  then shows "Sesi Anda telah berakhir" with its sign-in button.
+
+Run it (needs docker, Node 26, Chrome and `yq` or Python with PyYAML):
+
+```sh
+sh tests/signin/run.sh
+```
+
+- `SKIP_BUILD=1` uses images already built (`PLATFORM_IMAGE`, `QR_IMAGE`,
+  `IT_IMAGE`, default `ppi-<app>:ci`).
+- `KEEP_CONTAINERS=1` leaves the containers running afterwards.
+- `CHROME` names the Chrome binary if it is not `google-chrome` or
+  `chromium`.
+
+Data: made-up people, passwords and keys only, made at each run and never
+printed. Nothing leaves the runner. Containers listen on 127.0.0.1 ports
+18480 to 18492, named `*.ppi.test` inside docker; Chrome maps `*.ppi.test`
+to 127.0.0.1 and treats those four http addresses as secure (Web Crypto).
+
+CI: `.github/workflows/signin-ci.yml`, on pull requests that change the
+three apps, their sign-in settings in `apps/sso`, or this folder; weekly on
+`main`; and by hand (Run workflow). It deploys nothing.

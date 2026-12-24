@@ -1,6 +1,9 @@
 // The dashboard page. Signs the member in with PPI's SSO (Logto, Single page
 // app with PKCE), gets an access token for the platform's API resource and
-// asks the server which apps that token allows.
+// asks the server which apps that token allows. Sign-in works as in every
+// PPI app (web/signin.js, docs/sign-in.md): straight to Logto when not
+// signed in, no offline_access, and a session check at Logto when the page
+// opens or comes back into view.
 //
 // Before the apps, a member who has not read the current privacy notice is
 // sent to the account pages (/akun/, web/akun.js), which run as their own
@@ -17,23 +20,28 @@
 // Built into dist/app.js by "npm run build". Writes text with textContent
 // only (never innerHTML), so app names cannot inject HTML.
 //
-// Storage in the member's browser (all set by the Logto SDK, except three):
+// Storage in the member's browser (all set by the Logto SDK, except five):
 //   localStorage  logto:<appId>:*        tokens (strictly necessary for sign-in)
 //   sessionStorage logto:<appId>:*       sign-in state during the redirect
-//   localStorage  ppi-platform:scopes    the app permissions asked for at
-//                                        sign-in, to notice new apps
+//   localStorage  ppi-platform:scopes    the scopes asked for at sign-in, to
+//                                        notice new apps (web/signin.js)
+//   sessionStorage ppi-platform:signin   page to open after the sign-in, and
+//                                        when this tab last went to Logto
 //   localStorage  ppi-akun:notice        set by the account pages
 //   localStorage  ppi-akun:scopes        set by the account pages
 //   localStorage  ppi:infobar            "1" after "Mengerti"
 
 import LogtoClient from '@logto/browser';
 
+import { clientConfig, createSignIn } from './signin.js';
+
 import {
   MESSAGES, byId, fetchWhileWaking, loadConfig, setStatus, showInfoBar, wakingUpWhile,
 } from './common.js';
 import { emptyMessage } from './empty.js';
 import {
-  ACCOUNT_SCOPES_KEY, NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY, forgetApp,
+  ACCOUNT_SCOPES_KEY, ACCOUNT_SIGNIN_KEY, NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY, PLATFORM_SIGNIN_KEY,
+  forgetApp,
 } from './notice.js';
 import { placeholderKind, placeholderTiles } from './tiles.js';
 
@@ -110,62 +118,67 @@ function renderApps(apps, empty) {
   setStatus('');
 }
 
+/** To Logto at once ("Memuat…"). After a sign-in in this tab that did not
+ * get in less than a minute ago: `message` and the sign-in button. */
+async function goSignIn(signIn, message = '') {
+  showSignedOut(MESSAGES.loading);
+  byId('sign-in').hidden = true;
+  try {
+    if (await signIn.auto()) return;
+    showSignedOut(message);
+  } catch {
+    showSignedOut(MESSAGES.unreachable);
+  }
+}
+
 async function main() {
   showInfoBar();
   const config = await loadConfig();
-  const client = new LogtoClient({
+  // "roles": the member's role names, for messages E1 and E2.
+  const scopes = ['roles', ...config.scopes];
+  const client = new LogtoClient(clientConfig({
     endpoint: config.endpoint,
     appId: config.appId,
     resources: [config.resource],
-    // "roles": the member's role names, for messages E1 and E2.
-    scopes: ['roles', ...config.scopes],
+    scopes,
+  }));
+  // The scopes key also notices a new app: Logto only issues the
+  // permissions asked for at sign-in, so a new one means signing in again
+  // (no prompt while the Logto session is active).
+  const signIn = createSignIn({
+    client, key: PLATFORM_SIGNIN_KEY, scopesKey: PLATFORM_SCOPES_KEY, scopes, callbackPath: '/callback',
   });
   const home = `${window.location.origin}/`;
-  const callback = `${window.location.origin}/callback`;
-  const wanted = ['roles', ...config.scopes].join(' ');
 
-  const signIn = async () => {
-    window.localStorage.setItem(PLATFORM_SCOPES_KEY, wanted);
-    await client.signIn(callback);
-  };
   byId('sign-in').addEventListener('click', () => {
-    signIn().catch(() => setStatus(MESSAGES.unreachable));
+    signIn.start().catch(() => setStatus(MESSAGES.unreachable));
   });
   byId('sign-out').addEventListener('click', () => {
     // Also forget the account pages' sign-in in this browser.
     for (const storage of [window.localStorage, window.sessionStorage]) {
       forgetApp(storage, config.accountAppId);
     }
-    for (const key of [NOTICE_KEY, PLATFORM_SCOPES_KEY, ACCOUNT_SCOPES_KEY]) {
+    for (const key of [NOTICE_KEY, ACCOUNT_SCOPES_KEY]) {
       window.localStorage.removeItem(key);
     }
+    window.sessionStorage.removeItem(ACCOUNT_SIGNIN_KEY);
+    signIn.forget();
     client.signOut(home).catch(() => window.location.assign(home));
   });
 
   if (window.location.pathname === '/callback') {
     try {
-      await client.handleSignInCallback(window.location.href);
+      await signIn.callback();
     } catch {
       // Remove the one-time code from the address bar and history.
       window.history.replaceState(null, '', '/');
       showSignedOut(MESSAGES.signInFailed);
-      return;
     }
-    window.location.replace('/');
     return;
   }
 
-  if (!(await client.isAuthenticated())) {
-    showSignedOut('');
-    return;
-  }
-
-  // A new app was added since this member signed in: Logto only issues the
-  // permissions asked for at sign-in, so sign in again (usually no prompt,
-  // because the SSO session is still active).
-  if (window.localStorage.getItem(PLATFORM_SCOPES_KEY) !== wanted) {
-    await client.clearAllTokens();
-    await signIn();
+  if (await signIn.needsSignIn()) {
+    await goSignIn(signIn);
     return;
   }
 
@@ -182,24 +195,26 @@ async function main() {
     return;
   }
 
-  byId('sign-out').hidden = false;
-  byId('settings-link').hidden = false;
-  let token;
-  try {
-    // May refresh the token at the SSO, which can be starting up.
-    token = await wakingUpWhile(client.getAccessToken(config.resource));
-  } catch {
-    await client.clearAllTokens();
-    showSignedOut(MESSAGES.sessionEnded);
+  // A new token from Logto, not the one kept here: signed out in another
+  // PPI app means signed out here. The SSO can be starting up.
+  const checked = await wakingUpWhile(signIn.check(config.resource));
+  if (checked.ended) {
+    await goSignIn(signIn, MESSAGES.sessionEnded);
     return;
   }
+  if (checked.unavailable) {
+    setStatus(MESSAGES.unavailable);
+    return;
+  }
+  byId('sign-out').hidden = false;
+  byId('settings-link').hidden = false;
 
   const appsResponse = await wakingUpWhile(fetchWhileWaking('/api/apps', {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${checked.token}` },
   }));
   if (appsResponse?.status === 401) {
     await client.clearAllTokens();
-    showSignedOut(MESSAGES.sessionEnded);
+    await goSignIn(signIn, MESSAGES.sessionEnded);
     return;
   }
   if (!appsResponse?.ok) {
@@ -218,8 +233,13 @@ async function main() {
       setStatus(MESSAGES.unavailable);
       return;
     }
+    // A role but no apps: the token may lack permissions Logto left out of
+    // its grant. Sign in once more (prompt consent) before E2.
+    if (empty === 'e2' && await signIn.retry().catch(() => false)) return;
   }
+  signIn.done();
   renderApps(apps, empty);
+  signIn.watch(config.resource, () => { goSignIn(signIn, MESSAGES.sessionEnded); });
 }
 
 main().catch(() => setStatus(MESSAGES.error));

@@ -16,7 +16,7 @@ pull request ─> CI (tests, file check) ─> human merges
 
 | In `logto.yaml` | Never (stays in the console) |
 | --- | --- |
-| Apps of type SPA, Traditional, Native: name, description, redirect and sign-out URIs, CORS origins, token exchange | Users, their roles, their data, activity logs |
+| Apps of type SPA, Traditional, Native: name, description, redirect and sign-out URIs, CORS origins, token exchange, "Always issue refresh token" (SPA and Traditional) | Users, their roles, their data, activity logs |
 | API resources, their permissions and token lifetime | Secrets of apps, the Brevo SMTP key, connectors ([email.md](email.md)) |
 | User roles, their descriptions, and (if listed) their permissions | Machine-to-machine apps and roles, Logto's own Management API |
 | Sign-in page: sign-in mode, privacy and terms links, logo and favicon, colours, custom CSS (no external files), languages, sign-in and sign-up methods | Admin console accounts, MFA, IAP |
@@ -60,7 +60,7 @@ Rules the script enforces:
   the script **stops** if a role the file does not list is a default role:
   every new account would get it (MEM-14).
 - App settings the file does not mention (for example refresh-token
-  settings) are kept.
+  rotation) are kept.
 - Things are matched **by name** (apps, roles) or **API identifier**
   (resources). A name in the file that does not match the console exactly
   shows as a new item (`+`) in the check. Do not approve the apply then: fix

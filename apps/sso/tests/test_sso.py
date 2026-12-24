@@ -1140,6 +1140,10 @@ class SsoTests(unittest.TestCase):
             json.loads(query("select oidc_client_metadata->'redirectUris' from applications where tenant_id = 'default' and name = 'E2E dashboard'")),
             ["https://dash.sso.test/callback"],
         )
+        self.assertEqual(
+            query("select custom_client_metadata->>'alwaysIssueRefreshToken' from applications where tenant_id = 'default' and name = 'E2E dashboard'"),
+            "true",
+        )
         self.assertEqual(query("select type from applications where tenant_id = 'default' and name = 'E2E server app'"), "Traditional")
         self.assertEqual(
             query("select string_agg(s.name, ',' order by s.name) from scopes s join resources r on r.id = s.resource_id where r.tenant_id = 'default' and r.indicator = 'https://apps.sso.test/api'"),

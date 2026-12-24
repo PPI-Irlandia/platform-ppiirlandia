@@ -32,12 +32,17 @@ with a reason such as `ERR_JWT_EXPIRED`, `logto_unavailable`,
 No database, no secret, no cookies, no analytics, no third-party requests
 (the Content-Security-Policy allows only this site and Logto).
 
-## What stays in the member's browser (localStorage)
+## What stays in the member's browser (localStorage, sessionStorage)
 
 | Key | Holds | Removed |
 | --- | --- | --- |
-| `logto:<QR app ID>:*` | Logto's sign-in tokens for this app: ID token (account ID, name, username, picture URL if set), access and refresh tokens | "Keluar", or the tokens expire |
+| `logto:<QR app ID>:*` | Logto's sign-in tokens for this app: ID token (account ID, name, username, picture URL if set), access and refresh tokens. No `offline_access`: the refresh token works only while the member's Logto session lasts ([sign-in](../../platform/docs/sign-in.md)) | "Keluar" or sign-out in any PPI app (the page deletes them at its next session check), or the tokens expire |
+| `ppi-qr:scopes` | The scopes asked for at sign-in (no personal data) | "Keluar" |
 | `ppi-qr:history:<account ID>` | Up to 50 QRs: the name (max. 60 characters), the link (max. 500 characters, http/https only), the logo colour and the time made | "Hapus" (one), "Hapus riwayat" (all), or the member clears browser data. "Keluar" keeps it, so it is there at the next sign-in on this device |
+
+Also, in **sessionStorage**, `ppi-qr:signin`: the page to open after
+sign-in and when this tab last went to Logto (no personal data). Deleted
+when the page works, at "Keluar", or when the tab closes.
 
 One history per account and browser: another account signed in on the same
 browser sees its own list only. The page says "Riwayat hanya disimpan di

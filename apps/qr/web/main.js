@@ -1,12 +1,16 @@
-// The QR page. Signs in with Logto as the app "PPI QR", asking only for the
-// permission app:qr on the platform's API resource (no email, no profile
-// scopes beyond the SDK's fixed openid/profile/offline_access, MEM-06). The
+// The QR page. Signs in with Logto as the app "PPI QR", asking only for
+// openid, profile and the permission app:qr on the platform's API resource
+// (no email, no offline_access, MEM-06). Sign-in works as in every PPI app
+// (signin.js): straight to Logto when not signed in, back to this page, and
+// a session check at Logto when the page opens or comes back into view. The
 // server only checks that token (/api/access) and never sees a link: the QR
 // code is made here, in the browser, and the history stays in this
 // browser's localStorage (history.js).
 //
 // Browser storage used by this page (privacy notice v1.6, section 9):
-//   - Logto's sign-in tokens (the SDK's own localStorage keys "logto:<app ID>:…")
+//   - Logto's sign-in tokens (the SDK's own keys "logto:<app ID>:…")
+//   - sessionStorage "ppi-qr:signin" and localStorage "ppi-qr:scopes": the
+//     page to open after the sign-in and the scopes asked for (signin.js)
 //   - "ppi-qr:history:<account ID>": the QR history (history.js)
 // Nothing else; no cookies.
 //
@@ -20,6 +24,7 @@ import { MESSAGES, TEXTS } from './labels.js';
 import { checkLink, cleanName, fileName, MAX_NAME } from './link.js';
 import { cryptoRandom, logoPath, parseLogo, pickColour } from './logo.js';
 import { buildQr, drawDomain, rasterise, toSvg } from './qr.js';
+import { clientConfig, createSignIn } from './signin.js';
 
 const SCOPE = 'app:qr';
 const byId = (id) => document.getElementById(id);
@@ -87,6 +92,7 @@ async function fetchWhileWaking(url, options) {
 
 // ------------------------------------------------------------ state --------
 let client;
+let signIn;
 let config;
 let history;
 const logos = new Map(); // colour -> parsed logo squares
@@ -95,7 +101,20 @@ let current = null;
 let lastColour = null;
 
 function startSignIn() {
-  client.signIn({ redirectUri: `${window.location.origin}/callback` }).catch(() => gate(MESSAGES.signInFailed, { role: 'alert', signIn: true }));
+  signIn.start().catch(() => gate(MESSAGES.unavailable, { role: 'alert', signIn: true }));
+}
+
+/** To Logto at once ("Memuat…"). After a sign-in in this tab that did not
+ * get in less than a minute ago: `message` and the sign-in button. */
+async function goSignIn(message = '') {
+  byId('sign-out').hidden = true;
+  gate(MESSAGES.loading);
+  try {
+    if (await signIn.auto()) return;
+    gate(message, { signIn: true });
+  } catch {
+    gate(MESSAGES.unavailable, { role: 'alert', signIn: true });
+  }
 }
 
 async function loadLogo(colour) {
@@ -281,49 +300,58 @@ async function main() {
   const response = await fetch('/config.json', { cache: 'no-store' });
   if (!response.ok) throw new Error('config');
   config = await response.json();
-  client = new LogtoClient({
+  client = new LogtoClient(clientConfig({
     endpoint: config.endpoint,
     appId: config.appId,
     resources: [config.resource],
     scopes: [SCOPE],
+  }));
+  signIn = createSignIn({
+    client, key: 'ppi-qr:signin', scopesKey: 'ppi-qr:scopes', scopes: [SCOPE], callbackPath: '/callback',
   });
   const home = `${window.location.origin}/`;
-  byId('sign-out').addEventListener('click', () => { client.signOut(home).catch(() => window.location.assign(home)); });
+  byId('sign-out').addEventListener('click', () => {
+    signIn.forget();
+    client.signOut(home).catch(() => window.location.assign(home));
+  });
 
   if (window.location.pathname === '/callback') {
     try {
-      await client.handleSignInCallback(window.location.href);
+      await signIn.callback();
     } catch {
       // Remove the one-time code from the address bar and history.
       window.history.replaceState(null, '', '/');
       gate(MESSAGES.signInFailed, { role: 'alert', signIn: true });
-      return;
     }
-    window.location.replace('/');
     return;
   }
-  if (!(await client.isAuthenticated())) {
-    gate('', { signIn: true });
+  if (await signIn.needsSignIn()) {
+    await goSignIn();
     return;
   }
   byId('sign-out').hidden = false;
 
-  let token;
-  try {
-    // May refresh the token at the SSO, which can be starting up.
-    token = await wakingUpWhile(client.getAccessToken(config.resource));
-  } catch {
-    await client.clearAllTokens();
-    gate(MESSAGES.sessionEnded, { signIn: true });
+  // A new token from Logto, not the one kept here: signed out in another
+  // PPI app means signed out here. The SSO can be starting up.
+  const checked = await wakingUpWhile(signIn.check(config.resource));
+  if (checked.ended) {
+    await goSignIn(MESSAGES.sessionEnded);
     return;
   }
-  const access = await wakingUpWhile(fetchWhileWaking('/api/access', { headers: { Authorization: `Bearer ${token}` } }));
+  if (checked.unavailable) {
+    gate(MESSAGES.unavailable, { role: 'alert' });
+    return;
+  }
+  const access = await wakingUpWhile(fetchWhileWaking('/api/access', { headers: { Authorization: `Bearer ${checked.token}` } }));
   if (access?.status === 401) {
     await client.clearAllTokens();
-    gate(MESSAGES.sessionEnded, { signIn: true });
+    await goSignIn(MESSAGES.sessionEnded);
     return;
   }
   if (access?.status === 403) {
+    // A token without app:qr: sign in once more (prompt consent) first.
+    gate(MESSAGES.loading);
+    if (await signIn.retry().catch(() => false)) return;
     gate(MESSAGES.denied, { back: true });
     return;
   }
@@ -331,6 +359,8 @@ async function main() {
     gate(MESSAGES.unavailable, { role: 'alert' });
     return;
   }
+  signIn.done();
+  signIn.watch(config.resource, () => { goSignIn(MESSAGES.sessionEnded); });
 
   const sub = (await client.getIdTokenClaims()).sub;
   history = createHistory(window.localStorage, sub);

@@ -418,9 +418,9 @@ def sign_in(user: str, acr: bool = True, allow_enrol: bool = False) -> dict:
     state = secrets.token_hex(8)
     params = {
         "client_id": S.spa_id, "redirect_uri": REDIRECT_URI, "response_type": "code",
-        "scope": "openid offline_access it:panel", "resource": S.resource,
+        "scope": "openid profile it:panel", "resource": S.resource,
         "state": state, "code_challenge": challenge, "code_challenge_method": "S256",
-        # The Logto browser SDK always asks with prompt=consent (refresh token).
+        # The Logto browser SDK asks with prompt=consent by default.
         "prompt": "consent",
     }
     if acr:
@@ -496,7 +496,7 @@ def sign_in(user: str, acr: bool = True, allow_enrol: bool = False) -> dict:
         raise AssertionError(f"code exchange: {status} {raw[:300]!r}")
     tokens = json.loads(raw)
     if "refresh_token" not in tokens:
-        raise AssertionError(f"no refresh token (scope {tokens.get('scope')!r})")
+        raise AssertionError(f"no refresh token without offline_access (scope {tokens.get('scope')!r})")
     status, _, raw = b.call("/oidc/token", "POST", form_data={
         "grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": S.spa_id, "resource": S.resource,
     })
@@ -598,6 +598,9 @@ class ItPanelTests(unittest.TestCase):
             "name": "PPI IT",
             "type": "SPA",
             "oidcClientMetadata": {"redirectUris": [REDIRECT_URI], "postLogoutRedirectUris": [f"{PUBLIC_URL}/"]},
+            # As in logto.yaml: a refresh token without offline_access, which
+            # ends with the Logto session (web/signin.js).
+            "customClientMetadata": {"alwaysIssueRefreshToken": True},
         })
         self.assertEqual(app["type"], "SPA")  # type: ignore[index]
         S.spa_id = app["id"]  # type: ignore[index]

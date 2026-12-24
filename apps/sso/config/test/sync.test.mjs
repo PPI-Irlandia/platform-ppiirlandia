@@ -40,6 +40,7 @@ applications:
     redirectUris: [https://apps.example.test/callback]
     postLogoutRedirectUris: [https://apps.example.test/]
     allowTokenExchange: false
+    alwaysIssueRefreshToken: true
 `;
 
 function problemsOf(text) {
@@ -115,7 +116,19 @@ describe('the repo file', () => {
       redirectUris: ['https://qr.ppiirlandia.com/callback'],
       postLogoutRedirectUris: ['https://qr.ppiirlandia.com/'],
       allowTokenExchange: false,
+      alwaysIssueRefreshToken: true,
     });
+  });
+
+  test('the four member apps get a refresh token that ends with the Logto session', async () => {
+    const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    const names = ['PPI Platform', 'PPI Akun', 'PPI IT', 'PPI QR'];
+    for (const name of names) {
+      const app = config.applications.find((a) => a.name === name);
+      assert.ok(app, name);
+      assert.equal(app.type, 'SPA', name);
+      assert.equal(app.alwaysIssueRefreshToken, true, name);
+    }
   });
 
   test('the Account API allows members only their customData, sign-in email and name', async () => {
@@ -233,6 +246,8 @@ describe('loadConfig refuses bad files', () => {
     'machine-to-machine app': ['applications:\n  - {name: a, type: MachineToMachine, redirectUris: [], postLogoutRedirectUris: []}\n', /type: must be one of SPA, Traditional, Native/],
     'missing app fields': ['applications:\n  - {name: a}\n', /type: is required/],
     'cors with a path': ['applications:\n  - {name: a, type: SPA, redirectUris: [], postLogoutRedirectUris: [], corsAllowedOrigins: ["https://a.example.test/x"]}\n', /only scheme and host/],
+    'refresh flag not a yes/no': ['applications:\n  - {name: a, type: SPA, redirectUris: [], postLogoutRedirectUris: [], alwaysIssueRefreshToken: "yes"}\n', /alwaysIssueRefreshToken: must be true or false/],
+    'refresh flag on a native app': ['applications:\n  - {name: a, type: Native, redirectUris: [], postLogoutRedirectUris: [], alwaysIssueRefreshToken: true}\n', /alwaysIssueRefreshToken: works only for SPA and Traditional apps/],
     'duplicate app names': ['applications:\n  - {name: a, type: SPA, redirectUris: [], postLogoutRedirectUris: []}\n  - {name: a, type: Native, redirectUris: [], postLogoutRedirectUris: []}\n', /applications: has the same name twice/],
     'duplicate roles': ['roles:\n  - {name: r, description: d}\n  - {name: r, description: e}\n', /roles: has the same name twice/],
     'duplicate list entry': ['applications:\n  - {name: a, type: SPA, redirectUris: ["https://a.example.test/cb", "https://a.example.test/cb"], postLogoutRedirectUris: []}\n', /twice/],
@@ -350,6 +365,7 @@ describe('sync against a fake Logto', () => {
     assert.equal(app.type, 'SPA');
     assert.deepEqual(app.oidcClientMetadata.redirectUris, ['https://apps.example.test/callback']);
     assert.equal(app.customClientMetadata.allowTokenExchange, false);
+    assert.equal(app.customClientMetadata.alwaysIssueRefreshToken, true);
     assert.equal(fake.sie.color.primaryColor, '#0A5C36');
     assert.equal(fake.sie.color.darkPrimaryColor, '#8768F8', 'other colour settings stay');
 
@@ -436,9 +452,9 @@ describe('sync against a fake Logto', () => {
       customClientMetadata: { rotateRefreshToken: true, refreshTokenTtlInDays: 14, allowTokenExchange: false },
     });
     const result = await run(fake, loadConfig(SAMPLE), { apply: true });
-    assert.match(result.lines.join('\n'), /application "Example dashboard": redirectUris/);
+    assert.match(result.lines.join('\n'), /application "Example dashboard": redirectUris, alwaysIssueRefreshToken/);
     assert.deepEqual(app.oidcClientMetadata, { redirectUris: ['https://apps.example.test/callback'], postLogoutRedirectUris: ['https://apps.example.test/'], backchannelLogoutUri: 'https://apps.example.test/bc' });
-    assert.deepEqual(app.customClientMetadata, { rotateRefreshToken: true, refreshTokenTtlInDays: 14, allowTokenExchange: false });
+    assert.deepEqual(app.customClientMetadata, { rotateRefreshToken: true, refreshTokenTtlInDays: 14, allowTokenExchange: false, alwaysIssueRefreshToken: true });
   });
 
   test('remove deletes only what it names, permissions before resources', async () => {

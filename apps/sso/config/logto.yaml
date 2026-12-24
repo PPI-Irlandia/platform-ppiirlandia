@@ -203,6 +203,10 @@ roles:
       https://platform.ppiirlandia.com/apps: ["app:it", "app:qr"]
       https://it.ppiirlandia.com/api: ["it:panel"]
 
+# alwaysIssueRefreshToken: Logto gives these apps a refresh token without the
+# scope offline_access. Such a token belongs to the member's Logto session: it
+# stops working when they sign out of any PPI app, so one sign-out ends them
+# all. The apps never ask for offline_access (../../platform/docs/sign-in.md).
 applications:
   - name: PPI Platform
     type: SPA
@@ -213,6 +217,7 @@ applications:
       - https://platform.ppiirlandia.com/
     # Must stay off (apps/platform/docs/access-rules.md).
     allowTokenExchange: false
+    alwaysIssueRefreshToken: true
   - name: PPI Akun
     type: SPA
     description: Consent screen and settings at platform.ppiirlandia.com/akun/
@@ -226,6 +231,7 @@ applications:
     postLogoutRedirectUris:
       - https://platform.ppiirlandia.com/
     allowTokenExchange: false
+    alwaysIssueRefreshToken: true
   - name: PPI IT
     type: SPA
     description: IT panel at it.ppiirlandia.com (role it only)
@@ -237,6 +243,7 @@ applications:
     postLogoutRedirectUris:
       - https://it.ppiirlandia.com/
     allowTokenExchange: false
+    alwaysIssueRefreshToken: true
   - name: PPI QR
     type: SPA
     description: QR code app at qr.ppiirlandia.com (every role)
@@ -248,6 +255,7 @@ applications:
     postLogoutRedirectUris:
       - https://qr.ppiirlandia.com/
     allowTokenExchange: false
+    alwaysIssueRefreshToken: true
 
 # Webhooks: Logto calls these addresses after an event. Each call carries the
 # account's profile (name, email, custom data), so only PPI's own services

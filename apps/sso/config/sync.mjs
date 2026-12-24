@@ -392,7 +392,7 @@ export function loadConfig(text) {
   if (new Set(roleNames).size !== roleNames.length) c.fail('roles', 'has the same name twice');
 
   config.applications = (c.list(raw.applications ?? [], 'applications', (a, p) => {
-    if (!c.keys(a, p, ['name', 'type', 'description', 'redirectUris', 'postLogoutRedirectUris', 'corsAllowedOrigins', 'allowTokenExchange'], ['name', 'type', 'redirectUris', 'postLogoutRedirectUris'])) return undefined;
+    if (!c.keys(a, p, ['name', 'type', 'description', 'redirectUris', 'postLogoutRedirectUris', 'corsAllowedOrigins', 'allowTokenExchange', 'alwaysIssueRefreshToken'], ['name', 'type', 'redirectUris', 'postLogoutRedirectUris'])) return undefined;
     const out = {
       name: c.text(a.name, `${p}.name`, { max: 256 }),
       type: APP_TYPES.includes(a.type) ? a.type : c.fail(`${p}.type`, `must be one of ${APP_TYPES.join(', ')}`),
@@ -402,6 +402,11 @@ export function loadConfig(text) {
     if (a.description !== undefined) out.description = c.text(a.description, `${p}.description`, { max: 500 });
     if (a.corsAllowedOrigins !== undefined) out.corsAllowedOrigins = c.list(a.corsAllowedOrigins, `${p}.corsAllowedOrigins`, (u, up) => c.url(u, up, { origin: true }), { max: 20 });
     if (a.allowTokenExchange !== undefined) out.allowTokenExchange = c.bool(a.allowTokenExchange, `${p}.allowTokenExchange`);
+    if (a.alwaysIssueRefreshToken !== undefined) {
+      out.alwaysIssueRefreshToken = c.bool(a.alwaysIssueRefreshToken, `${p}.alwaysIssueRefreshToken`);
+      // Logto 1.47 honours it only for web apps and SPAs (init.ts issueRefreshToken).
+      if (out.alwaysIssueRefreshToken && !['SPA', 'Traditional'].includes(out.type)) c.fail(`${p}.alwaysIssueRefreshToken`, 'works only for SPA and Traditional apps');
+    }
     return out;
   }) ?? []).filter(Boolean);
   const appNames = config.applications.map((a) => a.name);
@@ -702,6 +707,7 @@ export async function sync(config, api, { apply = false, selfAppId } = {}) {
     const custom = {};
     if (a.corsAllowedOrigins !== undefined) custom.corsAllowedOrigins = a.corsAllowedOrigins;
     if (a.allowTokenExchange !== undefined) custom.allowTokenExchange = a.allowTokenExchange;
+    if (a.alwaysIssueRefreshToken !== undefined) custom.alwaysIssueRefreshToken = a.alwaysIssueRefreshToken;
     const cur = appsNamed(a.name)[0];
     if (!cur) {
       change('+', `application "${a.name}" (${a.type})`, async () => {

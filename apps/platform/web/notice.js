@@ -87,6 +87,10 @@ export const PLATFORM_SCOPES_KEY = 'ppi-platform:scopes';
 /** Browser storage key of the account pages: the scopes asked for at
  * sign-in, to sign in again when they change (no personal data). */
 export const ACCOUNT_SCOPES_KEY = 'ppi-akun:scopes';
+/** sessionStorage keys of web/signin.js: the page to open after the sign-in
+ * and when the tab last went to Logto (no personal data). */
+export const PLATFORM_SIGNIN_KEY = 'ppi-platform:signin';
+export const ACCOUNT_SIGNIN_KEY = 'ppi-akun:signin';
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 
