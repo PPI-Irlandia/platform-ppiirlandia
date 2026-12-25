@@ -34,11 +34,11 @@ test('the committed apps.json and icons are valid', () => {
   assert.equal(shortlink.description, 'Buat link pendek s.ppiirlandia.com');
   assert.equal(shortlink.url, 'https://s.ppiirlandia.com/');
   // The link pages: every role holds app:tree (sso/config), and
-  // tree.ppiirlandia.com checks it again. Name and description: draft for
-  // the IT lead's approval in the PR (task #tree).
+  // tree.ppiirlandia.com checks it again. Description approved by the IT
+  // lead with PR #43; the name "Pohon Link" is the IT lead's (task #tree).
   const tree = apps.find((a) => a.id === 'tree');
   assert.equal(tree.permission, 'app:tree');
-  assert.equal(tree.name, 'Halaman Link');
+  assert.equal(tree.name, 'Pohon Link');
   assert.equal(tree.description, 'Buat halaman link tree.ppiirlandia.com');
   assert.equal(tree.url, 'https://tree.ppiirlandia.com/');
 });

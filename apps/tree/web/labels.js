@@ -10,7 +10,7 @@
 //   #tree); change it only with a new approval once approved.
 
 export const TEXTS = Object.freeze({
-  title: 'Halaman Link',
+  title: 'Pohon Link', // the app's name, from the IT lead (task #tree)
   which: 'Halaman yang diedit',
   personal: 'Halaman pribadi',
   handle: 'Handle',
