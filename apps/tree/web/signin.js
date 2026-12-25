@@ -1,0 +1,238 @@
+// Sign-in for PPI's member apps: the platform dashboard and account pages,
+// the QR app, the IT panel, the link shortener and the link pages. The same
+// file is in apps/platform/web, apps/qr/web, apps/it/web, apps/shortlink/web
+// and apps/tree/web; each app's tests/unit/signin.test.js checks that the
+// copies are identical, so change all five together.
+// How it works and why: apps/platform/docs/sign-in.md.
+//
+//  - No offline_access. The apps ask for openid, profile and their own
+//    scopes only. Logto still gives a refresh token
+//    (alwaysIssueRefreshToken, apps/sso/config/logto.yaml), but that token
+//    belongs to the member's Logto session: signing out of any PPI app ends
+//    it for every app.
+//  - Not signed in: the page goes straight to Logto, without a button. With
+//    an active Logto session, Logto sends the member back at once, to the
+//    page they opened.
+//  - When a page opens, and when its tab comes back into view, the page asks
+//    Logto for a new access token. If Logto refuses (the session ended), the
+//    local tokens are deleted and the member signs in again. If Logto cannot
+//    be reached, nothing is deleted.
+//  - A token without the app's permission: one more sign-in, with prompt
+//    consent, before the page says the app is not available.
+//
+// Browser storage (privacy notice v1.6, section 9: needed for sign-in):
+//   sessionStorage <key>        {page, at, consentAt}: the page to open
+//                               after the sign-in, and when this tab last
+//                               went to Logto (so a sign-in that cannot
+//                               finish never loops)
+//   localStorage   <scopesKey>  the scopes asked for at sign-in
+// Plus the Logto SDK's own keys ("logto:<app ID>:…").
+
+/** No automatic sign-in, and no second consent sign-in, within this time
+ * of the last one in the same tab. */
+export const GUARD_MS = 60_000;
+/** A tab coming back into view checks the session at most this often. */
+export const CHECK_EVERY_MS = 60_000;
+
+/** The scopes an app asks for: openid and profile (the ID token and the
+ * member's name), then its own. Never offline_access. */
+export function scopesFor(own) {
+  return [...new Set(['openid', 'profile', ...own])];
+}
+
+/** Settings for `new LogtoClient()`: the SDK must not add offline_access. */
+export function clientConfig({ endpoint, appId, resources, scopes }) {
+  return {
+    endpoint,
+    appId,
+    ...(resources ? { resources } : {}),
+    scopes: scopesFor(scopes),
+    includeReservedScopes: false,
+  };
+}
+
+/**
+ * True when Logto refused the tokens: the session ended (signed out, or
+ * expired), or there is no refresh token. False for anything else, such as
+ * no network, a cold start or an SSO error: then the member is not signed
+ * out.
+ */
+export function sessionEnded(error) {
+  if (!error || typeof error !== 'object') return false;
+  if (error.name === 'LogtoClientError') return error.code === 'not_authenticated';
+  if (error.name === 'LogtoRequestError') {
+    const status = error.cause?.status;
+    return status === 400 || status === 401;
+  }
+  if (error.name === 'LogtoError' && error.code === 'unexpected_response_error') {
+    const code = error.data?.error;
+    return code === 'invalid_grant' || code === 'invalid_token';
+  }
+  return false;
+}
+
+/** The page to open after the sign-in: a path on this site, or `fallback`. */
+export function safePage(page, { origin, fallback, callbackPath, allowed = () => true }) {
+  if (typeof page !== 'string' || !page.startsWith('/') || page.startsWith('//') || page.includes('\\')) return fallback;
+  let url;
+  try {
+    url = new URL(page, origin);
+  } catch {
+    return fallback;
+  }
+  if (url.origin !== origin || url.pathname === callbackPath || !allowed(url.pathname)) return fallback;
+  return `${url.pathname}${url.search}`;
+}
+
+function readState(storage, key) {
+  try {
+    const value = JSON.parse(storage.getItem(key));
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeState(storage, key, value) {
+  try {
+    if (Object.keys(value).length === 0) storage.removeItem(key);
+    else storage.setItem(key, JSON.stringify(value));
+  } catch {
+    // storage blocked: the Logto SDK cannot sign in either, and says so
+  }
+}
+
+const recent = (time, now) => typeof time === 'number' && now >= time && now - time < GUARD_MS;
+
+/**
+ * One app's sign-in.
+ *   client        the LogtoClient, made with clientConfig()
+ *   key           its sessionStorage key, like "ppi-qr:signin"
+ *   scopesKey     its localStorage key, like "ppi-qr:scopes"
+ *   scopes        the app's own scopes (as given to clientConfig)
+ *   callbackPath  like "/callback"
+ *   extraParams   extra sign-in parameters (the IT panel's acr_values)
+ */
+export function createSignIn({
+  client, key, scopesKey, scopes, callbackPath, extraParams, win = globalThis.window, now = () => Date.now(),
+}) {
+  const wanted = scopesFor(scopes).join(' ');
+  const session = () => readState(win.sessionStorage, key);
+  const update = (changes) => {
+    const next = { ...session(), ...changes };
+    for (const [k, v] of Object.entries(next)) if (v === undefined) delete next[k];
+    writeState(win.sessionStorage, key, next);
+  };
+  let lastCheck = now();
+
+  /** Goes to Logto. `prompt`: Logto's prompt (the SDK's default is consent). */
+  async function start({ prompt, consent = false } = {}) {
+    const { pathname, search } = win.location;
+    update({
+      page: pathname === callbackPath ? undefined : `${pathname}${search}`,
+      at: now(),
+      ...(consent ? { consentAt: now() } : {}),
+    });
+    try {
+      win.localStorage.setItem(scopesKey, wanted);
+    } catch {
+      // storage blocked: the next visit signs in again
+    }
+    await client.signIn({
+      redirectUri: `${win.location.origin}${callbackPath}`,
+      ...(prompt ? { prompt } : {}),
+      ...(extraParams ? { extraParams } : {}),
+    });
+  }
+
+  /** Asks Logto for a new access token, so a session ended in another app
+   * shows at once. { token } | { ended: true } (tokens deleted) |
+   * { unavailable: true } (Logto not reached; nothing deleted). */
+  async function check(resource) {
+    lastCheck = now();
+    try {
+      await client.clearAccessToken();
+      return { token: await client.getAccessToken(resource) };
+    } catch (error) {
+      if (!sessionEnded(error)) return { unavailable: true };
+      await client.clearAllTokens();
+      return { ended: true };
+    }
+  }
+
+  return {
+    wanted,
+    start,
+
+    /** Goes to Logto without asking, unless this tab already did so less
+     * than GUARD_MS ago and did not get in. Then false: the page shows a
+     * message and its sign-in button (start() on click). */
+    async auto() {
+      if (recent(session().at, now())) return false;
+      await start();
+      return true;
+    },
+
+    /** On the callback page: finishes the sign-in (throws if it failed) and
+     * opens the page the member came from (`allowed` pages only). */
+    async callback({ fallback = '/', allowed } = {}) {
+      const { page } = session();
+      update({ page: undefined });
+      await client.handleSignInCallback(win.location.href);
+      win.location.replace(safePage(page, { origin: win.location.origin, fallback, callbackPath, allowed }));
+    },
+
+    /** True when the member must sign in: no tokens, or tokens from a sign-in
+     * that asked for other scopes (those are deleted). */
+    async needsSignIn() {
+      if (!(await client.isAuthenticated())) return true;
+      let saved = null;
+      try {
+        saved = win.localStorage.getItem(scopesKey);
+      } catch {
+        // storage blocked: treated as not saved
+      }
+      if (saved === wanted) return false;
+      await client.clearAllTokens();
+      return true;
+    },
+
+    check,
+
+    /** The token lacks the app's permission: signs in once more with prompt
+     * consent, so Logto adds missing permissions to its grant. False when
+     * this tab already tried less than GUARD_MS ago: the page then says the
+     * app is not available. */
+    async retry() {
+      if (recent(session().consentAt, now())) return false;
+      await start({ prompt: 'consent', consent: true });
+      return true;
+    },
+
+    /** The page works: forget this tab's sign-in times. */
+    done() {
+      writeState(win.sessionStorage, key, {});
+    },
+
+    /** Sign-out: deletes this module's two keys (the SDK deletes its own). */
+    forget() {
+      writeState(win.sessionStorage, key, {});
+      try {
+        win.localStorage.removeItem(scopesKey);
+      } catch {
+        // storage blocked: nothing was kept
+      }
+    },
+
+    /** When the tab comes back into view (at most every CHECK_EVERY_MS),
+     * checks the session; calls onEnded() if it ended. */
+    watch(resource, onEnded) {
+      win.document.addEventListener('visibilitychange', () => {
+        if (win.document.visibilityState !== 'visible' || now() - lastCheck < CHECK_EVERY_MS) return;
+        check(resource).then((result) => {
+          if (result.ended) onEnded();
+        }, () => {});
+      });
+    },
+  };
+}

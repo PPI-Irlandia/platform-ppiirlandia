@@ -393,8 +393,8 @@ describe('short links (#shortlink)', () => {
     assert.equal(store.tables.links.get('rapat-umum').disabledReason, null);
     const rows = store.tables.changes.map(({ id, at, ...rest }) => rest);
     assert.deepEqual(rows, [
-      { actorId: ME, userId: null, action: 'disable_link', field: null, oldValue: null, newValue: null, linkCode: 'rapat-umum' },
-      { actorId: ME, userId: null, action: 'enable_link', field: null, oldValue: null, newValue: null, linkCode: 'rapat-umum' },
+      { actorId: ME, userId: null, action: 'disable_link', field: null, oldValue: null, newValue: null, linkCode: 'rapat-umum', treeName: null },
+      { actorId: ME, userId: null, action: 'enable_link', field: null, oldValue: null, newValue: null, linkCode: 'rapat-umum', treeName: null },
     ]);
     assert.ok(!JSON.stringify(store.tables.changes).includes('Spam'), 'the reason is not in the change log');
     const [newest] = await panel.changes();
@@ -449,6 +449,219 @@ describe('short links (#shortlink)', () => {
     store.commitFails = true;
     assert.deepEqual(await panel.linkStatus(ME, { disable: true, reason: 'Spam', items: [{ code: 'rapat-umum' }] }), [{ code: 'rapat-umum', result: 'failed' }]);
     assert.equal(store.tables.links.get('rapat-umum').disabledAt, null);
+    assert.equal(store.tables.changes.length, 0);
+  });
+});
+
+describe('tree pages and reserved names (#tree)', () => {
+  // Made-up accounts: an owner with a members row, an org assignee with a
+  // member role but no members row, and an account without any role.
+  function withTree() {
+    const ctx = setup();
+    ctx.logto.add('fake-owner01', { name: 'Fake Sari', email: 'sari@example.com', roles: ['student'] });
+    ctx.store.member('fake-owner01');
+    ctx.logto.add('fake-board01', { name: 'Fake Budi', email: 'budi@example.com', roles: ['board'] });
+    ctx.logto.add('fake-norole1', { name: 'Fake Tanpa', email: 'tanpa@example.com' });
+    ctx.store.treePage('fake-sari', { kind: 'personal', ownerId: 'fake-owner01', links: 3 });
+    ctx.store.treePage('fake-ppi-tcd', { kind: 'org', assigneeId: 'fake-board01', displayName: 'PPI Trinity' });
+    ctx.store.treePage('fake-ppi-ucd', { kind: 'org', assigneeId: null });
+    ctx.store.treeName('fake-kosong'); // reserved, no assignee, no page
+    ctx.store.treeName('fake-dipegang', { assigneeId: 'fake-owner01' });
+    ctx.store.treeName('admin', { kind: 'system' });
+    ctx.store.treeName('fake-lama', { kind: 'old', ownerId: 'fake-owner01', blockedUntil: '2027-03-01' });
+    return ctx;
+  }
+  const logRows = (store) => store.tables.changes.map(({ id, at, ...rest }) => rest);
+
+  test('pages: newest first, kind, link count, the owner (personal) or assignee (org) with name and email', async () => {
+    const { panel } = withTree();
+    const list = await panel.treePages('');
+    assert.deepEqual(list.map((p) => p.name), ['fake-ppi-ucd', 'fake-ppi-tcd', 'fake-sari']);
+    assert.deepEqual(list.find((p) => p.name === 'fake-sari'), {
+      name: 'fake-sari',
+      kind: 'personal',
+      displayName: 'Halaman fake-sari',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      links: 3,
+      hidden: false,
+      hiddenAt: null,
+      hiddenReason: null,
+      personName: 'Fake Sari',
+      personEmail: 'sari@example.com',
+      personMissing: false,
+    });
+    const tcd = list.find((p) => p.name === 'fake-ppi-tcd');
+    assert.deepEqual([tcd.kind, tcd.personName, tcd.personEmail], ['org', 'Fake Budi', 'budi@example.com']);
+    assert.equal(list.find((p) => p.name === 'fake-ppi-ucd').personMissing, true);
+    for (const p of list) assert.ok(!('ownerId' in p) && !('assigneeId' in p), 'the page never gets an account ID');
+  });
+
+  test('pages: search by part of the name or the display name, any case', async () => {
+    const { panel } = withTree();
+    assert.deepEqual((await panel.treePages('SARI')).map((p) => p.name), ['fake-sari']);
+    assert.deepEqual((await panel.treePages('trinity')).map((p) => p.name), ['fake-ppi-tcd']);
+    assert.deepEqual(await panel.treePages('tidak-ada'), []);
+  });
+
+  test('hide with a reason, then show again: logged with the tree name and the owner (members row)', async () => {
+    const { panel, store } = withTree();
+    assert.deepEqual(await panel.pageStatus(ME, { hide: true, reason: '  Konten penipuan  ', items: [{ name: 'fake-sari' }] }),
+      [{ name: 'fake-sari', result: 'ok' }]);
+    const p = store.tables.pages.get('fake-sari');
+    assert.equal(p.hiddenReason, 'Konten penipuan');
+    assert.notEqual(p.hiddenAt, null);
+    assert.equal(p.displayName, 'Halaman fake-sari', 'the content never changes');
+    assert.deepEqual(await panel.pageStatus(ME, { hide: false, items: [{ name: 'fake-sari' }] }), [{ name: 'fake-sari', result: 'ok' }]);
+    assert.equal(store.tables.pages.get('fake-sari').hiddenAt, null);
+    assert.equal(store.tables.pages.get('fake-sari').hiddenReason, null);
+    const row = (action) => ({ actorId: ME, userId: 'fake-owner01', action, field: null, oldValue: null, newValue: null, linkCode: null, treeName: 'fake-sari' });
+    assert.deepEqual(logRows(store), [row('hide_page'), row('unhide_page')]);
+    assert.ok(!JSON.stringify(store.tables.changes).includes('penipuan'), 'the reason is not in the change log');
+    const [newest] = await panel.changes();
+    assert.equal(newest.treeName, 'fake-sari');
+    assert.equal(newest.member, 'Fake Sari');
+  });
+
+  test('an org page: the assignee without a members row is not named in the log', async () => {
+    const { panel, store } = withTree();
+    assert.deepEqual(await panel.pageStatus(ME, { hide: true, reason: 'Spam', items: [{ name: 'fake-ppi-tcd' }, { name: 'fake-ppi-ucd' }] }),
+      [{ name: 'fake-ppi-tcd', result: 'ok' }, { name: 'fake-ppi-ucd', result: 'ok' }]);
+    assert.deepEqual(logRows(store).map((r) => [r.action, r.treeName, r.userId]), [['hide_page', 'fake-ppi-tcd', null], ['hide_page', 'fake-ppi-ucd', null]]);
+  });
+
+  test('pages: already as asked is unchanged; unknown is not found; nothing logged', async () => {
+    const { panel, store } = withTree();
+    assert.deepEqual(await panel.pageStatus(ME, { hide: false, items: [{ name: 'fake-sari' }] }), [{ name: 'fake-sari', result: 'unchanged' }]);
+    assert.deepEqual(await panel.pageStatus(ME, { hide: true, reason: 'Spam', items: [{ name: 'fake-kosong' }, { name: 'tidak-ada' }] }),
+      [{ name: 'fake-kosong', result: 'page_not_found' }, { name: 'tidak-ada', result: 'page_not_found' }]);
+    assert.equal(store.tables.changes.length, 0);
+  });
+
+  test('pages: bad names, reasons and bodies are refused; bulk limit', async () => {
+    const { panel, store } = withTree();
+    for (const name of ['Fake-Sari', 'ab', '-abc', 'abc-', 'a'.repeat(31), "x' or 1=1", 42, null]) {
+      assert.deepEqual(await panel.pageStatus(ME, { hide: true, reason: 'Spam', items: [{ name }] }), [{ name: null, result: 'bad_request' }], String(name));
+    }
+    for (const reason of [undefined, null, '', '   ', 'x'.repeat(201), 'baris\nkedua', 5]) {
+      await refused(panel.pageStatus(ME, { hide: true, reason, items: [{ name: 'fake-sari' }] }), 400, 'bad_reason');
+    }
+    await refused(panel.pageStatus(ME, { hide: false, reason: 'Spam', items: [{ name: 'fake-sari' }] }), 400, 'bad_request');
+    await refused(panel.pageStatus(ME, { hide: 'yes', items: [{ name: 'fake-sari' }] }), 400, 'bad_request');
+    await refused(panel.pageStatus(ME, { hide: true, reason: 'Spam', items: [] }), 400, 'bad_request');
+    const many = Array.from({ length: MAX_CHANGES + 1 }, (_, i) => ({ name: `nama${i}` }));
+    await refused(panel.pageStatus(ME, { hide: true, reason: 'Spam', items: many }), 400, 'too_many');
+    assert.equal(store.tables.changes.length, 0);
+    assert.equal(store.tables.pages.get('fake-sari').hiddenAt, null);
+  });
+
+  test('pages: Neon cannot commit: nothing saved, the result says failed', async () => {
+    const { panel, store } = withTree();
+    store.commitFails = true;
+    assert.deepEqual(await panel.pageStatus(ME, { hide: true, reason: 'Spam', items: [{ name: 'fake-sari' }] }), [{ name: 'fake-sari', result: 'failed' }]);
+    assert.equal(store.tables.pages.get('fake-sari').hiddenAt, null);
+    assert.equal(store.tables.changes.length, 0);
+  });
+
+  test('names: reserved first, then system; assignee name and email; whether a page exists; never handles', async () => {
+    const { panel } = withTree();
+    const list = await panel.reservedNames('');
+    assert.deepEqual(list.map((n) => n.name), ['fake-dipegang', 'fake-kosong', 'fake-ppi-tcd', 'fake-ppi-ucd', 'admin']);
+    assert.deepEqual(list.find((n) => n.name === 'fake-dipegang'), {
+      name: 'fake-dipegang', system: false, hasPage: false, createdAt: list.find((n) => n.name === 'fake-dipegang').createdAt, assigned: true, assigneeName: 'Fake Sari', assigneeEmail: 'sari@example.com',
+    });
+    const kosong = list.find((n) => n.name === 'fake-kosong');
+    assert.deepEqual([kosong.assigned, kosong.assigneeName, kosong.hasPage], [false, null, false]);
+    assert.equal(list.find((n) => n.name === 'fake-ppi-tcd').hasPage, true);
+    assert.equal(list.find((n) => n.name === 'admin').system, true);
+    for (const n of list) assert.ok(!('assigneeId' in n), 'the page never gets the assignee ID');
+    assert.deepEqual((await panel.reservedNames('TCD')).map((n) => n.name), ['fake-ppi-tcd']);
+  });
+
+  test('assignees: only accounts with one of the five member roles, by name or email', async () => {
+    const { panel } = withTree();
+    const all = await panel.assignees('');
+    assert.deepEqual(all.map((a) => a.userId).sort(), ['fake-board01', 'fake-owner01', 'itadmin00001']);
+    assert.deepEqual(await panel.assignees('BUDI@'), [{ userId: 'fake-board01', name: 'Fake Budi', email: 'budi@example.com', roles: ['board'] }]);
+    assert.deepEqual(await panel.assignees('tanpa'), [], 'an account without a member role is not offered');
+  });
+
+  test('reserve a name for nobody or for a member; logged with the assignee when they have a members row', async () => {
+    const { panel, store } = withTree();
+    assert.deepEqual(await panel.reserveName(ME, { items: [{ name: 'fake-baru' }, { name: 'fake-baru2', assigneeId: 'fake-owner01' }, { name: 'fake-baru3', assigneeId: 'fake-board01' }] }),
+      [{ name: 'fake-baru', result: 'ok' }, { name: 'fake-baru2', result: 'ok' }, { name: 'fake-baru3', result: 'ok' }]);
+    assert.deepEqual(['fake-baru', 'fake-baru2', 'fake-baru3'].map((n) => [store.tables.names.get(n).kind, store.tables.names.get(n).assigneeId]),
+      [['reserved', null], ['reserved', 'fake-owner01'], ['reserved', 'fake-board01']]);
+    assert.deepEqual(logRows(store).map((r) => [r.action, r.treeName, r.userId, r.field, r.oldValue, r.newValue]), [
+      ['reserve_name', 'fake-baru', null, null, null, null],
+      ['reserve_name', 'fake-baru2', 'fake-owner01', null, null, null],
+      ['reserve_name', 'fake-baru3', null, null, null, null],
+    ]);
+  });
+
+  test('reserve: a taken or system name stays as it is; an account without a member role is refused', async () => {
+    const { panel, store, logto } = withTree();
+    assert.deepEqual(await panel.reserveName(ME, { items: [{ name: 'admin' }, { name: 'fake-sari' }, { name: 'fake-lama' }, { name: 'fake-kosong' }] }), [
+      { name: 'admin', result: 'system_name' }, { name: 'fake-sari', result: 'taken' }, { name: 'fake-lama', result: 'taken' }, { name: 'fake-kosong', result: 'taken' },
+    ]);
+    assert.deepEqual(await panel.reserveName(ME, { items: [{ name: 'fake-baru', assigneeId: 'fake-norole1' }, { name: 'fake-baru2', assigneeId: 'fake-tidakada' }] }),
+      [{ name: 'fake-baru', result: 'no_role' }, { name: 'fake-baru2', result: 'no_role' }]);
+    assert.equal(store.tables.names.has('fake-baru'), false);
+    assert.equal(store.tables.names.get('fake-sari').kind, 'handle');
+    assert.equal(store.tables.changes.length, 0);
+    // The role is checked live in Logto, not from the page.
+    logto.roles.get('fake-norole1').add('alumni');
+    assert.deepEqual(await panel.reserveName(ME, { items: [{ name: 'fake-baru', assigneeId: 'fake-norole1' }] }), [{ name: 'fake-baru', result: 'ok' }]);
+  });
+
+  test('assign, change and take away an assignee; unchanged is not logged', async () => {
+    const { panel, store } = withTree();
+    assert.deepEqual(await panel.assignName(ME, { items: [{ name: 'fake-kosong', assigneeId: 'fake-owner01' }] }), [{ name: 'fake-kosong', result: 'ok' }]);
+    assert.deepEqual(await panel.assignName(ME, { items: [{ name: 'fake-kosong', assigneeId: 'fake-owner01' }] }), [{ name: 'fake-kosong', result: 'unchanged' }]);
+    assert.deepEqual(await panel.assignName(ME, { items: [{ name: 'fake-ppi-tcd', assigneeId: 'fake-owner01' }] }), [{ name: 'fake-ppi-tcd', result: 'ok' }]);
+    assert.deepEqual(await panel.assignName(ME, { items: [{ name: 'fake-kosong', assigneeId: null }] }), [{ name: 'fake-kosong', result: 'ok' }]);
+    assert.equal(store.tables.names.get('fake-kosong').assigneeId, null);
+    assert.equal(store.tables.names.get('fake-ppi-tcd').assigneeId, 'fake-owner01');
+    assert.deepEqual(logRows(store).map((r) => [r.action, r.treeName, r.userId]), [
+      ['assign_name', 'fake-kosong', 'fake-owner01'], ['assign_name', 'fake-ppi-tcd', 'fake-owner01'], ['assign_name', 'fake-kosong', null],
+    ]);
+  });
+
+  test('assign: system names, handles and unknown names are refused; so is an account without a member role', async () => {
+    const { panel, store } = withTree();
+    assert.deepEqual(await panel.assignName(ME, { items: [{ name: 'admin', assigneeId: 'fake-owner01' }, { name: 'fake-sari', assigneeId: 'fake-owner01' }, { name: 'tidak-ada', assigneeId: null }] }), [
+      { name: 'admin', result: 'system_name' }, { name: 'fake-sari', result: 'name_not_found' }, { name: 'tidak-ada', result: 'name_not_found' },
+    ]);
+    assert.deepEqual(await panel.assignName(ME, { items: [{ name: 'fake-kosong', assigneeId: 'fake-norole1' }] }), [{ name: 'fake-kosong', result: 'no_role' }]);
+    assert.equal(store.tables.names.get('fake-kosong').assigneeId, null);
+    assert.equal(store.tables.changes.length, 0);
+  });
+
+  test('unreserve: only a reserved name without a page; logged without a member', async () => {
+    const { panel, store } = withTree();
+    assert.deepEqual(await panel.unreserveName(ME, { items: [{ name: 'fake-dipegang' }, { name: 'fake-ppi-tcd' }, { name: 'admin' }, { name: 'fake-sari' }, { name: 'tidak-ada' }] }), [
+      { name: 'fake-dipegang', result: 'ok' },
+      { name: 'fake-ppi-tcd', result: 'has_page' },
+      { name: 'admin', result: 'system_name' },
+      { name: 'fake-sari', result: 'name_not_found' },
+      { name: 'tidak-ada', result: 'name_not_found' },
+    ]);
+    assert.equal(store.tables.names.has('fake-dipegang'), false);
+    assert.ok(store.tables.names.has('fake-ppi-tcd') && store.tables.names.has('admin') && store.tables.names.has('fake-sari'));
+    assert.deepEqual(logRows(store), [{ actorId: ME, userId: null, action: 'unreserve_name', field: null, oldValue: null, newValue: null, linkCode: null, treeName: 'fake-dipegang' }]);
+  });
+
+  test('names: bad items and bodies are refused; bulk limit; a failed commit saves nothing', async () => {
+    const { panel, store } = withTree();
+    for (const item of [{ name: 'Fake-Baru' }, { name: 'ab' }, { name: 'fake-baru', assigneeId: "x' or 1=1" }, { name: 'fake-baru', assigneeId: 5 }, null]) {
+      assert.deepEqual(await panel.reserveName(ME, { items: [item] }), [{ name: null, result: 'bad_request' }], JSON.stringify(item));
+    }
+    assert.deepEqual(await panel.unreserveName(ME, { items: [{ name: 'fake-kosong', assigneeId: null }] }), [{ name: null, result: 'bad_request' }]);
+    await refused(panel.reserveName(ME, {}), 400, 'bad_request');
+    const many = Array.from({ length: MAX_CHANGES + 1 }, (_, i) => ({ name: `nama${i}` }));
+    for (const action of ['reserveName', 'assignName', 'unreserveName']) await refused(panel[action](ME, { items: many }), 400, 'too_many');
+    store.commitFails = true;
+    assert.deepEqual(await panel.reserveName(ME, { items: [{ name: 'fake-baru' }] }), [{ name: 'fake-baru', result: 'failed' }]);
+    assert.equal(store.tables.names.has('fake-baru'), false);
     assert.equal(store.tables.changes.length, 0);
   });
 });

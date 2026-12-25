@@ -136,6 +136,33 @@ export const TARGETS = [
       '.github/workflows/shortlink-deploy.yml',
     ],
   },
+  {
+    id: 'tree',
+    output: 'tree',
+    label: 'Tree pages (tree-deploy)',
+    include: [
+      'apps/tree/Dockerfile',
+      'apps/tree/.dockerignore',
+      'apps/tree/package.json',
+      'apps/tree/package-lock.json',
+      'apps/tree/server/**',
+      'apps/tree/web/**',
+      'apps/tree/deploy/**',
+      'assets/brand/ppi-8bit-sky-blue.svg', // favicon
+      // The 10 page logos a member picks from (tile colours).
+      'assets/brand/ppi-8bit-coral.svg',
+      'assets/brand/ppi-8bit-tangerine.svg',
+      'assets/brand/ppi-8bit-sunshine.svg',
+      'assets/brand/ppi-8bit-lime.svg',
+      'assets/brand/ppi-8bit-mint.svg',
+      'assets/brand/ppi-8bit-teal.svg',
+      'assets/brand/ppi-8bit-indigo.svg',
+      'assets/brand/ppi-8bit-violet.svg',
+      'assets/brand/ppi-8bit-magenta.svg',
+      'assets/brand/ppi-8bit-pink.svg',
+      '.github/workflows/tree-deploy.yml',
+    ],
+  },
 ];
 
 const IDS = TARGETS.map((t) => t.id);

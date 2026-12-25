@@ -13,6 +13,7 @@ on:
       - "apps/sso/sql/ppi-members.sql"
       - "apps/sso/sql/it-panel.sql"
       - "apps/sso/sql/shortlink.sql"
+      - "apps/sso/sql/tree.sql"
       - "apps/sso/deploy/**"
       - ".github/workflows/it-*.yml"
   schedule:

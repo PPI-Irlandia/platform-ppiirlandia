@@ -24,6 +24,11 @@ before(async () => {
   fake.store.member('newbie000001');
   fake.logto.add('creator00001', { name: 'Fake Sari', email: 'sari@example.com' });
   fake.store.link('rapat-umum', { creatorId: 'creator00001', target: 'https://example.com/agenda-rapat' });
+  fake.logto.add('fake-owner01', { name: 'Fake Dewi', email: 'dewi@example.com', roles: ['alumni'] });
+  fake.store.member('fake-owner01');
+  fake.store.treePage('fake-dewi', { kind: 'personal', ownerId: 'fake-owner01', displayName: 'Dewi Fiktif' });
+  fake.store.treeName('fake-ppi');
+  fake.store.treeName('admin', { kind: 'system' });
   server = startServer({ settings: SETTINGS, panel: fake.panel, files, log: (event, fields) => logged.push({ event, ...fields }) });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -78,7 +83,7 @@ test('unknown paths 404, wrong methods 405, plain http redirects', async () => {
 });
 
 test('every /api route needs a token, even unknown ones', async () => {
-  for (const path of ['/api/session', '/api/pending', '/api/members', '/api/corrections', '/api/changes', '/api/links', '/api/nothing']) {
+  for (const path of ['/api/session', '/api/pending', '/api/members', '/api/corrections', '/api/changes', '/api/links', '/api/tree-pages', '/api/tree-names', '/api/assignees', '/api/nothing']) {
     const res = await fetch(base + path);
     assert.equal(res.status, 401, path);
     assert.equal(res.headers.get('www-authenticate'), 'Bearer');
@@ -87,6 +92,10 @@ test('every /api route needs a token, even unknown ones', async () => {
   assert.equal(res.status, 401);
   const link = await fetch(`${base}/api/link-status`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   assert.equal(link.status, 401);
+  for (const path of ['/api/page-status', '/api/reserve-name', '/api/assign-name', '/api/unreserve-name']) {
+    const tree = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    assert.equal(tree.status, 401, path);
+  }
 });
 
 test('short links: IT only, GET for the list, POST for changes', async () => {
@@ -183,4 +192,61 @@ test('more than 10 at once is refused', async () => {
   const res = await post('/api/approve', { role: 'student', items });
   assert.equal(res.status, 400);
   assert.deepEqual(await res.json(), { error: 'too_many' });
+});
+
+test('tree: IT only, GET for the lists, POST for changes', async () => {
+  fake.logto.add('student00002', { roles: ['student'], totp: true });
+  const notIt = { authorization: `Bearer ${await token('student00002')}` };
+  for (const path of ['/api/tree-pages', '/api/tree-names', '/api/assignees']) {
+    assert.equal((await fetch(base + path, { headers: notIt })).status, 403, path);
+    assert.equal((await fetch(base + path, { method: 'POST', headers: await auth() })).status, 405, path);
+  }
+  const refusedChange = await fetch(`${base}/api/page-status`, {
+    method: 'POST',
+    headers: { ...notIt, 'content-type': 'application/json', origin: SETTINGS.publicUrl },
+    body: JSON.stringify({ hide: true, reason: 'Spam', items: [{ name: 'fake-dewi' }] }),
+  });
+  assert.equal(refusedChange.status, 403);
+  assert.equal(fake.store.tables.pages.get('fake-dewi').hiddenAt, null);
+  assert.equal((await fetch(`${base}/api/reserve-name`, { headers: await auth() })).status, 405);
+  assert.equal((await post('/api/reserve-name', { items: [{ name: 'fake-jahat' }] }, { origin: 'https://evil.example.com' })).status, 403);
+  assert.equal(fake.store.tables.names.has('fake-jahat'), false);
+});
+
+test('tree through the API: hide, show, reserve, assign, unreserve; the log has no names, IDs or reasons', async () => {
+  const headers = await auth();
+  const { pages } = await (await fetch(`${base}/api/tree-pages?q=FIKTIF`, { headers })).json();
+  assert.deepEqual(pages.map((p) => [p.name, p.kind, p.personName, p.personEmail, p.links]), [['fake-dewi', 'personal', 'Fake Dewi', 'dewi@example.com', 0]]);
+  const bad = await post('/api/page-status', { hide: true, reason: '', items: [{ name: 'fake-dewi' }] });
+  assert.equal(bad.status, 400);
+  assert.deepEqual(await bad.json(), { error: 'bad_reason' });
+  assert.deepEqual(await (await post('/api/page-status', { hide: true, reason: 'Penipuan berhadiah', items: [{ name: 'fake-dewi' }] })).json(),
+    { results: [{ name: 'fake-dewi', result: 'ok' }] });
+  const [hidden] = (await (await fetch(`${base}/api/tree-pages`, { headers })).json()).pages;
+  assert.deepEqual([hidden.hidden, hidden.hiddenReason], [true, 'Penipuan berhadiah']);
+  assert.deepEqual(await (await post('/api/page-status', { hide: false, items: [{ name: 'fake-dewi' }] })).json(), { results: [{ name: 'fake-dewi', result: 'ok' }] });
+
+  const { assignees } = await (await fetch(`${base}/api/assignees?q=dewi`, { headers })).json();
+  assert.deepEqual(assignees, [{ userId: 'fake-owner01', name: 'Fake Dewi', email: 'dewi@example.com', roles: ['alumni'] }]);
+  assert.deepEqual(await (await post('/api/reserve-name', { items: [{ name: 'fake-ppi-baru', assigneeId: 'fake-owner01' }, { name: 'admin' }] })).json(),
+    { results: [{ name: 'fake-ppi-baru', result: 'ok' }, { name: 'admin', result: 'system_name' }] });
+  assert.deepEqual(await (await post('/api/assign-name', { items: [{ name: 'fake-ppi', assigneeId: 'fake-owner01' }] })).json(), { results: [{ name: 'fake-ppi', result: 'ok' }] });
+  assert.deepEqual(await (await post('/api/unreserve-name', { items: [{ name: 'fake-ppi-baru' }] })).json(), { results: [{ name: 'fake-ppi-baru', result: 'ok' }] });
+  const { names } = await (await fetch(`${base}/api/tree-names`, { headers })).json();
+  assert.deepEqual(names.map((n) => [n.name, n.system, n.assigneeName]), [['fake-ppi', false, 'Fake Dewi'], ['admin', true, null]]);
+
+  const { changes } = await (await fetch(`${base}/api/changes`, { headers })).json();
+  assert.deepEqual(changes.slice(0, 5).map((r) => [r.action, r.treeName, r.userId]), [
+    ['unreserve_name', 'fake-ppi-baru', null],
+    ['assign_name', 'fake-ppi', 'fake-owner01'],
+    ['reserve_name', 'fake-ppi-baru', 'fake-owner01'],
+    ['unhide_page', 'fake-dewi', 'fake-owner01'],
+    ['hide_page', 'fake-dewi', 'fake-owner01'],
+  ]);
+  for (const action of ['pageStatus', 'reserveName', 'assignName', 'unreserveName']) {
+    assert.ok(logged.some((e) => e.event === 'panel_change' && e.action === action), action);
+  }
+  for (const secret of ['fake-dewi', 'fake-ppi', 'Penipuan', 'fake-owner01', 'dewi@example.com', 'Dewi']) {
+    assert.ok(!JSON.stringify(logged).includes(secret), `no ${secret} in the log`);
+  }
 });

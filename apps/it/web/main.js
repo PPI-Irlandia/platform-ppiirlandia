@@ -18,11 +18,14 @@
 import LogtoClient from '@logto/browser';
 
 import {
-  ACCEPT_CONFIRM, ALL, BUTTONS, COLUMNS, EMPTY, HEADINGS, INTROS, MANUAL_BADGE, MAX_CHANGES, MESSAGES, OUTSIDE_LIST,
-  PANEL_ROLES, REASON_HELP, REFUSE_CONFIRM, TABS, TYPE_LABELS,
-  actionLabel, approveConfirm, bulkRoleText, clicksText, disableConfirm, enableConfirm, failureText, fieldLabel,
-  formatDate, formatDateTime, formatMonth, levelLabel, linkLogText, linkStatusText, programmeLabel, reasonOk,
-  resultText, roleLabel, rolesText, selectedText, shortLink, statusLabel, tabText, typeLabel, valueText,
+  ACCEPT_CONFIRM, ALL, BUTTONS, COLUMNS, EMPTY, HEADINGS, INTROS, MANUAL_BADGE, MAX_CHANGES, MESSAGES, NAME_KIND_LABELS,
+  NO_ASSIGNEE, NO_ORG_ASSIGNEE, NO_PAGE, NOT_APPLICABLE, OUTSIDE_LIST, PAGE_EXISTS, PANEL_ROLES, REASON_HELP,
+  REFUSE_CONFIRM, TABS, TYPE_LABELS,
+  actionLabel, approveConfirm, assignConfirm, assigneeHeading, bulkRoleText, clicksText, disableConfirm, enableConfirm,
+  failureText, fieldLabel, formatDate, formatDateTime, formatMonth, hideConfirm, levelLabel, linkLogText,
+  linkStatusText, nameOk, pageKindLabel, pageStatusText, personText, programmeLabel, reasonOk, reserveConfirm,
+  resultText, roleLabel, rolesText, selectedText, shortLink, statusLabel, tabText, treeLogText, treePage, typeLabel,
+  unhideConfirm, unreserveConfirm, valueText,
 } from './labels.js';
 import { clientConfig, createSignIn, sessionEnded } from './signin.js';
 
@@ -84,6 +87,17 @@ const state = {
   openMember: null,
   links: [],
   linkSearch: '',
+  treePages: [],
+  pageSearch: '',
+  treeNames: [],
+  nameSearch: '',
+  // The "Nama dicadangkan" form: a new name (nameTarget null) or a new
+  // assignee for nameTarget. assigneeId '' is nobody.
+  nameTarget: null,
+  newName: '',
+  assignees: [],
+  assigneeSearch: '',
+  assigneeId: '',
 };
 
 let client;
@@ -206,14 +220,14 @@ function confirmDialog(text, yesLabel) {
   });
 }
 
-/** Asks for a disable reason. Resolves with the trimmed reason, or null
- * when IT cancels. The server checks the reason again. */
-function reasonDialog(text, yesLabel) {
+/** Asks for a disable (or hide) reason. Resolves with the trimmed reason,
+ * or null when IT cancels. The server checks the reason again. */
+function reasonDialog(text, yesLabel, { label = HEADINGS.reason, needed = MESSAGES.reasonNeeded } = {}) {
   const dialog = byId('reason');
   const input = byId('reason-input');
   const error = byId('reason-error');
   byId('reason-text').textContent = text;
-  byId('reason-label').textContent = HEADINGS.reason;
+  byId('reason-label').textContent = label;
   byId('reason-help').textContent = REASON_HELP;
   error.textContent = '';
   error.hidden = true;
@@ -235,7 +249,7 @@ function reasonDialog(text, yesLabel) {
     yes.onclick = () => {
       const reason = reasonOk(input.value);
       if (reason === null) {
-        error.textContent = MESSAGES.reasonNeeded;
+        error.textContent = needed;
         error.hidden = false;
         input.focus();
         return;
@@ -491,7 +505,9 @@ function renderChanges() {
       h('td', {}, formatDateTime(r.at)),
       h('td', {}, r.actor ?? MESSAGES.deletedAccount),
       h('td', {}, actionLabel(r.action)),
-      h('td', {}, r.linkCode ? linkLogText(r.linkCode) : r.userId === null || r.member === null ? MESSAGES.deletedAccount : r.member),
+      h('td', {}, r.linkCode ? linkLogText(r.linkCode)
+        : r.treeName ? treeLogText(r.treeName, r.member)
+          : r.userId === null || r.member === null ? MESSAGES.deletedAccount : r.member),
       h('td', {}, r.field ? fieldLabel(r.field) : '—'),
       h('td', {}, valueText(r.field, r.oldValue)),
       h('td', {}, valueText(r.field, r.newValue))))),
@@ -551,8 +567,182 @@ function renderLinks() {
   return body;
 }
 
+/** A search form that keeps its text in state[key] and reloads. */
+function searchForm(key, placeholder, reload) {
+  const input = h('input', { type: 'search', name: 'q', placeholder, 'aria-label': placeholder, maxlength: '100', value: state[key] });
+  return h('form', {
+    class: 'search',
+    role: 'search',
+    onsubmit: async (event) => {
+      event.preventDefault();
+      state[key] = input.value.trim();
+      await reload().catch(handleLoadError);
+      render();
+    },
+  }, input, h('button', { type: 'submit', disabled: state.busy }, BUTTONS.search));
+}
+
+function renderTreePages() {
+  const setHidden = async (p, hide) => {
+    let body;
+    if (hide) {
+      const reason = await reasonDialog(hideConfirm(p.name), BUTTONS.hidePage, { label: HEADINGS.hideReason, needed: MESSAGES.hideReasonNeeded });
+      if (reason === null) return;
+      body = { hide: true, reason, items: [{ name: p.name }] };
+    } else {
+      if (!(await confirmDialog(unhideConfirm(p.name), BUTTONS.unhidePage))) return;
+      body = { hide: false, items: [{ name: p.name }] };
+    }
+    await change('/api/page-status', body);
+    render();
+  };
+  const body = [h('p', { class: 'intro' }, INTROS.treePages), searchForm('pageSearch', BUTTONS.searchPages, loadTreePages)];
+  if (!state.treePages.length) {
+    body.push(h('p', { class: 'empty' }, EMPTY.treePages));
+    return body;
+  }
+  // Shown as text, never as a link: IT reads the name before anyone opens it.
+  body.push(table([...COLUMNS.treePages, ''], state.treePages.map((p) => h('tr', {},
+    h('td', {}, treePage(p.name)),
+    h('td', {}, p.displayName),
+    h('td', {}, pageKindLabel(p.kind)),
+    h('td', {}, p.personMissing
+      ? (p.kind === 'org' ? NO_ORG_ASSIGNEE : MESSAGES.deletedAccount)
+      : [p.personName ?? '—', h('div', { class: 'muted' }, p.personEmail ?? '—')]),
+    h('td', {}, clicksText(p.links)),
+    h('td', {}, formatDate(p.createdAt)),
+    h('td', {}, pageStatusText(p)),
+    h('td', { class: 'row-actions' }, h('button', {
+      type: 'button',
+      class: p.hidden ? null : 'primary',
+      'data-focus': `page-${p.name}`,
+      disabled: state.busy,
+      onclick: () => setHidden(p, !p.hidden),
+    }, p.hidden ? BUTTONS.unhidePage : BUTTONS.hidePage))))));
+  return body;
+}
+
+/** The form under the reserved names: a new name, or a new assignee for
+ * state.nameTarget. Only accounts the server lists (a member role) can be
+ * picked; the server checks the role again. */
+function nameForm() {
+  const target = state.nameTarget;
+  const picked = state.assignees.find((a) => a.userId === state.assigneeId) ?? null;
+  const error = h('p', { class: 'notice error', role: 'alert', hidden: true });
+  const nameInput = target ? null : h('input', {
+    type: 'text',
+    id: 'new-name',
+    maxlength: '30',
+    autocomplete: 'off',
+    spellcheck: 'false',
+    value: state.newName,
+    oninput: (event) => { state.newName = event.target.value; },
+  });
+  const search = h('input', {
+    type: 'search',
+    placeholder: BUTTONS.searchAssignees,
+    'aria-label': BUTTONS.searchAssignees,
+    maxlength: '100',
+    value: state.assigneeSearch,
+    oninput: (event) => { state.assigneeSearch = event.target.value; },
+    onkeydown: (event) => { if (event.key === 'Enter') { event.preventDefault(); findAssignees(); } },
+  });
+  const findAssignees = async () => {
+    state.assigneeSearch = search.value.trim();
+    await loadAssignees().catch(handleLoadError);
+    render();
+  };
+  const select = h('select', {
+    id: 'assignee',
+    value: state.assigneeId,
+    onchange: (event) => { state.assigneeId = event.target.value; },
+  }, h('option', { value: '' }, NO_ASSIGNEE),
+  ...state.assignees.map((a) => h('option', { value: a.userId, selected: a.userId === state.assigneeId }, `${personText(a)}, ${rolesText(a.roles)}`)));
+  const save = async () => {
+    const assigneeId = state.assigneeId || null;
+    const who = picked ? personText(picked) : null;
+    if (target) {
+      if (!(await confirmDialog(assignConfirm(target, who), BUTTONS.changeAssignee))) return;
+      const results = await change('/api/assign-name', { items: [{ name: target, assigneeId }] });
+      if (results?.[0]?.result === 'ok' || results?.[0]?.result === 'unchanged') closeForm();
+    } else {
+      const name = nameOk(state.newName);
+      if (name === null) {
+        error.textContent = MESSAGES.badName;
+        error.hidden = false;
+        nameInput.focus();
+        return;
+      }
+      if (!(await confirmDialog(reserveConfirm(name, who), BUTTONS.reserveName))) return;
+      const results = await change('/api/reserve-name', { items: [{ name, assigneeId }] });
+      if (results?.[0]?.result === 'ok') closeForm();
+    }
+    render();
+  };
+  return h('fieldset', { class: 'detail' },
+    h('legend', {}, target ? assigneeHeading(target) : HEADINGS.newName),
+    nameInput ? h('label', { for: 'new-name' }, HEADINGS.name, ' ', nameInput) : null,
+    h('div', { class: 'search' }, search, h('button', { type: 'button', disabled: state.busy, onclick: findAssignees }, BUTTONS.search)),
+    h('label', { for: 'assignee' }, HEADINGS.assignee, ' ', select),
+    error,
+    h('div', { class: 'actions' },
+      h('button', { type: 'button', class: 'primary', disabled: state.busy, onclick: save }, target ? BUTTONS.changeAssignee : BUTTONS.reserveName),
+      target ? h('button', { type: 'button', disabled: state.busy, onclick: () => { closeForm(); render(); } }, MESSAGES.cancel) : null));
+}
+
+function closeForm() {
+  state.nameTarget = null;
+  state.newName = '';
+  state.assigneeId = '';
+}
+
+function renderTreeNames() {
+  const unreserve = async (n) => {
+    if (!(await confirmDialog(unreserveConfirm(n.name), BUTTONS.unreserveName))) return;
+    await change('/api/unreserve-name', { items: [{ name: n.name }] });
+    render();
+  };
+  const body = [h('p', { class: 'intro' }, INTROS.treeNames), searchForm('nameSearch', BUTTONS.searchNames, loadTreeNames), nameForm()];
+  if (!state.treeNames.length) {
+    body.push(h('p', { class: 'empty' }, EMPTY.treeNames));
+    return body;
+  }
+  body.push(table([...COLUMNS.treeNames, ''], state.treeNames.map((n) => h('tr', { class: n.name === state.nameTarget ? 'open' : null },
+    h('td', {}, treePage(n.name)),
+    h('td', {}, n.system ? NAME_KIND_LABELS.system : NAME_KIND_LABELS.reserved),
+    h('td', {}, n.system ? NOT_APPLICABLE
+      : !n.assigned ? NO_ASSIGNEE
+        : n.assigneeName === null && n.assigneeEmail === null ? MESSAGES.deletedAccount
+          : [n.assigneeName ?? '—', h('div', { class: 'muted' }, n.assigneeEmail ?? '—')]),
+    h('td', {}, n.hasPage ? PAGE_EXISTS : NO_PAGE),
+    h('td', {}, n.system ? '—' : formatDate(n.createdAt)),
+    // System names: no button, the server refuses them too.
+    h('td', { class: 'row-actions' }, n.system ? '—' : [
+      h('button', {
+        type: 'button',
+        'data-focus': `assign-${n.name}`,
+        disabled: state.busy,
+        onclick: () => { state.nameTarget = n.name; state.assigneeId = ''; render(); },
+      }, BUTTONS.changeAssignee),
+      h('button', {
+        type: 'button',
+        'data-focus': `unreserve-${n.name}`,
+        disabled: state.busy || n.hasPage,
+        title: n.hasPage ? MESSAGES.hasPage : null,
+        onclick: () => unreserve(n),
+      }, BUTTONS.unreserveName),
+    ])))));
+  return body;
+}
+
 const RENDER = {
-  pending: renderPending, members: renderMembers, corrections: renderCorrections, changes: renderChanges, links: renderLinks,
+  pending: renderPending,
+  members: renderMembers,
+  corrections: renderCorrections,
+  changes: renderChanges,
+  links: renderLinks,
+  treePages: renderTreePages,
+  treeNames: renderTreeNames,
 };
 
 function render() {
@@ -561,6 +751,8 @@ function render() {
     members: TABS.members,
     corrections: tabText(TABS.corrections, state.corrections.length),
     links: TABS.links,
+    treePages: TABS.treePages,
+    treeNames: TABS.treeNames,
     changes: TABS.changes,
   };
   byId('tabs').replaceChildren(...Object.entries(tabs).map(([key, label]) => h('button', {
@@ -603,6 +795,23 @@ async function loadLinks() {
   state.links = (await api(`/api/links${q}`)).links;
 }
 
+async function loadTreePages() {
+  const q = state.pageSearch ? `?q=${encodeURIComponent(state.pageSearch)}` : '';
+  state.treePages = (await api(`/api/tree-pages${q}`)).pages;
+}
+
+async function loadTreeNames() {
+  const q = state.nameSearch ? `?q=${encodeURIComponent(state.nameSearch)}` : '';
+  state.treeNames = (await api(`/api/tree-names${q}`)).names;
+  if (state.nameTarget && !state.treeNames.some((n) => n.name === state.nameTarget && !n.system)) closeForm();
+}
+
+async function loadAssignees() {
+  const q = state.assigneeSearch ? `?q=${encodeURIComponent(state.assigneeSearch)}` : '';
+  state.assignees = (await api(`/api/assignees${q}`)).assignees;
+  if (!state.assignees.some((a) => a.userId === state.assigneeId)) state.assigneeId = '';
+}
+
 async function loadChanges() {
   const params = new URLSearchParams();
   if (state.changeFilter.user) params.set('user', state.changeFilter.user);
@@ -616,7 +825,7 @@ async function loadChanges() {
 }
 
 async function load() {
-  const [pending, corrections] = await Promise.all([api('/api/pending'), api('/api/corrections'), loadMembers(), loadChanges(), loadLinks()]);
+  const [pending, corrections] = await Promise.all([api('/api/pending'), api('/api/corrections'), loadMembers(), loadChanges(), loadLinks(), loadTreePages(), loadTreeNames()]);
   state.pending = pending.pending;
   state.corrections = corrections.corrections;
   const waiting = new Set(state.pending.map((p) => p.userId));

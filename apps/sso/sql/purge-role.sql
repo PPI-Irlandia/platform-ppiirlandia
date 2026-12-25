@@ -26,7 +26,9 @@
 --   - sign-in sessions/tokens expired over 1 day   (public.oidc_model_instances)
 --   - "other": per-session sign-in data whose session is gone, expired
 --     verification records and one-time tokens, rate-limit records (hashed
---     email) over 1 day old, daily active user records over 90 days old.
+--     email) over 1 day old, daily active user records over 90 days old, and
+--     old tree handles whose 90 days are over (tree.names, once tree.sql
+--     made it; privacy notice v1.8 section 6).
 -- Logto never deletes any of these itself. Retention: docs/data-map.md and
 -- the GDPR-07 exception in GUARDRAIL-EXCEPTIONS.md (logs: 30 days; webhook
 -- calls: about 1 day). Logto's console can resend a webhook call only while
@@ -122,11 +124,20 @@ begin
   delete from public.daily_active_users where date < now() - interval '90 days';
   get diagnostics n = row_count;
   other_deleted := other_deleted + n;
+
+  -- A member's previous tree handle is blocked for 90 days after a change
+  -- (apps/sso/sql/tree.sql), then deleted. The tree app already treats it as
+  -- free when the time is over; this removes the row and its account ID.
+  if to_regclass('tree.names') is not null then
+    delete from tree.names where kind = 'old' and blocked_until <= now();
+    get diagnostics n = row_count;
+    other_deleted := other_deleted + n;
+  end if;
 end;
 $$;
 
 comment on function ppi.purge_expired() is
-  'PPI Irlandia: deletes webhook call logs (TriggerHook.*) at every run, other logs > 30 days, email codes > 1 day, sessions expired > 1 day and related sign-in records. apps/sso/sql/purge-role.sql';
+  'PPI Irlandia: deletes webhook call logs (TriggerHook.*) at every run, other logs > 30 days, email codes > 1 day, sessions expired > 1 day, related sign-in records and old tree handles after their 90 days. apps/sso/sql/purge-role.sql';
 
 revoke all on function ppi.purge_expired() from public;
 grant usage on schema ppi to logto_purge;

@@ -3,12 +3,15 @@
 -- it.ppiirlandia.com), ppi_it_panel. Rules:
 -- guardrails/03-ppi-membership.md MEM-15, docs/member-data.md, privacy notice
 -- v1.4 (IT change log, kept 1 year), v1.7 (short links: IT can disable a
--- misused link; every disable and re-enable is logged).
+-- misused link; every disable and re-enable is logged), v1.8 (tree pages: IT
+-- can hide a misused page and manage the reserved names; every change is
+-- logged).
 --
 -- Run as role logto (the owner of Logto's tables), by the admin session, with
 -- psql, NOT in the Neon console (roles made there get neon_superuser powers),
--- AFTER ppi-members.sql (it needs the ppi tables) and shortlink.sql (the
--- short links; without them the panel gets no right on links), THEN
+-- AFTER ppi-members.sql (it needs the ppi tables), shortlink.sql (the
+-- short links; without them the panel gets no right on links) and tree.sql
+-- (the tree pages; without them the panel gets no right on them), THEN
 -- lifecycle-role.sql again (it gives the lifecycle job its right to delete
 -- old log rows):
 --
@@ -24,7 +27,11 @@
 -- docs/corrections.md): who (actor_id, the IT member's Logto ID), what
 -- (action, field, old and new value), when (at), for which member (user_id)
 -- or which short link (link_code: disable_link and enable_link rows, without
--- member, field or values; the reason stays on the link itself).
+-- member, field or values; the reason stays on the link itself) or which tree
+-- name (tree_name: hide_page, unhide_page, reserve_name, assign_name and
+-- unreserve_name rows, without field or values; user_id is the page's owner
+-- or the new assignee when they have a member record, else empty; the reason
+-- stays on the page).
 -- The lifecycle job deletes rows older than 1 year. When a member's account is
 -- deleted, their rows stay (IT stays accountable for the year) but the member
 -- is taken out: user_id, old_value and new_value become empty; actor_id,
@@ -46,17 +53,25 @@
 --   ppi.member_corrections  read; change only decided_at, accepted
 --   ppi.member_consents     read only id, user_id, choice, given, recorded_at
 --   ppi.it_changes          read; add (actor_id, user_id, action, field,
---                           old_value, new_value, link_code: id and at are
---                           set by the database, so a row cannot be
---                           back-dated)
+--                           old_value, new_value, link_code, tree_name: id
+--                           and at are set by the database, so a row cannot
+--                           be back-dated)
 --   shortlink.links         read (when shortlink.sql ran first); change only
 --                           disabled_at and disabled_reason (disable with a
 --                           reason, enable again)
+--   tree.pages, tree.links  read (when tree.sql ran first); change only
+--                           hidden_at and hidden_reason of a page (hide with
+--                           a reason, show again)
+--   tree.names              read; add a reserved name (name, assignee_id
+--                           only: the kind is always "reserved"); change
+--                           only assignee_id; delete a reserved name without
+--                           a page (tree.names_guard stops every other
+--                           delete)
 --   ppi.signup_alerts       add (user_id only; cannot read, change or
 --                           delete, cannot set the time)
--- No delete anywhere, no right on ppi.member_stats or Logto's own tables, no
--- truncate, cannot run any ppi or shortlink function (so it cannot delete a
--- member's link or add one), not a member of any role.
+-- No other delete, no right on ppi.member_stats or Logto's own tables, no
+-- truncate, cannot run any ppi, shortlink or tree function (so it cannot
+-- delete a member's link or page, or add one), not a member of any role.
 --
 -- Safe to run again: the tables, index and trigger are only created when
 -- missing (the function is replaced), the grants and checks are applied
@@ -95,7 +110,7 @@ create table if not exists ppi.it_changes (
   user_id text references ppi.members (user_id) on delete set null,
   action text not null check (action in (
     'approve_signup', 'set_role', 'set_membership_type', 'set_automatic', 'accept_correction', 'refuse_correction',
-    'disable_link', 'enable_link')),
+    'disable_link', 'enable_link', 'hide_page', 'unhide_page', 'reserve_name', 'assign_name', 'unreserve_name')),
   -- campus_email: only from SQL in the admin session (docs/corrections.md),
   -- logged without old and new value.
   field text check (field in (
@@ -105,6 +120,9 @@ create table if not exists ppi.it_changes (
   -- The short link of a disable_link or enable_link row (shortlink.links);
   -- no foreign key: the row stays for the year whatever happens to the link.
   link_code text check (link_code ~ '^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$'),
+  -- The tree name of a page or reserved-name row (tree.names); no foreign
+  -- key either.
+  tree_name text check (tree_name ~ '^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$'),
   -- A row without a member carries no value of theirs.
   check (user_id is not null or (old_value is null and new_value is null))
 );
@@ -113,15 +131,25 @@ create table if not exists ppi.it_changes (
 -- the two link actions. A link row names a link and nothing else.
 alter table ppi.it_changes add column if not exists link_code text
   check (link_code ~ '^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$');
+-- Logs made before the tree pages (privacy notice v1.8): the tree name column
+-- and the five tree actions. A tree row names a tree name (and at most the
+-- member it is about), no field and no values.
+alter table ppi.it_changes add column if not exists tree_name text
+  check (tree_name ~ '^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$');
 alter table ppi.it_changes drop constraint if exists it_changes_action_check;
 alter table ppi.it_changes add constraint it_changes_action_check check (action in (
   'approve_signup', 'set_role', 'set_membership_type', 'set_automatic', 'accept_correction', 'refuse_correction',
-  'disable_link', 'enable_link'));
+  'disable_link', 'enable_link', 'hide_page', 'unhide_page', 'reserve_name', 'assign_name', 'unreserve_name'));
 alter table ppi.it_changes drop constraint if exists it_changes_link_check;
 alter table ppi.it_changes add constraint it_changes_link_check check (
   case when action in ('disable_link', 'enable_link')
        then link_code is not null and user_id is null and field is null and old_value is null and new_value is null
        else link_code is null end);
+alter table ppi.it_changes drop constraint if exists it_changes_tree_check;
+alter table ppi.it_changes add constraint it_changes_tree_check check (
+  case when action in ('hide_page', 'unhide_page', 'reserve_name', 'assign_name', 'unreserve_name')
+       then tree_name is not null and field is null and old_value is null and new_value is null
+       else tree_name is null end);
 
 -- Logs made before privacy notice v1.5 allowed programme_months (removed,
 -- never filled). Stops, changing nothing, if a log row still names it: log
@@ -211,7 +239,7 @@ grant select (id, user_id, choice, given, recorded_at) on ppi.member_consents to
 grant update (verified_at, eligible, membership_type, status_override, university, study_level,
               expected_graduation, programme_length, updated_at) on ppi.members to ppi_it_panel;
 grant update (decided_at, accepted) on ppi.member_corrections to ppi_it_panel;
-grant insert (actor_id, user_id, action, field, old_value, new_value, link_code) on ppi.it_changes to ppi_it_panel;
+grant insert (actor_id, user_id, action, field, old_value, new_value, link_code, tree_name) on ppi.it_changes to ppi_it_panel;
 grant insert (user_id) on ppi.signup_alerts to ppi_it_panel;
 
 -- The short links (shortlink.sql): list them, disable with a reason, enable
@@ -226,6 +254,29 @@ begin
     grant usage on schema shortlink to ppi_it_panel;
     grant select on shortlink.links to ppi_it_panel;
     grant update (disabled_at, disabled_reason) on shortlink.links to ppi_it_panel;
+  end if;
+end $$;
+
+-- The tree pages (tree.sql): list them, hide with a reason, show again;
+-- reserved names: add, assign, delete when no page exists (tree.names_guard
+-- refuses every other name). Read rights by column: what the two tabs show
+-- (name, kind, owner, assignee, display name, dates, hidden reason, how many
+-- links). Nothing else: no bio, logo, links, click counts or consent time,
+-- no handles, no tree functions.
+do $$
+begin
+  if to_regclass('tree.names') is null then
+    raise notice 'tree.names is missing: the IT panel gets no right on tree pages. Run tree.sql, then this file again.';
+  else
+    revoke all on all tables in schema tree from ppi_it_panel;
+    revoke all on all sequences in schema tree from ppi_it_panel;
+    revoke all on all functions in schema tree from ppi_it_panel;
+    grant usage on schema tree to ppi_it_panel;
+    grant select (name, kind, assignee_id, created_at) on tree.names to ppi_it_panel;
+    grant select (id, name, kind, owner_id, display_name, created_at, hidden_at, hidden_reason) on tree.pages to ppi_it_panel;
+    grant select (page_id) on tree.links to ppi_it_panel;
+    grant update (hidden_at, hidden_reason) on tree.pages to ppi_it_panel;
+    grant insert (name, assignee_id), update (assignee_id), delete on tree.names to ppi_it_panel;
   end if;
 end $$;
 
@@ -246,14 +297,15 @@ begin
     raise exception 'ppi_it_panel must not be a member of any role';
   end if;
 
-  -- Whole-table rights: read only, on four tables.
+  -- Whole-table rights: read only, on five tables; delete on tree.names.
   select string_agg(table_schema || '.' || table_name || ' ' || privilege_type, ', ') into problem
     from information_schema.role_table_grants
    where grantee = 'ppi_it_panel'
      and not (table_schema = 'ppi'
               and table_name in ('members', 'member_emails', 'member_corrections', 'it_changes')
               and privilege_type = 'SELECT')
-     and not (table_schema = 'shortlink' and table_name = 'links' and privilege_type = 'SELECT');
+     and not (table_schema = 'shortlink' and table_name = 'links' and privilege_type = 'SELECT')
+     and not (table_schema = 'tree' and table_name = 'names' and privilege_type = 'DELETE');
   if problem is not null then
     raise exception 'ppi_it_panel has a table right it must not have: %', problem;
   end if;
@@ -265,6 +317,16 @@ begin
      and not (table_schema = 'shortlink' and table_name = 'links' and (
            privilege_type = 'SELECT'
         or (privilege_type = 'UPDATE' and column_name in ('disabled_at', 'disabled_reason'))))
+     and not (table_schema = 'tree' and privilege_type = 'SELECT' and (
+           (table_name = 'names' and column_name in ('name', 'kind', 'assignee_id', 'created_at'))
+        or (table_name = 'pages' and column_name in ('id', 'name', 'kind', 'owner_id', 'display_name', 'created_at',
+                                                     'hidden_at', 'hidden_reason'))
+        or (table_name = 'links' and column_name = 'page_id')))
+     and not (table_schema = 'tree' and table_name = 'pages' and privilege_type = 'UPDATE'
+              and column_name in ('hidden_at', 'hidden_reason'))
+     and not (table_schema = 'tree' and table_name = 'names' and column_name = 'assignee_id'
+              and privilege_type in ('INSERT', 'UPDATE'))
+     and not (table_schema = 'tree' and table_name = 'names' and column_name = 'name' and privilege_type = 'INSERT')
      and not (table_schema = 'ppi' and (
            (privilege_type = 'SELECT' and table_name in ('members', 'member_emails', 'member_corrections', 'it_changes'))
         or (privilege_type = 'SELECT' and table_name = 'member_consents'
@@ -274,7 +336,7 @@ begin
                                 'study_level', 'expected_graduation', 'programme_length', 'updated_at'))
         or (privilege_type = 'UPDATE' and table_name = 'member_corrections' and column_name in ('decided_at', 'accepted'))
         or (privilege_type = 'INSERT' and table_name = 'it_changes'
-            and column_name in ('actor_id', 'user_id', 'action', 'field', 'old_value', 'new_value', 'link_code'))
+            and column_name in ('actor_id', 'user_id', 'action', 'field', 'old_value', 'new_value', 'link_code', 'tree_name'))
         or (privilege_type = 'INSERT' and table_name = 'signup_alerts' and column_name = 'user_id')));
   if problem is not null then
     raise exception 'ppi_it_panel has a column right it must not have: %', problem;
@@ -315,7 +377,7 @@ begin
                               'study_level', 'expected_graduation', 'programme_length', 'updated_at'))
         or (p.priv = 'UPDATE' and c.relname = 'member_corrections' and a.attname in ('decided_at', 'accepted'))
         or (p.priv = 'INSERT' and c.relname = 'it_changes'
-            and a.attname in ('actor_id', 'user_id', 'action', 'field', 'old_value', 'new_value', 'link_code'))
+            and a.attname in ('actor_id', 'user_id', 'action', 'field', 'old_value', 'new_value', 'link_code', 'tree_name'))
         or (p.priv = 'INSERT' and c.relname = 'signup_alerts' and a.attname = 'user_id'));
   if problem is not null then
     raise exception 'ppi_it_panel can use a column it must not: %', problem;
@@ -361,6 +423,48 @@ begin
       raise exception 'ppi_it_panel must not run the shortlink functions (deleting a member''s link)';
     end if;
   end if;
+  -- The tree: read; change only the two hide columns and the assignee; add
+  -- only a name and its assignee; delete only names (the guard keeps it to
+  -- reserved names without a page).
+  if to_regnamespace('tree') is not null then
+    select string_agg(c.relname || '.' || a.attname || ' ' || p.priv, ', ') into problem
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+      cross join (values ('INSERT'), ('UPDATE'), ('REFERENCES')) p(priv)
+     where n.nspname = 'tree' and c.relkind in ('r', 'v', 'm', 'p', 'f')
+       and has_column_privilege('ppi_it_panel', c.oid, a.attnum, p.priv)
+       and not (c.relname = 'pages' and p.priv = 'UPDATE' and a.attname in ('hidden_at', 'hidden_reason'))
+       and not (c.relname = 'names' and p.priv = 'UPDATE' and a.attname = 'assignee_id')
+       and not (c.relname = 'names' and p.priv = 'INSERT' and a.attname in ('name', 'assignee_id'));
+    if problem is not null then
+      raise exception 'ppi_it_panel can change a tree column it must not: %', problem;
+    end if;
+    select string_agg(c.relname, ', ') into problem
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = 'tree' and c.relkind in ('r', 'v', 'm', 'p', 'f')
+       and (has_table_privilege('ppi_it_panel', c.oid, 'truncate, trigger')
+            or (c.relname <> 'names' and has_table_privilege('ppi_it_panel', c.oid, 'delete')));
+    if problem is not null then
+      raise exception 'ppi_it_panel must not delete or empty these tree tables: %', problem;
+    end if;
+    if exists (
+      select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = 'tree'
+         and case when c.relkind = 'S' then has_sequence_privilege('ppi_it_panel', c.oid, 'usage, select, update') else false end
+    ) then
+      raise exception 'ppi_it_panel must not use the tree sequences';
+    end if;
+    if has_schema_privilege('ppi_it_panel', 'tree', 'create') then
+      raise exception 'ppi_it_panel must not create objects in schema tree';
+    end if;
+    if exists (
+      select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'tree' and has_function_privilege('ppi_it_panel', p.oid, 'execute')
+    ) then
+      raise exception 'ppi_it_panel must not run the tree functions (changing or deleting a member''s page)';
+    end if;
+  end if;
   if exists (
     select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'ppi' and has_function_privilege('ppi_it_panel', p.oid, 'execute')
@@ -381,4 +485,4 @@ begin
   end if;
 end $$;
 
-\echo 'Done: ppi.it_changes and ppi.signup_alerts ready; ppi_it_panel can use the ppi member tables and the short links as the IT panel needs, and nothing else.'
+\echo 'Done: ppi.it_changes and ppi.signup_alerts ready; ppi_it_panel can use the ppi member tables, the short links and the tree pages as the IT panel needs, and nothing else.'

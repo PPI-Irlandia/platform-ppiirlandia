@@ -4,7 +4,9 @@ Member administration for the PPI Irlandia IT team, without the Logto
 console (guardrail MEM-15): approve self sign-ups, switch student / alumni /
 alumni-network, set the membership type and its override, decide study
 corrections, disable misused short links of `s.ppiirlandia.com` (and enable
-them again), and read the change log. UI in Bahasa Indonesia.
+them again), hide misused pages of `tree.ppiirlandia.com` (and show them
+again), manage the reserved tree names of organisation pages, and read the
+change log. UI in Bahasa Indonesia.
 
 ```
 browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandia.com (Logto)
@@ -15,7 +17,8 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
           2. live checks in Logto: role it, an authenticator app (TOTP)
           then:  Logto Management API (allowlisted calls only, server/logto.js)
                  Neon, role ppi_it_panel (apps/sso/sql/it-panel.sql):
-                   ppi member tables, shortlink.links (read; disable/enable)
+                   ppi member tables, shortlink.links (read; disable/enable),
+                   tree.pages/names (read; hide/show; reserved names)
                  every change -> ppi.it_changes (kept 1 year)
 ```
 
@@ -41,7 +44,10 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
 - **Every change is logged** in `ppi.it_changes`: who, what, old and new
   value, when; kept 1 year (lifecycle job). A short-link row names the link
   (`link_code`) and no member; the disable reason stays on the link, not in
-  the log. Each change is one database
+  the log. A tree row names the tree name (`tree_name`) and, only when that
+  account has a `ppi.members` row, the page owner or the name's (new)
+  assignee; no field, no value, and the hide reason stays on the page.
+  Each change is one database
   transaction and one Logto call; if one fails, the other is undone.
 - **One secret** (`IT_PANEL_SECRET`, Secret Manager `ppi-ie-it-config`): the
   machine-to-machine Logto app and the `ppi_it_panel` connection string;
@@ -70,7 +76,7 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
 
 ## Screens
 
-Five tabs, all text from `web/labels.js`:
+Seven tabs, all text from `web/labels.js`:
 
 - **Menunggu verifikasi (n):** self sign-ups waiting for an in-person or
   video check, with the date the account is deleted if nobody verifies it,
@@ -89,10 +95,29 @@ Five tabs, all text from `web/labels.js`:
   status. "Nonaktifkan" asks for a reason (1–200 characters, "Jangan tulis
   data pribadi"); a disabled link answers visitors with the 404 page until
   "Aktifkan lagi". The panel cannot create, delete or change a link's
-  target ([shortlink.sql](../sso/sql/shortlink.sql)). Wording marked
-  `#shortlink` in `web/labels.js` is a draft for the IT lead's approval.
+  target ([shortlink.sql](../sso/sql/shortlink.sql)).
+- **Halaman tree:** every page of `tree.ppiirlandia.com` (newest first, up
+  to 200, search by part of the name or the display name): name and display
+  name (as text, never a clickable link), kind (Pribadi / Organisasi), the
+  owner (personal page) or the name's assignee (organisation page) with name
+  and sign-in email, link count, created date and status. "Sembunyikan" asks
+  for a reason (1–200 characters); a hidden page is not shown to visitors
+  until "Tampilkan lagi". The panel cannot create, change or delete a page
+  or its links ([tree.sql](../sso/sql/tree.sql)).
+- **Nama dicadangkan:** the reserved names for organisation pages (first)
+  and the app's system names ("Sistem", never changed or deleted). A
+  reserved name is given to one member as the manager of its organisation
+  page, or to nobody (then it only blocks the name). "Cadangkan nama" adds
+  one (same rule as the database: 3–30 characters, a–z, 0–9 and "-"; not a
+  system or taken name), "Ubah pengelola" changes the assignee, chosen from
+  accounts with one of the five member roles (checked again live in Logto,
+  as the gate does), "Hapus" deletes a reserved name only when no page uses
+  it (`tree.names_guard` refuses it too). Up to 10 names per action.
+  Wording marked `#tree` in `web/labels.js` is a draft for the IT lead's
+  approval.
 - **Catatan perubahan:** the change log, filtered by member or by IT member;
-  short-link rows show "Link: <kode>".
+  short-link rows show "Link: <kode>", tree rows "Tree: <nama>" (and the
+  member, when there is one).
 
 Every server value is put into the page as text, never as HTML; the
 Content-Security-Policy allows no inline script or style. The header links
@@ -125,9 +150,10 @@ sh tests/run.sh        # end-to-end, needs Docker
   `production` approval, then deploys to `ppi-ie-it`.
   It never creates the service or the secret and never makes it public.
 
-The end-to-end test runs `apps/sso/sql/shortlink.sql` before
+The end-to-end test runs `apps/sso/sql/shortlink.sql` and `tree.sql` before
 `it-panel.sql`, as the admin session does.
 
 Related: [member-data.md](../sso/docs/member-data.md),
 [corrections.md](../sso/docs/corrections.md), privacy notice
-[v1.4](../sso/docs/privacy-notice/v1.4.md).
+[v1.4](../sso/docs/privacy-notice/v1.4.md) (change log),
+[v1.8](../sso/docs/privacy-notice/v1.8.md) (tree pages).

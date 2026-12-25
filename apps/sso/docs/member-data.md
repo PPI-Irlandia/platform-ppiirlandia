@@ -21,7 +21,8 @@ in dry run until IT switches it on (section 5); the IT panel at
 `it.ppiirlandia.com` ([apps/it](../../it), MEM-15) with its role
 [`sql/it-panel.sql`](../sql/it-panel.sql) and change log `ppi.it_changes`; the link shortener's table
 `shortlink.links` and its role ([`sql/shortlink.sql`](../sql/shortlink.sql), section 3a,
-notice v1.7). Next: the pendataan form
+notice v1.7); the link pages' tables in schema `tree` and their role
+([`sql/tree.sql`](../sql/tree.sql), section 3b, notice v1.8). Next: the pendataan form
 (v1.2 B1, D) on the platform. Later: B2 and the rest of the lifecycle jobs.
 
 ## Three places, three owners
@@ -430,6 +431,77 @@ changes only the two disable columns; the backup reads them. A deleted link
 never comes back, a target never changes, and the click count only goes up
 (trigger `shortlink.links_guard`).
 
+## 3b. Neon, schema `tree`: link pages (notice v1.8)
+
+The link pages at `tree.ppiirlandia.com` ([`sql/tree.sql`](../sql/tree.sql),
+[apps/tree](../../tree)). New data items since notice v1.8 (section 3: a
+member's personal page needs their consent, an organisation page's assignee
+is legitimate interest; section 5: pages are public, organisation pages
+belong to PPI; section 6: retention). Three tables:
+
+**`tree.names`**: every taken name, so no two pages ever share one.
+
+| Column | Example (made up) | Notes |
+| --- | --- | --- |
+| `name` | `fake-budi` | 3 to 30 characters: a-z, 0-9 and "-", not at the start or end |
+| `kind` | `handle` | `handle` (the live name of a personal page), `old` (a previous handle, blocked for 90 days), `reserved` (an organisation name IT reserved) or `system` (a fixed path of the app, such as `api` or `callback`) |
+| `owner_id` | `fake-user-id` | `handle` and `old`: the member's Logto account; foreign key to `users`, `on delete cascade` |
+| `assignee_id` | `fake-user-id` | `reserved`: the member who manages the organisation page; foreign key to `users`, `on delete set null` |
+| `blocked_until` | set by the database | `old`: 90 days after the handle change |
+| `created_at` | set by the database | When the name was taken |
+
+**`tree.pages`**: one page per handle or reserved name.
+
+| Column | Example (made up) | Notes |
+| --- | --- | --- |
+| `name` | `fake-budi` | The page's name in `tree.names` |
+| `kind` | `personal` | `personal` (one per member, needs consent) or `org` (owned by PPI Irlandia: no owner, no consent) |
+| `owner_id` | `fake-user-id` | `personal` only; foreign key to `users`, `on delete cascade` |
+| `display_name`, `bio` | `Budi Contoh`, `Mahasiswa fiktif` | 1 to 50 and at most 160 characters; public |
+| `logo` | `teal` | One of the 10 brand colours (`assets/brand`) |
+| `consent_version`, `consent_at` | `1.8`, set by the database | `personal` only: the notice version and time of the member's consent |
+| `handle_changed_at` | set by the database | The last handle change (one change per 30 days) |
+| `created_at`, `updated_at` | set by the database | |
+| `hidden_at`, `hidden_reason` | set by the IT panel | A misused page IT hid; every hide and unhide is logged in `ppi.it_changes` |
+
+**`tree.links`**: at most 20 per page (positions 1 to 20): `title` (1 to 80
+characters), `url` (http/https, at most 500 characters) and `clicks` (a
+number only: no IP address or visitor data is recorded).
+
+Kept (notice v1.8 section 6):
+
+- **Personal page:** until the member deletes it, which also withdraws their
+  consent. When the member's account is deleted, the page, its links and
+  their handles go at once (`on delete cascade`).
+- **Old handles:** blocked for 90 days after a change, so nobody else takes
+  them (the owner may take one back), then deleted by the daily clean-up
+  (`purge_expired()` in [`sql/purge-role.sql`](../sql/purge-role.sql)); the
+  app treats them as free as soon as the 90 days end.
+- **Organisation page:** stays when its assignee's account is deleted; only
+  `assignee_id` is emptied (`on delete set null`) and IT assigns the name
+  again.
+
+Who may do what:
+
+- **The app's role `ppi_tree`:** reads the three tables. It changes them only
+  through four functions that check the account ID they are given and the
+  rules (owner or assignee, consent on a new personal page, 30 and 90 days,
+  20 links): `tree.save_page()`, `tree.change_handle()`, `tree.delete_page()`
+  (the member's own personal page with its handles, or the content of an
+  assigned organisation page; the name stays reserved) and
+  `tree.count_click()`. So even a bug in the app cannot edit another member's
+  page. It cannot hide pages, reserve or assign names, or reach Logto's
+  tables or `ppi`.
+- **The IT panel's `ppi_it_panel`:** reads the three tables; changes only
+  `hidden_at` and `hidden_reason` of a page; adds a reserved name (name and
+  assignee only); changes only `assignee_id`; deletes a reserved name only
+  when it has no page (trigger `tree.names_guard`). It never runs a tree
+  function, so it cannot edit, add or delete a page or link. Every action is
+  logged in `ppi.it_changes` (`hide_page`, `unhide_page`, `reserve_name`,
+  `assign_name`, `unreserve_name`, with `tree_name`).
+- **The backup** reads them; **the daily clean-up** deletes only old handles
+  whose 90 days are over.
+
 ## 4. Which app gets what (MEM-06)
 
 | App | Gets | Never gets |
@@ -439,6 +511,8 @@ never comes back, a target never changes, and the click count only goes up
 | IT panel, Logto app "PPI IT" (`it.ppiirlandia.com`, [apps/it](../../it), role `it` with an authenticator app only, MEM-15) | Name, sign-in email, roles and sign-up date (Management API, server only); the `ppi` rows through `ppi_it_panel`; the change log | Phone, county, `customData`; deleting accounts; giving or removing `it` or `board`; more than 10 changes per action |
 | Link shortener, Logto app "PPI Shortlink" (`s.ppiirlandia.com`, [apps/shortlink](../../shortlink), `app:shortlink`, every role) | The member's account ID from their own sign-in; `shortlink.links` through `ppi_shortlink` (section 3a) | Names, emails, `customData`, Neon `ppi` tables; visitor data of a short link (only the click count goes up) |
 | IT panel, short links (notice v1.7 section 5) | Every short link that is not deleted, with its creator's name and sign-in email ([apps/it data map](../../it/docs/data-map.md)); disables and re-enables a link with a reason, logged | Changing a target, deleting or adding links |
+| Link pages, Logto app "PPI Tree" (`tree.ppiirlandia.com`, [apps/tree](../../tree), `app:tree`, every role) | The member's account ID from their own sign-in; the `tree` tables through `ppi_tree` (section 3b); public pages need no sign-in | Names, emails, `customData`, Neon `ppi` tables; visitor data of a page or link (only the click count goes up) |
+| IT panel, link pages (notice v1.8 section 5) | Every page and reserved name, with the owner's or assignee's name and sign-in email for misuse cases; hides and unhides a page with a reason, reserves, assigns and unreserves names, each logged | Editing, adding or deleting a page or link; deleting a name that has a page |
 | Lifecycle job ([`tools/lifecycle/`](../tools/lifecycle/README.md), GitHub Actions) | Users, roles and `customData` (Management API), the `ppi` tables through `ppi_lifecycle` | Anything outside its tasks; it never reads `ppi.member_stats` |
 | KPU import tool (IT lead's computer, MEM-13) | Creates or updates accounts (name, campus email, role), `ppi.members` / `ppi.member_emails` rows, and `customData.display` | Phone, county, any other `customData` key; the file never leaves that computer |
 | Any later app | Only what its own row in [data-map.md](data-map.md) lists | The rest |
@@ -465,7 +539,7 @@ flowchart LR
 | Still in Ireland? | Yearly email; no answer is not proof of leaving, IT decides (MEM-07) |
 | End of membership | 5 years after graduation, leaving Ireland, or ART Pasal 6: B2 screen at next sign-in, 3 months to answer (MEM-08) |
 | Inactivity | No sign-in for 3 years: email 30 days before deleting; a sign-in resets it (MEM-09) |
-| Deletion | Within 3 months; Logto user, `ppi.members` row and corrections together; the creator ID on the member's short links goes at once with the account (database key), the links keep working (notice v1.7 section 6); backups age out in 30 days (MEM-10) |
+| Deletion | Within 3 months; Logto user, `ppi.members` row and corrections together; the creator ID on the member's short links goes at once with the account (database key), the links keep working (notice v1.7 section 6); the member's personal tree page, its links and handles go at once, an organisation page they managed stays without its assignee ID (notice v1.8 section 6); backups age out in 30 days (MEM-10) |
 | Optional data | Removes `phone` / `county` without a current consent (MEM-10) |
 | Study details | Applies the member's direct changes from `display` to `ppi.members`; queues a later graduation, a different study level or a different programme length (from `requests`, or found in `display`) in `ppi.member_corrections`; writes Neon's values back to `display` (section 1b) |
 | New accounts | A Logto user without a `ppi.members` row: adds one, `source = self_signup`, not verified, and its sign-in email as campus email (MEM-14) |

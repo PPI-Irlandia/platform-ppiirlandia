@@ -1,0 +1,133 @@
+/* The tree editor's styles: mobile first, same colours as
+   platform.ppiirlandia.com and the other PPI apps. The public pages and the
+   404 page have their own (web/page.css). */
+:root {
+  --red: #c8102e;
+  --ink: #1f2328;
+  --muted: #57606a;
+  --line: #d0d7de;
+  --bg: #f6f8fa;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+body { margin: 0; min-height: 100vh; }
+/* The hidden attribute wins over display: flex on buttons and cards. */
+[hidden] { display: none !important; }
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 1rem;
+  background: #fff;
+  border-bottom: 4px solid var(--red);
+}
+header h1 { margin: 0; font-size: 1.15rem; }
+nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+
+main { max-width: 40rem; margin: 0 auto; padding: 1rem; }
+
+button, input, select, textarea { font: inherit; }
+button, a.button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  text-decoration: none;
+  cursor: pointer;
+}
+button.primary { background: var(--red); border-color: var(--red); color: #fff; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+a { color: var(--red); }
+
+input[type="url"], input[type="text"], select, textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+}
+input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--red); }
+textarea { resize: vertical; }
+button:disabled { opacity: 0.5; cursor: default; }
+
+.gate, .card {
+  margin: 0 0 1rem;
+  padding: 1rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.gate { margin-top: 2rem; }
+.gate p:first-child, .card h2 { margin-top: 0; }
+.card h2 { font-size: 1.1rem; }
+
+label { display: block; margin: 0.75rem 0 0.25rem; font-weight: 600; }
+label:first-child { margin-top: 0; }
+.help { margin: 0.25rem 0 0.75rem; color: var(--muted); font-size: 0.9rem; }
+.error { margin: 0.35rem 0 0; color: var(--red); }
+form button[type="submit"] { width: 100%; }
+
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; margin-top: 0.75rem; }
+
+.status { min-height: 1.4em; margin: 0.5rem 0 0; color: var(--muted); }
+
+/* "tree.ppiirlandia.com/" in front of the handle. */
+.prefixed { display: flex; align-items: stretch; }
+.prefix {
+  display: flex;
+  align-items: center;
+  padding: 0 0.5rem;
+  border: 1px solid var(--line);
+  border-right: 0;
+  border-radius: 6px 0 0 6px;
+  background: var(--bg);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.prefixed input { min-width: 0; border-radius: 0 6px 6px 0; }
+.notice { margin: 0.75rem 0 0; }
+.entry-actions { display: flex; gap: 0.5rem; margin-top: 0.25rem; }
+
+dialog { max-width: min(28rem, calc(100vw - 2rem)); border: 1px solid var(--line); border-radius: 8px; }
+dialog .actions { justify-content: flex-end; }
+
+fieldset { margin: 0.75rem 0 0; padding: 0; border: 0; }
+legend { margin-bottom: 0.25rem; padding: 0; font-weight: 600; }
+.logo-grid { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.logo-choice { position: relative; margin: 0; cursor: pointer; }
+.logo-choice input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.logo-choice img { display: block; padding: 4px; border: 2px solid transparent; border-radius: 8px; background: #fff; image-rendering: pixelated; }
+.logo-choice input:checked + img { border-color: var(--red); }
+.logo-choice input:focus-visible + img { outline: 2px solid var(--red); outline-offset: 2px; }
+.link-list { margin: 0 0 0.75rem; padding: 0; list-style: none; counter-reset: link; }
+.link-item { padding: 0.5rem 0 0.75rem; border-top: 1px solid var(--line); }
+.link-item label { margin-top: 0.4rem; font-weight: 500; }
+.entry-meta { display: block; margin-top: 0.25rem; color: var(--muted); font-size: 0.85rem; }
+.consent { margin: 0.75rem 0 0; }
+.check { display: flex; gap: 0.5rem; align-items: flex-start; margin: 0 0 0.25rem; font-weight: 400; }
+.check input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0.1rem 0 0; }
+.alert { margin: 0 0 1rem; padding: 0.75rem 1rem; border: 1px solid var(--red); border-radius: 8px; background: #fff5f5; color: var(--red); }
+.address { text-align: center; }
+.address-link { margin: 0; font-size: 1.1rem; font-weight: 600; overflow-wrap: anywhere; }
+.plain { margin: 0; padding-left: 1.2rem; }
+.actions-card { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+#form-error { margin-bottom: 0.5rem; }
+
+@media (min-width: 40rem) {
+  header { padding: 1rem 1.5rem; }
+  main { padding: 1.5rem; }
+  form button[type="submit"] { width: auto; }
+}

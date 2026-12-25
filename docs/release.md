@@ -14,7 +14,8 @@ merge to main
        sso-deploy        the SSO service              (its own deploy account)
        sso-config apply  the Logto settings, after sso-deploy
        platform-deploy, qr-deploy, it-deploy, 2fauth-deploy,
-       shortlink-deploy  each after the two above, side by side,
+       shortlink-deploy, tree-deploy
+                         each after the two above, side by side,
                          each with its own deploy account
 ```
 
@@ -30,7 +31,8 @@ app, the files that reach its service: what its Dockerfile copies, its
 - **Shared files deploy every app that copies them:**
   `apps/sso/docs/institutions.json` (platform, IT panel), the PPI logos in
   `assets/brand/` (platform, QR, IT panel, SSO; the sky-blue favicon also the
-  link shortener).
+  link shortener and the tree pages; the 10 tile colours also the tree
+  pages, as the page logos).
 - **A deploy workflow** (for example `qr-deploy.yml`) deploys its own app.
   **The release workflow itself** or its scripts propose everything.
 - **Nothing counts:** the run ends green with every job skipped and asks for
@@ -77,7 +79,7 @@ Dependabot opens at most one pull request per ecosystem each week
 (`.github/dependabot.yml`):
 
 - **docker**: the base images of every app and both backup images;
-- **npm**: the packages of platform, it, qr, shortlink and sso-config;
+- **npm**: the packages of platform, it, qr, shortlink, tree and sso-config;
 - **GitHub Actions**: the pinned actions in the workflows.
 
 Each one is a normal merge: one release run and one `production` approval

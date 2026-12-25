@@ -2,8 +2,8 @@
 """End-to-end tests for the PPI Irlandia IT panel (apps/it).
 
 Runs the real pieces together: PostgreSQL 17 with the ppi tables, the short
-links and the role ppi_it_panel (apps/sso/sql/ppi-members.sql,
-shortlink.sql, it-panel.sql), the pinned
+links, the tree pages and the role ppi_it_panel (apps/sso/sql/ppi-members.sql,
+shortlink.sql, tree.sql, it-panel.sql), the pinned
 Logto image the way the SSO deploys it (apps/sso/scripts/render_env.sh), and
 the panel image built from apps/it with the settings from deploy/env.yaml
 plus the one secret IT_PANEL_SECRET, and a fake Discord (a few lines of Node
@@ -628,7 +628,7 @@ class ItPanelTests(unittest.TestCase):
     def test_06_ppi_tables_and_panel_role(self) -> None:
         """As the admin session does it (apps/sso/sql/it-panel.sql header),
         then the password the admin would reset in the Neon console."""
-        for name in ("ppi-members.sql", "shortlink.sql", "it-panel.sql"):
+        for name in ("ppi-members.sql", "shortlink.sql", "tree.sql", "it-panel.sql"):
             psql((SSO_DIR / "sql" / name).read_text())
         psql("alter role ppi_it_panel password :'pw';\n", {"pw": S.panel_db_password})
 
@@ -702,6 +702,27 @@ class ItPanelTests(unittest.TestCase):
             ids(),
         )
         self.assertEqual(rows("select code from shortlink.links where target is null"), [{"code": "dihapus"}])
+        # Tree pages as the tree app would have written them (made-up names,
+        # titles and links): two personal pages (one of an account without a
+        # members row), an organisation page with an assignee, and a reserved
+        # name without assignee or page.
+        psql(
+            "insert into tree.names (name, kind, owner_id) values"
+            " ('fake-mahasiswa', 'handle', :'student'), ('fake-bukan-it', 'handle', :'no_it');\n"
+            "insert into tree.names (name, assignee_id) values ('fake-ppi-dublin', :'alumni'), ('fake-ppi-cork', null);\n"
+            "insert into tree.pages (name, kind, owner_id, display_name, logo, consent_version, consent_at, created_at) values"
+            " ('fake-mahasiswa', 'personal', :'student', 'Fake Mahasiswa', 'coral', '1.8', now(), now() - interval '2 days'),"
+            " ('fake-bukan-it', 'personal', :'no_it', 'Fake Bukan IT', 'mint', '1.8', now(), now() - interval '1 day');\n"
+            "insert into tree.pages (name, kind, display_name, logo) values ('fake-ppi-dublin', 'org', 'Fake PPI Dublin', 'teal');\n"
+            "insert into tree.links (page_id, position, title, url)"
+            " select id, 1, 'Fake agenda', 'https://example.test/agenda' from tree.pages where name in ('fake-mahasiswa', 'fake-ppi-dublin');\n"
+            "insert into tree.links (page_id, position, title, url)"
+            " select id, 2, 'Fake blog', 'https://example.test/blog' from tree.pages where name = 'fake-mahasiswa';\n",
+            ids(),
+        )
+        self.assertEqual(rows("select name, kind from tree.names where name like 'fake-%' order by name"), [
+            {"name": "fake-bukan-it", "kind": "handle"}, {"name": "fake-mahasiswa", "kind": "handle"},
+            {"name": "fake-ppi-cork", "kind": "reserved"}, {"name": "fake-ppi-dublin", "kind": "reserved"}])
 
     # ------------------------------------------------------------ panel --
     def test_10_panel_starts_as_non_root(self) -> None:
@@ -1038,6 +1059,176 @@ class ItPanelTests(unittest.TestCase):
                          [{"target": "https://example.test/formulir?id=1", "creator_id": None}])
         link = next(x for x in ok(token_for("it_totp"), "/api/links")["links"] if x["code"] == "daftar-ulang")
         self.assertEqual((link["creatorDeleted"], link["creatorName"], link["creatorEmail"]), (True, None, None))
+
+    # ----------------------------------------------------------- tree --
+    def test_39a_tree_pages_list_hide_show(self) -> None:
+        token = token_for("it_totp")
+        pages = ok(token, "/api/tree-pages")["pages"]
+        self.assertEqual([p["name"] for p in pages], ["fake-ppi-dublin", "fake-bukan-it", "fake-mahasiswa"])  # newest first
+        by = {p["name"]: p for p in pages}
+        self.assertEqual({k: by["fake-mahasiswa"][k] for k in ("kind", "displayName", "links", "hidden", "hiddenReason", "personName", "personEmail", "personMissing")},
+                         {"kind": "personal", "displayName": "Fake Mahasiswa", "links": 2, "hidden": False, "hiddenReason": None,
+                          "personName": "Fake Mahasiswa", "personEmail": "fake.student@example.test", "personMissing": False})
+        self.assertEqual((by["fake-ppi-dublin"]["kind"], by["fake-ppi-dublin"]["links"], by["fake-ppi-dublin"]["personName"], by["fake-ppi-dublin"]["personEmail"]),
+                         ("org", 1, "Fake Alumni Pengurus", "fake.alumni@example.test"))
+        for p in pages:
+            self.assertNotIn("ownerId", p)
+            self.assertNotIn("assigneeId", p)
+        self.assertEqual([p["name"] for p in ok(token, "/api/tree-pages?q=DUBLIN")["pages"]], ["fake-ppi-dublin"])  # display name
+        self.assertEqual([p["name"] for p in ok(token, "/api/tree-pages?q=bukan")["pages"]], ["fake-bukan-it"])
+        self.assertEqual(ok(token, "/api/tree-pages?q=tidak-ada")["pages"], [])
+
+        self.assertEqual(results(token, "/api/page-status", {"hide": True, "reason": " Ujaran kebencian ", "items": [{"name": "fake-mahasiswa"}]}), ["ok"])
+        self.assertEqual(rows("select hidden_at is not null as hidden, hidden_reason, display_name from tree.pages where name = 'fake-mahasiswa'"),
+                         [{"hidden": True, "hidden_reason": "Ujaran kebencian", "display_name": "Fake Mahasiswa"}])
+        self.assertEqual(results(token, "/api/page-status", {"hide": True, "reason": "Lagi", "items": [{"name": "fake-mahasiswa"}]}), ["unchanged"])
+        self.assertEqual(results(token, "/api/page-status", {"hide": True, "reason": "Spam", "items": [{"name": "fake-bukan-it"}]}), ["ok"])
+        self.assertEqual(results(token, "/api/page-status", {"hide": False, "items": [{"name": "fake-mahasiswa"}]}), ["ok"])
+        self.assertEqual(rows("select hidden_at, hidden_reason from tree.pages where name = 'fake-mahasiswa'"),
+                         [{"hidden_at": None, "hidden_reason": None}])
+        # A missing page or a bad name changes nothing.
+        self.assertEqual(results(token, "/api/page-status", {"hide": True, "reason": "Penipuan", "items": [{"name": "fake-ppi-dublin"}, {"name": "fake-tidak-ada"}, {"name": "BAD"}]}),
+                         ["ok", "page_not_found", "bad_request"])
+        for reason in ("", "x" * 201, "baris\nkedua"):
+            status, _, body = api(token, "/api/page-status", {"hide": True, "reason": reason, "items": [{"name": "fake-mahasiswa"}]})
+            self.assertEqual((status, body), (400, {"error": "bad_reason"}))
+        status, _, body = api(token, "/api/page-status", {"hide": False, "reason": "Spam", "items": [{"name": "fake-bukan-it"}]})
+        self.assertEqual((status, body), (400, {"error": "bad_request"}))
+        status, _, body = api(token, "/api/page-status", {"hide": True, "reason": "Spam", "items": [{"name": "fake-mahasiswa"}] * 11})
+        self.assertEqual((status, body), (400, {"error": "too_many"}))
+        for path in ("/api/tree-pages", "/api/tree-names", "/api/assignees"):
+            status, _, _ = api(token_for("no_it"), path)
+            self.assertEqual(status, 403, path)
+        dublin = next(p for p in ok(token, "/api/tree-pages")["pages"] if p["name"] == "fake-ppi-dublin")
+        self.assertEqual((dublin["hidden"], dublin["hiddenReason"]), (True, "Penipuan"))
+
+        # The member is named only when the account has a members row
+        # (no_it has none); no field, no values, never the reason.
+        log = rows("select actor_id, user_id, action, field, old_value, new_value, tree_name from ppi.it_changes"
+                   " where action in ('hide_page', 'unhide_page') order by id")
+        me, student, alumni = (S.users[k]["id"] for k in ("it_totp", "student", "alumni"))
+        row = {"actor_id": me, "field": None, "old_value": None, "new_value": None}
+        self.assertEqual(log, [
+            {**row, "user_id": student, "action": "hide_page", "tree_name": "fake-mahasiswa"},
+            {**row, "user_id": None, "action": "hide_page", "tree_name": "fake-bukan-it"},
+            {**row, "user_id": student, "action": "unhide_page", "tree_name": "fake-mahasiswa"},
+            {**row, "user_id": alumni, "action": "hide_page", "tree_name": "fake-ppi-dublin"},
+        ])
+        changes = [c for c in ok(token, "/api/changes")["changes"] if c["treeName"]]
+        self.assertEqual([(c["action"], c["treeName"], c["member"], c["actor"]) for c in changes], [
+            ("hide_page", "fake-ppi-dublin", "Fake Alumni Pengurus", "Fake IT Satu"),
+            ("unhide_page", "fake-mahasiswa", "Fake Mahasiswa", "Fake IT Satu"),
+            ("hide_page", "fake-bukan-it", None, "Fake IT Satu"),
+            ("hide_page", "fake-mahasiswa", "Fake Mahasiswa", "Fake IT Satu"),
+        ])
+
+    def test_39b_reserved_names_reserve_assign_delete(self) -> None:
+        token = token_for("it_totp")
+        # An account without any role (waiting got student in test_30).
+        none = {"username": f"fake_no_role_{secrets.token_hex(3)}", "password": secrets.token_urlsafe(18), "name": "Fake Tanpa Peran"}
+        none["id"] = mgmt("POST", "/users", {"username": none["username"], "password": none["password"], "name": none["name"]})["id"]  # type: ignore[index]
+        S.users["no_role"] = none
+        u = {k: S.users[k]["id"] for k in ("student", "alumni", "it_optout", "no_role")}
+        names = ok(token, "/api/tree-names")["names"]
+        self.assertEqual([(n["name"], n["system"], n["assigned"], n["assigneeName"], n["assigneeEmail"], n["hasPage"]) for n in names[:2]], [
+            ("fake-ppi-cork", False, False, None, None, False),
+            ("fake-ppi-dublin", False, True, "Fake Alumni Pengurus", "fake.alumni@example.test", True),
+        ])
+        self.assertTrue(all(n["system"] and not n["assigned"] for n in names[2:]))
+        self.assertIn("admin", [n["name"] for n in names[2:]])
+        self.assertNotIn("fake-mahasiswa", [n["name"] for n in names])  # handles are not listed
+        for n in names:
+            self.assertNotIn("assigneeId", n)
+        self.assertEqual([n["name"] for n in ok(token, "/api/tree-names?q=DUBLIN")["names"]], ["fake-ppi-dublin"])
+
+        # Only accounts with one of the five member roles can be chosen.
+        assignees = ok(token, "/api/assignees?q=fake")["assignees"]
+        by = {a["name"]: a for a in assignees}
+        # Not Fake Tanpa Peran, and not Fake IT Dua: test_23 removed its role.
+        self.assertEqual(sorted(by), sorted(["Fake IT Satu", "Fake IT Tiga", "Fake Bukan IT", "Fake Mahasiswa",
+                                             "Fake Alumni Pengurus", "Fake Menunggu Satu"]))
+        self.assertEqual(sorted(by["Fake Alumni Pengurus"]["roles"]), ["board", "student"])  # test_34
+        self.assertEqual((by["Fake Mahasiswa"]["userId"], by["Fake Mahasiswa"]["email"]), (u["student"], "fake.student@example.test"))
+        self.assertEqual([a["name"] for a in ok(token, "/api/assignees?q=FAKE.ALUMNI")["assignees"]], ["Fake Alumni Pengurus"])
+
+        self.assertEqual(results(token, "/api/reserve-name", {"items": [
+            {"name": "fake-ppi-galway", "assigneeId": u["student"]}, {"name": "fake-ppi-limerick"}, {"name": "admin"},
+            {"name": "fake-mahasiswa"}, {"name": "Bad_Name"}, {"name": "fake-ppi-sligo", "assigneeId": u["no_role"]},
+        ]}), ["ok", "ok", "system_name", "taken", "bad_request", "no_role"])
+        self.assertEqual(rows("select name, kind, assignee_id from tree.names where name in ('fake-ppi-galway', 'fake-ppi-limerick', 'fake-ppi-sligo') order by name"), [
+            {"name": "fake-ppi-galway", "kind": "reserved", "assignee_id": u["student"]},
+            {"name": "fake-ppi-limerick", "kind": "reserved", "assignee_id": None},
+        ])
+        self.assertEqual(results(token, "/api/assign-name", {"items": [
+            {"name": "fake-ppi-cork", "assigneeId": u["it_optout"]}, {"name": "fake-ppi-galway", "assigneeId": u["student"]},
+            {"name": "admin", "assigneeId": u["student"]}, {"name": "fake-mahasiswa", "assigneeId": u["student"]},
+            {"name": "fake-ppi-limerick", "assigneeId": u["no_role"]},
+        ]}), ["ok", "unchanged", "system_name", "name_not_found", "no_role"])
+        self.assertEqual(results(token, "/api/assign-name", {"items": [{"name": "fake-ppi-galway", "assigneeId": None}]}), ["ok"])
+        self.assertEqual(results(token, "/api/unreserve-name", {"items": [{"name": "fake-ppi-galway", "assigneeId": u["student"]}]}), ["bad_request"])
+        self.assertEqual(results(token, "/api/unreserve-name", {"items": [
+            {"name": "fake-ppi-dublin"}, {"name": "admin"}, {"name": "fake-mahasiswa"}, {"name": "fake-ppi-galway"}, {"name": "fake-ppi-limerick"},
+        ]}), ["has_page", "system_name", "name_not_found", "ok", "ok"])
+        self.assertEqual(rows("select name, kind, assignee_id from tree.names where name like 'fake-ppi-%' order by name"), [
+            {"name": "fake-ppi-cork", "kind": "reserved", "assignee_id": u["it_optout"]},
+            {"name": "fake-ppi-dublin", "kind": "reserved", "assignee_id": u["alumni"]},
+        ])
+        self.assertEqual(rows("select kind from tree.names where name = 'admin'"), [{"kind": "system"}])
+        status, _, body = api(token, "/api/reserve-name", {"items": [{"name": f"fake-ppi-{i:02d}"} for i in range(11)]})
+        self.assertEqual((status, body), (400, {"error": "too_many"}))
+
+        # user_id: the new assignee when they have a members row (it_optout
+        # has none); a deleted name names nobody.
+        log = rows("select actor_id, user_id, action, field, old_value, new_value, tree_name from ppi.it_changes"
+                   " where action in ('reserve_name', 'assign_name', 'unreserve_name') order by id")
+        row = {"actor_id": S.users["it_totp"]["id"], "field": None, "old_value": None, "new_value": None}
+        self.assertEqual(log, [
+            {**row, "user_id": u["student"], "action": "reserve_name", "tree_name": "fake-ppi-galway"},
+            {**row, "user_id": None, "action": "reserve_name", "tree_name": "fake-ppi-limerick"},
+            {**row, "user_id": None, "action": "assign_name", "tree_name": "fake-ppi-cork"},
+            {**row, "user_id": None, "action": "assign_name", "tree_name": "fake-ppi-galway"},
+            {**row, "user_id": None, "action": "unreserve_name", "tree_name": "fake-ppi-galway"},
+            {**row, "user_id": None, "action": "unreserve_name", "tree_name": "fake-ppi-limerick"},
+        ])
+        newest = ok(token, "/api/changes")["changes"][0]
+        self.assertEqual((newest["action"], newest["treeName"], newest["member"], newest["actor"]),
+                         ("unreserve_name", "fake-ppi-limerick", None, "Fake IT Satu"))
+
+    def test_39c_panel_role_tree_limits(self) -> None:
+        """What ppi_it_panel may not do on the tree tables (it-panel.sql
+        grants and tree.sql guards)."""
+        for sql in ("update tree.pages set display_name = 'Lain' where name = 'fake-mahasiswa';",
+                    "update tree.pages set bio = 'Lain' where name = 'fake-mahasiswa';",
+                    "delete from tree.pages where name = 'fake-mahasiswa';",
+                    "insert into tree.names (name, kind) values ('fake-sistem-baru', 'system');",
+                    "update tree.names set owner_id = null where name = 'fake-mahasiswa';",
+                    "update tree.links set url = 'https://example.test/lain';",
+                    "delete from tree.links;",
+                    "truncate tree.names;"):
+            res = psql_as_panel(sql + "\n")
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn("permission denied", res.stderr, sql)
+        # Allowed columns, refused by the guard or the checks.
+        for sql, message in (
+            ("delete from tree.names where name = 'fake-mahasiswa';", "only reserved names can be deleted here"),
+            ("delete from tree.names where name = 'admin';", "only reserved names can be deleted here"),
+            ("delete from tree.names where name = 'fake-ppi-dublin';", "a reserved name with a page cannot be deleted"),
+            (f"update tree.names set assignee_id = '{S.users['alumni']['id']}' where name = 'admin';", "names_kind"),
+            ("update tree.pages set hidden_at = now() where name = 'fake-mahasiswa';", "pages_hidden"),
+            ("insert into ppi.it_changes (actor_id, action) values ('x', 'reserve_name');", "it_changes_tree_check"),
+            ("insert into ppi.it_changes (actor_id, action, tree_name, field) values ('x', 'hide_page', 'fake-mahasiswa', 'role');", "it_changes_tree_check"),
+        ):
+            res = psql_as_panel(sql + "\n")
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn(message, res.stderr, sql)
+        self.assertEqual(rows("select n.name, p.display_name, p.hidden_at, (select count(*)::int from tree.links k where k.page_id = p.id) as links"
+                              " from tree.names n join tree.pages p on p.name = n.name where n.name = 'fake-mahasiswa'"),
+                         [{"name": "fake-mahasiswa", "display_name": "Fake Mahasiswa", "hidden_at": None, "links": 2}])
+        self.assertEqual(rows("select 1 from tree.names where name = 'fake-sistem-baru'"), [])
+        # No page content, reason or tree name reaches the panel's log.
+        text = logs(WEB)
+        for value in ("Ujaran kebencian", "Penipuan", "Fake PPI Dublin", "fake-mahasiswa", "fake-ppi-", "example.test/agenda"):
+            self.assertNotIn(value, text)
 
     # --------------------------------------------------- deletion, logs --
     def test_40_deleting_an_account_strips_its_log_rows(self) -> None:

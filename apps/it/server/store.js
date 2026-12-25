@@ -1,6 +1,7 @@
 // Every SQL statement of the IT panel, as the Neon role ppi_it_panel
-// (apps/sso/sql/it-panel.sql: read the ppi member tables and the short
-// links, change a few columns, add change-log rows; no delete anywhere). The role's search_path
+// (apps/sso/sql/it-panel.sql: read the ppi member tables, the short links
+// and the tree pages, change a few columns, add change-log rows; the only
+// delete is a reserved tree name without a page). The role's search_path
 // is pg_catalog, so every name carries its schema. Values always travel as
 // parameters ($1), never inside the SQL text.
 
@@ -61,6 +62,43 @@ function link(row) {
   };
 }
 
+/** Columns of tree.pages and tree.names the panel reads
+ * (apps/sso/sql/tree.sql): never the bio, logo, consent or the links
+ * themselves, only how many links a page has. */
+const PAGE_COLUMNS = `p.name, p.kind, p.owner_id, n.assignee_id, p.display_name, p.created_at, p.hidden_at, p.hidden_reason,
+  (select count(*) from tree.links k where k.page_id = p.id) as links`;
+
+function page(row) {
+  return row && {
+    name: row.name,
+    kind: row.kind,
+    ownerId: row.owner_id,
+    assigneeId: row.assignee_id,
+    displayName: row.display_name,
+    createdAt: row.created_at,
+    hiddenAt: row.hidden_at,
+    hiddenReason: row.hidden_reason,
+    links: Number(row.links),
+  };
+}
+
+const NAME_COLUMNS = `n.name, n.kind, n.assignee_id, n.created_at,
+  exists (select 1 from tree.pages p where p.name = n.name) as has_page`;
+
+function nameRow(row) {
+  return row && {
+    name: row.name,
+    kind: row.kind,
+    assigneeId: row.assignee_id,
+    createdAt: row.created_at,
+    hasPage: row.has_page === true,
+  };
+}
+
+/** The member a tree change-log row names: the account only when it has a
+ * ppi.members row (the log's foreign key), else no member. */
+const MEMBER_OR_NULL = '(select m.user_id from ppi.members m where m.user_id = $2)';
+
 function transactionApi(client) {
   const q = (text, values) => client.query(text, values);
   return {
@@ -108,9 +146,47 @@ function transactionApi(client) {
         where code = $1 and target is not null`, [code, reason]);
       return r.rowCount;
     },
-    async log({ actorId, userId = null, action, field = null, oldValue = null, newValue = null, linkCode = null }) {
-      await q(`insert into ppi.it_changes (actor_id, user_id, action, field, old_value, new_value, link_code)
-        values ($1, $2, $3, $4, $5, $6, $7)`, [actorId, userId, action, field, oldValue, newValue, linkCode]);
+    /** A tree page by its name, locked until the transaction ends. */
+    async lockPage(name) {
+      const { rows } = await q(`select ${PAGE_COLUMNS} from tree.pages p join tree.names n on n.name = p.name
+        where p.name = $1 for update of p`, [name]);
+      return page(rows[0]) ?? null;
+    },
+    /** Hides the page with a reason, or shows it again (reason null). The
+     * role may change only these two columns. */
+    async setPageHidden(name, reason) {
+      const r = await q(`update tree.pages
+        set hidden_at = case when $2::text is null then null else now() end, hidden_reason = $2::text
+        where name = $1`, [name, reason]);
+      return r.rowCount;
+    },
+    /** A tree name with whether it has a page, locked until the
+     * transaction ends; null when nobody holds it. */
+    async lockName(name) {
+      const { rows } = await q(`select ${NAME_COLUMNS} from tree.names n where n.name = $1 for update of n`, [name]);
+      return nameRow(rows[0]) ?? null;
+    },
+    /** Adds a reserved name (the default kind); 0 when the name is taken.
+     * The role may give only name and assignee_id. */
+    async addReservedName(name, assigneeId) {
+      const r = await q('insert into tree.names (name, assignee_id) values ($1, $2) on conflict do nothing', [name, assigneeId]);
+      return r.rowCount;
+    },
+    async setAssignee(name, assigneeId) {
+      const r = await q(`update tree.names set assignee_id = $2 where name = $1 and kind = 'reserved'`, [name, assigneeId]);
+      return r.rowCount;
+    },
+    /** Deletes a reserved name; tree.names_guard refuses one with a page. */
+    async deleteReservedName(name) {
+      const r = await q(`delete from tree.names where name = $1 and kind = 'reserved'`, [name]);
+      return r.rowCount;
+    },
+    /** One change-log row. A tree row (treeName) names the member only when
+     * the account has a ppi.members row. */
+    async log({ actorId, userId = null, action, field = null, oldValue = null, newValue = null, linkCode = null, treeName = null }) {
+      const user = treeName === null ? '$2' : MEMBER_OR_NULL;
+      await q(`insert into ppi.it_changes (actor_id, user_id, action, field, old_value, new_value, link_code, tree_name)
+        values ($1, ${user}, $3, $4, $5, $6, $7, $8)`, [actorId, userId, action, field, oldValue, newValue, linkCode, treeName]);
     },
   };
 }
@@ -194,13 +270,31 @@ export function createStore(database, { Pool = pg.Pool } = {}) {
       return rows.map(link);
     },
 
+    /** Tree pages, newest first; `q` finds part of the name (handle) or the
+     * display name (plain text, no pattern characters). */
+    async treePages({ q = '', limit = 200 } = {}) {
+      const rows = await query(`select ${PAGE_COLUMNS} from tree.pages p join tree.names n on n.name = p.name
+        where ($1::text = '' or strpos(p.name, lower($1)) > 0 or strpos(lower(p.display_name), lower($1)) > 0)
+        order by p.created_at desc, p.name limit $2`, [q, limit]);
+      return rows.map(page);
+    },
+
+    /** Reserved and system names (reserved first, then by name); `q` finds
+     * part of the name. */
+    async reservedNames({ q = '', limit = 500 } = {}) {
+      const rows = await query(`select ${NAME_COLUMNS} from tree.names n
+        where n.kind in ('reserved', 'system') and ($1::text = '' or strpos(n.name, lower($1)) > 0)
+        order by n.kind = 'system', n.name limit $2`, [q, limit]);
+      return rows.map(nameRow);
+    },
+
     /** The newest change-log rows, optionally for one member or one IT member. */
     async changes({ userId = null, actorId = null, limit = 200 } = {}) {
-      const rows = await query(`select id, at, actor_id, user_id, action, field, old_value, new_value, link_code from ppi.it_changes
+      const rows = await query(`select id, at, actor_id, user_id, action, field, old_value, new_value, link_code, tree_name from ppi.it_changes
         where ($1::text is null or user_id = $1) and ($2::text is null or actor_id = $2)
         order by at desc, id desc limit $3`, [userId, actorId, limit]);
       return rows.map((r) => ({
-        id: Number(r.id), at: r.at, actorId: r.actor_id, userId: r.user_id, action: r.action, field: r.field, oldValue: r.old_value, newValue: r.new_value, linkCode: r.link_code,
+        id: Number(r.id), at: r.at, actorId: r.actor_id, userId: r.user_id, action: r.action, field: r.field, oldValue: r.old_value, newValue: r.new_value, linkCode: r.link_code, treeName: r.tree_name,
       }));
     },
 

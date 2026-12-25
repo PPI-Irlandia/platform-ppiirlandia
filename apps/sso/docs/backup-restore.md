@@ -156,7 +156,8 @@ that changes the database:
    select count(*) from users where tenant_id = 'default';
    select count(*) from ppi.members;
    select count(*) from shortlink.links;
-   select count(*) from pg_tables where schemaname in ('public', 'ppi', 'shortlink');
+   select count(*) from tree.pages;
+   select count(*) from pg_tables where schemaname in ('public', 'ppi', 'shortlink', 'tree');
    ```
 
    Compare with the same counts on production (they may differ by the
