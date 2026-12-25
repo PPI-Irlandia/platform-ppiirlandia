@@ -10,10 +10,13 @@ sets on Cloud Run, docs/setup.md). Logto gets the API resource "PPI Platform
 apps", its permissions and the five roles exactly as
 apps/sso/config/logto.yaml lists them, and the Single page app "PPI Tree".
 
-Member tokens come from Logto's token exchange (a test-only switch on the
-test apps), because a browser sign-in cannot run here. The token is issued by
-the same code path and carries the same claims and role-filtered permissions.
-Production keeps token exchange off (logto.yaml).
+Member tokens for the API calls come from Logto's token exchange (a
+test-only switch on the test apps). The token is issued by the same code path
+and carries the same claims and role-filtered permissions. Production keeps
+token exchange off (logto.yaml). The design checks (test_66) sign made-up
+members in through Logto's own sign-in page in headless Chrome
+(tests/e2e/screens.mjs); on a computer without Chrome that test is skipped
+(CI has one).
 
 What the IT panel does (reserve a name, hide a page) and the passing of time
 (the 30-day and 90-day rules) are done here with SQL as role logto, the owner
@@ -34,6 +37,7 @@ import os
 import secrets
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 import urllib.parse
@@ -42,6 +46,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 APP_DIR = HERE.parent.parent
 SSO_DIR = APP_DIR.parent / "sso"
+ASSETS_DIR = APP_DIR.parent.parent / "assets"
+SCREENS_TOOL = HERE / "screens.mjs"
 
 PG_IMAGE = "docker.io/library/postgres:17.12-alpine3.25@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
 TREE_IMAGE = os.environ.get("TREE_IMAGE", "ppi-tree:ci")
@@ -80,7 +86,16 @@ ROLES = ("student", "alumni", "alumni-network", "board", "it")
 NOT_FOUND = "Halaman tidak ditemukan."
 OFFICIAL = "Halaman resmi PPI Irlandia"
 CONSENT_VERSION = "1.8"
-PUBLIC_CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+PUBLIC_CSP = "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+# The design foundation (assets/ui, docs/design.md): the page background and
+# the focus ring in the light and the dark theme, and the theme button label,
+# which names the theme it switches to (approved wording).
+LOGO_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+BG = {"light": "rgb(255, 239, 224)", "dark": "rgb(31, 29, 21)"}
+FOCUS = {"light": "rgb(52, 74, 0)", "dark": "rgb(229, 193, 96)"}
+THEME_LABEL = {"light": "Mode gelap", "dark": "Mode terang"}
+WIDTHS = (360, 768, 1280)
+THEMES = ("light", "dark")
 LOGOS = ("coral", "tangerine", "sunshine", "lime", "mint", "teal", "indigo", "violet", "magenta", "pink")
 PAGE_KEYS = sorted(["id", "name", "kind", "displayName", "bio", "logo", "consentVersion", "consentAt", "handleChangedAt",
                     "createdAt", "updatedAt", "hidden", "hiddenAt", "hiddenReason", "links"])
@@ -907,6 +922,197 @@ class TreeTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(OFFICIAL.encode(), html)
 
+    # ------------------------------------------------ design (docs/design.md) --
+    def test_65_design_files_and_headers(self) -> None:
+        """The design foundation from assets/ui and the official logo, served
+        by the image exactly as in the repo (server/assets.js), and the pages
+        that use them."""
+        for path, kind, cache, source in (
+            ("/ui/ppi.css", "text/css; charset=utf-8", "no-cache", "ui/ppi.css"),
+            ("/ui/theme.js", "text/javascript; charset=utf-8", "no-cache", "ui/theme.js"),
+            ("/ui/fonts/inter-400.woff2", "font/woff2", "public, max-age=3600", "ui/fonts/inter-400.woff2"),
+            ("/ui/fonts/dm-sans-800.woff2", "font/woff2", "public, max-age=3600", "ui/fonts/dm-sans-800.woff2"),
+            ("/ui/icons/moon.svg", "image/svg+xml", "public, max-age=3600", "ui/icons/moon.svg"),
+            ("/brand/ppi-logo-main.svg", "image/svg+xml", "public, max-age=3600", "brand/ppi-logo-main.svg"),
+        ):
+            status, headers, body = web(path)
+            self.assertEqual((status, headers["content-type"], headers["cache-control"]), (200, kind, cache), path)
+            self.assertEqual(body, (ASSETS_DIR / source).read_bytes(), path)
+            self.assertEqual(headers["x-content-type-options"], "nosniff", path)
+        self.assertEqual(web("/brand/ppi-logo-main.svg")[1]["content-security-policy"], LOGO_CSP)
+        for path in ("/ui/README.md", "/ui/fonts/SHA256SUMS", "/ui/icons/LICENSE-lucide.txt", "/ui/", "/ui/../web/index.html",
+                     "/assets/ui/ppi.css", "/ui/fonts/inter-400.woff"):
+            self.assertEqual(web(path)[0], 404, path)
+
+        # The editor: theme first (no flash), the foundation, then its own CSS.
+        status, headers, body = web("/")
+        html = body.decode()
+        self.assertEqual(status, 200)
+        self.assertIn("font-src 'self'", headers["content-security-policy"])
+        order = [html.index(s) for s in ('<script src="/ui/theme.js">', '<link rel="stylesheet" href="/ui/ppi.css">',
+                                         '<link rel="stylesheet" href="/style.css">')]
+        self.assertEqual(order, sorted(order))
+        self.assertIn('<a class="brand" href="/"><img src="/brand/ppi-logo-main.svg" alt="PPI Irlandia" width="27" height="40"></a>', html)
+        self.assertIn('<span class="theme-label">Mode gelap</span>', html)
+
+        # The public pages: no script, the device theme, the logo to the platform.
+        home = f'<a class="ppi-home" href="{PLATFORM_URL}/"><img src="/brand/ppi-logo-main.svg" alt="PPI Irlandia"'
+        for path, expected in (("/fake-awal", 200), ("/fake-tidak-ada", 404)):
+            status, headers, body = web(path)
+            html = body.decode()
+            self.assertEqual(status, expected, path)
+            self.assertEqual(headers["content-security-policy"], PUBLIC_CSP, path)
+            self.assertIn('<html lang="id" data-theme="auto">', html, path)
+            self.assertLess(html.index("/ui/ppi.css"), html.index("/page.css"), path)
+            self.assertIn(home, html, path)
+            self.assertNotIn("<script", html, path)
+            self.assertNotIn("platform.ppiirlandia.com", html, f"{path}: the platform address comes from PLATFORM_URL")
+
+    def test_66_every_screen_in_chrome_both_themes(self) -> None:
+        """Every screen of the editor and the public pages in headless
+        Chrome (screens.mjs) at 360, 768 and 1280 px, with the device set to
+        light and to dark, checked as docs/design.md section 10 can be
+        measured (the same checks as tests/signin test E): the page
+        background, no sideways scrolling, the official logo loaded (at least
+        40 px, alt text), the fonts from /ui/fonts, a visible 2 px focus ring
+        in the theme's colour. The editor follows the device theme and its
+        button names the other theme; the public pages, which run no script,
+        follow the device setting with CSS only. Made-up members sign in
+        through Logto's own sign-in page. Screenshots go to $SCREENSHOTS (the
+        CI run keeps them)."""
+        found = subprocess.run(["node", str(SCREENS_TOOL), "--chrome"], capture_output=True, text=True, timeout=60)
+        if found.returncode == 3 and os.environ.get("CI") != "true":
+            self.skipTest("no Chrome on this computer (CI has one)")
+        self.assertEqual(found.returncode, 0, found.stderr)
+
+        # Made-up members with a password for Logto's sign-in page.
+        people = {}
+        for user, role in (("fake-desain-baru", "student"), ("fake-desain", "alumni"), ("fake-desain-sembunyi", "board"),
+                           ("fake-desain-tanpa-peran", None)):
+            login = {"username": user.replace("-", "_") + "_" + secrets.token_hex(2), "password": secrets.token_urlsafe(18)}
+            created = mgmt("POST", "/users", {**login, "name": user.replace("-", " ").title()})
+            S.users[user] = created["id"]  # type: ignore[index]
+            if role:
+                mgmt("POST", f"/users/{S.users[user]}/roles", {"roleIds": [S.roles[role]]})
+            people[user] = login
+        links = [{"title": f"Fake desain {n}", "url": f"https://example.test/desain/{n}"} for n in (1, 2, 3)]
+        # A page under an old handle (the "old handles" card), and an
+        # organisation page on a name reserved for the member.
+        status, answer = save("fake-desain", "fake-desain-lama", page("Fake Desain", links, bio="Baris satu\nBaris dua",
+                                                                       logo="lime", consent=True))
+        self.assertEqual(status, 200, answer)
+        self.assertEqual(handle("fake-desain", "fake-desain")[0], 200)
+        psql("insert into tree.names (name, assignee_id) values ('fake-ppi-desain', :'u');\n", {"u": S.users["fake-desain"]})
+        status, answer = save("fake-desain", "fake-ppi-desain", page("Fake PPI Desain", links[:2], bio="Fake organisasi", logo="indigo"))
+        self.assertEqual(status, 200, answer)
+        # A page hidden by the IT team.
+        status, answer = save("fake-desain-sembunyi", "fake-desain-sembunyi", page("Fake Sembunyi", [links[0]], consent=True))
+        self.assertEqual(status, 200, answer)
+        psql("update tree.pages set hidden_at = now(), hidden_reason = 'Contoh (palsu)' where name = 'fake-desain-sembunyi';\n")
+
+        app = "!document.getElementById('app').hidden"
+        by_id = lambda element: f"document.getElementById('{element}')"  # noqa: E731
+        editor = ".site-header .brand img"
+        public = ".ppi-home img"
+        has_page = f"{app} && {by_id('links')}.children.length === 3 && !{by_id('old-card')}.hidden"
+        is_new = f"{app} && !{by_id('consent-field')}.hidden"
+        is_hidden = f"{app} && !{by_id('hidden-notice')}.hidden"
+
+        def screen(name: str, path: str, ready: str, logo: str = editor, action: str | None = None, after: str | None = None) -> dict:
+            return {"name": name, "path": path, "ready": ready, "logo": logo, "action": action, "after": after}
+
+        plan = {
+            "proxy": {WEB_HOST: WEB_PORT, SSO_HOST: SSO_PORT},
+            "app": PUBLIC_URL,
+            "sso": ENDPOINT,
+            "widths": list(WIDTHS),
+            "themes": list(THEMES),
+            "people": [
+                {"user": people["fake-desain-baru"], "toggle": None, "screens": [
+                    screen("editor-new", "/", is_new),
+                    screen("editor-error", "/", is_new, action=f"{by_id('editor')}.querySelector('button[type=submit]').click()",
+                           after=f"!{by_id('form-error')}.hidden"),
+                    # A sign-in that failed on the way back from Logto.
+                    screen("editor-sign-in-failed", "/callback?code=fake&state=fake",
+                           "!!document.querySelector('#gate p[data-kind=\"error\"]') && !!document.querySelector('#gate button')"),
+                ]},
+                {"user": people["fake-desain"], "toggle": {"path": "/", "ready": has_page}, "screens": [
+                    screen("editor-page", "/", has_page),
+                    screen("editor-saved", "/", has_page, action=f"{by_id('editor')}.querySelector('button[type=submit]').click()",
+                           after=f"{by_id('status')}.dataset.kind === 'success'"),
+                    screen("editor-org", "/", has_page,
+                           action=f"(() => {{ const s = {by_id('which')}; s.value = 'fake-ppi-desain'; "
+                                  "s.dispatchEvent(new Event('change', { bubbles: true })); })()",
+                           after=f"!{by_id('org-note')}.hidden"),
+                    screen("editor-confirm", "/", has_page, action=f"{by_id('delete')}.click()", after=f"{by_id('confirm')}.open"),
+                ]},
+                {"user": people["fake-desain-sembunyi"], "toggle": None, "screens": [
+                    screen("editor-hidden", "/", is_hidden),
+                    screen("editor-handle-dialog", "/", is_hidden, action=f"{by_id('change-handle')}.click()",
+                           after=f"{by_id('handle-dialog')}.open"),
+                ]},
+                # Signed in, but no role yet: the app is not for this account.
+                {"user": people["fake-desain-tanpa-peran"], "toggle": None, "screens": [
+                    screen("editor-denied", "/", f"!{by_id('gate')}.hidden && !!document.querySelector('#gate p[data-kind=\"info\"]')"
+                                                 " && !!document.querySelector('#gate a[href]')"),
+                ]},
+                {"user": None, "toggle": None, "screens": [
+                    screen("public-page", "/fake-desain", "!!document.querySelector('.links a')", public),
+                    screen("public-org", "/fake-ppi-desain", "!!document.querySelector('.official')", public),
+                    screen("not-found", "/fake-tidak-ada", "!!document.querySelector('.missing')", public),
+                ]},
+            ],
+        }
+        fonts = {"editor": ["Inter 400", "DM Sans 700"], "public-page": ["DM Sans 800", "Inter 400", "Inter 600"],
+                 "public-org": ["DM Sans 800", "Inter 400", "Inter 600", "Courier Prime 700"], "not-found": ["DM Sans 800", "Inter 400"]}
+        shots = Path(os.environ.get("SCREENSHOTS") or tempfile.mkdtemp(prefix="tree-screenshots-"))
+        plan["dir"] = str(shots)
+        with tempfile.TemporaryDirectory(prefix="tree-plan-") as tmp:
+            plan_file = Path(tmp) / "plan.json"
+            plan_file.write_text(json.dumps(plan))  # made-up logins of this run only
+            res = subprocess.run(["node", str(SCREENS_TOOL), str(plan_file)], capture_output=True, text=True, timeout=1800)
+        print(f"\n  screenshots: {shots}", file=sys.stderr)
+        self.assertEqual(res.returncode, 0, res.stderr[-3000:])
+        result = json.loads(res.stdout)
+
+        names = [s["name"] for p in plan["people"] for s in p["screens"]]  # type: ignore[index,union-attr]
+        self.assertEqual(sorted(result["screens"]), sorted(names))
+        for name in names:
+            shots_of = result["screens"][name]
+            self.assertEqual(len(shots_of), len(WIDTHS) * len(THEMES), name)
+            is_public = name.startswith("public-") or name == "not-found"
+            for shot in shots_of:
+                m, f, theme = shot["measure"], shot["focus"], shot["theme"]
+                where = f"{name} {shot['width']}px {theme}"
+                self.assertTrue((shots / shot["file"]).is_file(), where)
+                self.assertEqual(m["bg"], BG[theme], f"{where}: page background token")
+                self.assertLessEqual(m["sideways"], 0, f"{where}: sideways scrolling")
+                self.assertTrue(m["logo"], f"{where}: the official logo")
+                self.assertEqual((m["logo"]["src"], m["logo"]["alt"]), ("/brand/ppi-logo-main.svg", "PPI Irlandia"), where)
+                self.assertTrue(m["logo"]["loaded"], f"{where}: the logo loads (CSP, route)")
+                self.assertGreaterEqual(m["logo"]["height"], 40, f"{where}: logo height")
+                if is_public:
+                    # No script and no button: the device setting, with CSS only.
+                    self.assertEqual((m["theme"], m["toggle"], m["scripts"]), ("auto", None, 0), where)
+                    self.assertEqual(m["logo"]["link"], f"{PLATFORM_URL}/", where)
+                else:
+                    self.assertEqual(m["theme"], theme, f"{where}: follows the device setting")
+                    self.assertEqual(m["toggle"], THEME_LABEL[theme], f"{where}: theme button label")
+                    self.assertEqual(m["logo"]["link"], f"{PUBLIC_URL}/", where)
+                for font in fonts.get(name, fonts["editor"]):
+                    self.assertIn(font, m["fonts"], f"{where}: {font} from /ui/fonts")
+                self.assertTrue(f, f"{where}: the Tab key reaches the page")
+                self.assertTrue(f["visible"] and f["style"] != "none" and f["width"] >= 2, f"{where}: visible focus on {f}")
+                self.assertEqual(f["color"], FOCUS[theme], f"{where}: focus ring colour token")
+
+        # The theme button: dark on a light device, kept after a reload.
+        toggle = result["toggle"]
+        self.assertEqual(toggle["before"], {"theme": "light", "stored": None, "label": THEME_LABEL["light"]})
+        self.assertEqual(toggle["clicked"], {"theme": "dark", "stored": "dark", "label": THEME_LABEL["dark"]})
+        self.assertEqual(toggle["reloaded"], toggle["clicked"])
+        self.assertEqual(toggle["measure"]["bg"], BG["dark"])
+        self.assertTrue((shots / toggle["file"]).is_file())
+
     # ------------------------------------------------------------ the app --
     def test_70_editor_config_and_headers(self) -> None:
         consent = "Saya setuju nama tampilan, bio, dan link yang saya isi ditampilkan untuk publik di tree.ppiirlandia.com/&lt;handle&gt;."
@@ -960,7 +1166,9 @@ class TreeTests(unittest.TestCase):
     def test_72_runs_as_non_root_with_read_only_code(self) -> None:
         self.assertNotEqual(docker("exec", WEB, "id", "-u").stdout.strip(), "0")
         for path in ("/app/server/index.js", "/app/dist/app.js", "/app/web/index.html", "/app/web/not-found.html",
-                     "/app/web/rules.js", "/app/web/labels.js", "/assets/brand/ppi-8bit-teal.svg"):
+                     "/app/web/rules.js", "/app/web/labels.js", "/assets/brand/ppi-8bit-teal.svg",
+                     "/assets/brand/ppi-logo-main.svg", "/assets/ui/ppi.css", "/assets/ui/theme.js", "/assets/ui/fonts/inter-400.woff2",
+                     "/assets/ui/icons/moon.svg"):
             self.assertNotEqual(docker("exec", WEB, "test", "-w", path, check=False).returncode, 0, path)
         self.assertNotEqual(docker("exec", WEB, "sh", "-c", "command -v npm", check=False).returncode, 0, "npm is in the image")
 

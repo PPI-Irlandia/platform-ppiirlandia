@@ -298,3 +298,56 @@ test('blocked storage: the theme still follows the device and switches for this 
   assert.equal(t.button.label.textContent, 'Mode gelap');
   assert.equal(t.theme.current(), 'light');
 });
+
+// ------------------------------------------------------ account pages --
+test('placeholders use a token that passes 4.5:1 on the input in both themes', () => {
+  assert.match(appCss, /::placeholder \{\s*color: var\(--border-strong\);\s*opacity: 1;\s*\}/);
+  for (const [name, theme] of [['light', LIGHT], ['dark', DARK]]) {
+    const ratio = contrast(theme['border-strong'], theme.surface);
+    assert.ok(ratio >= 4.5, `${name}: placeholder is ${ratio.toFixed(2)}`);
+  }
+});
+
+test('every button on the pages is a .btn; one primary per form', () => {
+  for (const page of ['index.html', 'akun.html']) {
+    const html = read(new URL(`../../web/${page}`, import.meta.url));
+    const buttons = [...html.matchAll(/<button\b[^>]*>/g)].map((m) => m[0]);
+    assert.ok(buttons.length > 0, page);
+    for (const tag of buttons) assert.match(tag, /class="btn( btn-(secondary|tertiary|danger)\b[^"]*)?[^"]*"/, `${page}: ${tag}`);
+    assert.doesNotMatch(html, /class="primary"/, page);
+  }
+  const akun = read(new URL('../../web/akun.html', import.meta.url));
+  for (const form of akun.match(/<form\b[\s\S]*?<\/form>/g)) {
+    const primaries = [...form.matchAll(/<button\b[^>]*class="btn"/g)];
+    assert.ok(primaries.length <= 1, `one primary button per form: ${form.slice(0, 40)}`);
+  }
+  // The settings view has one primary (Simpan); the sign-in switcher's is secondary.
+  const settings = akun.slice(akun.indexOf('<section id="pengaturan"'));
+  assert.equal([...settings.matchAll(/class="btn"/g)].length, 1);
+});
+
+test('field errors get a danger border; messages carry an icon or a symbol and words', () => {
+  assert.match(appCss, /input\[aria-invalid="true"\],\s*select\[aria-invalid="true"\] \{\s*border: 2px solid var\(--danger\);/);
+  for (const kind of ['error', 'saved', 'pending', 'hint', 'reminder']) {
+    assert.match(appCss, new RegExp(`\\.${kind}::before`), `${kind} has an icon`);
+  }
+  const akunJs = read(new URL('../../web/akun.js', import.meta.url));
+  assert.match(akunJs, /setAttribute\('aria-invalid', 'true'\)/);
+  assert.match(akunJs, /setAttribute\('aria-busy', 'true'\)/, 'saving buttons show the loading state');
+  assert.doesNotMatch(akunJs, /\.disabled = (true|false);/, 'buttons go busy through setBusy');
+});
+
+test('the status line: spinner while loading, an icon and words for information and errors', async () => {
+  globalThis.document ??= { getElementById: () => null };
+  const { MESSAGES, WAKING_UP, statusKind } = await import('../../web/common.js');
+  assert.equal(statusKind(''), '');
+  assert.equal(statusKind(MESSAGES.loading), 'loading');
+  assert.equal(statusKind(WAKING_UP), 'loading');
+  assert.equal(statusKind(MESSAGES.sessionEnded), 'info');
+  for (const key of ['unreachable', 'unavailable', 'signInFailed', 'error']) assert.equal(statusKind(MESSAGES[key]), 'error', key);
+  assert.equal(statusKind('Pesan lain'), 'info');
+  for (const page of ['index.html', 'akun.html']) {
+    assert.ok(read(new URL(`../../web/${page}`, import.meta.url)).includes('<p id="status" role="status" data-kind="loading">Memuat…</p>'), page);
+  }
+  for (const kind of ['loading', 'info', 'error']) assert.match(appCss, new RegExp(`#status\\[data-kind="${kind}"\\]`), kind);
+});

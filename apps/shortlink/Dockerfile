@@ -8,12 +8,18 @@
 # requests. The deploy workflow only swaps the registry host for the Artifact
 # Registry Docker Hub mirror and checks that the digest stays the same.
 
-# The PPI favicon (one folder for the whole repo: assets/brand), as the named
-# build context "brand", which replaces this empty stage:
-#   docker build --build-context brand=assets/brand apps/shortlink
+# The PPI favicon and official logo (one folder for the whole repo:
+# assets/brand), as the named build context "brand", which replaces this
+# empty stage:
+#   docker build --build-context brand=assets/brand --build-context ui=assets/ui apps/shortlink
 # Without the flag the COPY below finds nothing and the build stops; nothing
 # is ever pulled for it.
 FROM scratch AS brand
+
+# The design foundation (one folder for the whole repo: assets/ui): shared
+# styles, the theme script, self-hosted fonts and interface icons, as the
+# named build context "ui", the same way.
+FROM scratch AS ui
 
 # Build stage: bundle the page script (Logto browser SDK) with esbuild, then
 # drop the build tools so only the server's runtime packages (jose, pg) are
@@ -50,9 +56,13 @@ COPY --chmod=0555 server ./server
 # web/link.js: the server checks new links with the page's own rules;
 # web/not-found.html: the page for an unknown or disabled code.
 COPY --chmod=0555 web/index.html web/not-found.html web/style.css web/link.js ./web/
-# The favicon. server/index.js reads ../../assets/brand/ from /app/, which is
-# /assets/brand/.
-COPY --from=brand --chmod=0444 ppi-8bit-sky-blue.svg /assets/brand/
+# The favicon, the official logo and the design foundation. server/index.js
+# reads ../../assets/brand/ and ../../assets/ui/ from /app/, which are
+# /assets/brand/ and /assets/ui/ (server/assets.js checks them).
+COPY --from=brand --chmod=0444 ppi-8bit-sky-blue.svg ppi-logo-main.svg /assets/brand/
+COPY --from=ui --chmod=0444 ppi.css theme.js /assets/ui/
+COPY --from=ui --chmod=0444 fonts/*.woff2 fonts/SHA256SUMS fonts/OFL-*.txt /assets/ui/fonts/
+COPY --from=ui --chmod=0444 icons/*.svg icons/LICENSE-lucide.txt /assets/ui/icons/
 
 USER node
 EXPOSE 8080

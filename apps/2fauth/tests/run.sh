@@ -6,7 +6,7 @@ set -eu
 
 app_dir=$(cd "$(dirname "$0")/.." && pwd)
 
-docker build --pull -t ppi-2fauth:ci "${app_dir}"
+docker build --pull --build-context "brand=${app_dir}/../../assets/brand" -t ppi-2fauth:ci "${app_dir}"
 docker build --pull -t ppi-2fauth-backup:ci "${app_dir}/backup"
 
 exec python3 "${app_dir}/tests/test_2fauth.py"

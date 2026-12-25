@@ -38,6 +38,7 @@ No database, no secret, no cookies, no analytics, no third-party requests
 | --- | --- | --- |
 | `logto:<QR app ID>:*` | Logto's sign-in tokens for this app: ID token (account ID, name, username, picture URL if set), access and refresh tokens. No `offline_access`: the refresh token works only while the member's Logto session lasts ([sign-in](../../platform/docs/sign-in.md)) | "Keluar" or sign-out in any PPI app (the page deletes them at its next session check), or the tokens expire |
 | `ppi-qr:scopes` | The scopes asked for at sign-in (no personal data) | "Keluar" |
+| `ppi:theme` | `light` or `dark` after the member presses the theme button ("Mode gelap" / "Mode terang", `assets/ui/theme.js`). Not personal data; stays on the device, never sent (MEM-04, privacy notice section 9). Without it the page follows the device setting | The member clears browser data |
 | `ppi-qr:history:<account ID>` | Up to 50 QRs: the name (max. 60 characters), the link (max. 500 characters, http/https only), the logo colour and the time made | "Hapus" (one), "Hapus riwayat" (all), or the member clears browser data. "Keluar" keeps it, so it is there at the next sign-in on this device |
 
 Also, in **sessionStorage**, `ppi-qr:signin`: the page to open after

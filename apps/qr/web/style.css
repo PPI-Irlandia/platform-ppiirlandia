@@ -1,132 +1,274 @@
-/* QR page styles: mobile first, same colours as platform.ppiirlandia.com. */
-:root {
-  --red: #c8102e;
-  --ink: #1f2328;
-  --muted: #57606a;
-  --line: #d0d7de;
-  --bg: #f6f8fa;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  color: var(--ink);
-  background: var(--bg);
+/*
+ * QR page. Built on the shared design foundation (/ui/ppi.css,
+ * assets/ui/README.md), which loads first and holds every colour, font and
+ * size. This file uses only its var(--…) names and the spacing scale
+ * (tests/unit/design.test.js checks it): no colour values.
+ */
+
+body {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
 }
 
-body { margin: 0; min-height: 100vh; }
+/* One column of cards, easy to read on a phone and on a wide screen. */
+main.container {
+  flex: 1;
+  max-width: 720px;
+  padding-block: var(--space-6) var(--space-7);
+}
 
-header {
+/* The header link back to the platform: underlined text, 44 px to tap. */
+.site-header nav a:not(.btn) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+}
+
+/* Phones: the nav gets its own row under the logo, so the link, "Keluar"
+   and the theme toggle stay on one line instead of leaving the toggle
+   alone on a third row. It still wraps when the text is zoomed. */
+@media (max-width: 639px) {
+  .site-header nav {
+    flex-basis: 100%;
+    margin-inline-start: 0;
+  }
+
+  .site-header nav a:not(.btn) {
+    padding: 0;
+    margin-inline-end: auto;
+  }
+}
+
+.card {
+  margin: 0 0 var(--space-5);
+}
+
+.card h2 {
+  font-size: var(--text-h3);
+}
+
+.help {
+  margin: 0;
+  font-size: var(--text-small);
+}
+
+.actions {
   display: flex;
   flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+/* ---------- sign-in gate: loading, messages and their buttons ---------- */
+.gate {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-5);
+}
+
+.gate > p {
+  margin: 0;
+}
+
+/* "Memuat…" and "Sedang dimulai…": a spinner with the words. */
+.gate > p[role="status"] {
+  display: flex;
+  gap: var(--space-3);
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 1rem;
-  padding: 0.75rem 1rem;
-  background: #fff;
-  border-bottom: 4px solid var(--red);
 }
-header h1 { margin: 0; font-size: 1.15rem; }
-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
 
-main { max-width: 40rem; margin: 0 auto; padding: 1rem; }
-
-button, input { font: inherit; }
-button {
-  min-height: 2.75rem;
-  padding: 0.4rem 0.9rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: #fff;
-  color: var(--ink);
-  cursor: pointer;
+.gate > p[role="status"]::before {
+  content: "";
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--text);
+  border-inline-end-color: transparent;
+  border-radius: var(--radius-full);
+  animation: ppi-spin 800ms linear infinite;
 }
-button.primary { background: var(--red); border-color: var(--red); color: #fff; }
-button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
-a { color: var(--red); }
 
-input[type="url"], input[type="text"], input[type="search"] {
-  box-sizing: border-box;
+/* ---------- the form ---------- */
+form .btn[type="submit"] {
   width: 100%;
-  min-height: 2.75rem;
-  padding: 0.45rem 0.6rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: #fff;
 }
-input[aria-invalid="true"] { border-color: var(--red); }
-
-.gate, .card {
-  margin: 0 0 1rem;
-  padding: 1rem;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-.gate { margin-top: 2rem; }
-.gate p:first-child, .card h2 { margin-top: 0; }
-.card h2 { font-size: 1.1rem; }
-
-label { display: block; margin: 0.75rem 0 0.25rem; font-weight: 600; }
-label:first-child { margin-top: 0; }
-.help { margin: 0.25rem 0 0.75rem; color: var(--muted); font-size: 0.9rem; }
-.error { margin: 0.35rem 0 0; color: var(--red); }
-form button[type="submit"] { width: 100%; }
 
 /* "Logo PPI di tengah": a checkbox drawn as an on/off switch. */
-.switch { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 1rem; }
-.switch label { margin: 0; font-weight: 600; cursor: pointer; }
+.switch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  margin: 0 0 var(--space-5);
+}
+
+.switch label {
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .switch input {
   appearance: none;
   position: relative;
   flex: none;
-  width: 2.75rem;
-  height: 1.5rem;
+  width: 48px;
+  height: 28px;
   margin: 0;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--line);
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface-alt);
   cursor: pointer;
-  transition: background 0.15s;
+  transition: background-color var(--motion-fast), border-color var(--motion-fast);
 }
+
 .switch input::before {
   content: "";
   position: absolute;
-  top: 2px;
-  left: 2px;
-  width: calc(1.5rem - 6px);
-  height: calc(1.5rem - 6px);
-  border-radius: 50%;
-  background: #fff;
-  transition: transform 0.15s;
+  top: var(--space-1);
+  left: var(--space-1);
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-full);
+  background: var(--border-strong);
+  transition: transform var(--motion-fast);
 }
-.switch input:checked { background: var(--red); border-color: var(--red); }
-.switch input:checked::before { transform: translateX(1.25rem); }
-@media (prefers-reduced-motion: reduce) { .switch input, .switch input::before { transition: none; } }
 
-.result { text-align: center; }
-#preview { display: block; width: 100%; max-width: 20rem; height: auto; margin: 0 auto; image-rendering: pixelated; }
-.result-name { margin: 0.75rem 0 0; font-weight: 600; overflow-wrap: anywhere; }
-.result-link { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.9rem; overflow-wrap: anywhere; }
-.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; margin-top: 0.75rem; }
+.switch input:checked {
+  background: var(--primary);
+  border-color: var(--primary);
+}
 
-.history { margin: 0.75rem 0; padding: 0; list-style: none; }
-.history li { padding: 0.5rem 0; border-top: 1px solid var(--line); }
-.history li:last-child { border-bottom: 1px solid var(--line); }
+.switch input:checked::before {
+  background: var(--on-primary);
+  transform: translateX(20px);
+}
+
+/* ---------- the result ---------- */
+.result {
+  text-align: center;
+}
+
+/* The code draws its own white background and quiet zone (web/qr.js), so
+   it stays dark on light and scannable in dark mode too. No rounding: it
+   would cut into the quiet zone. */
+#preview {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+  margin: 0 auto;
+  border: 1px solid var(--border);
+  image-rendering: pixelated;
+}
+
+.result-name {
+  margin: var(--space-3) 0 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.result-link {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.result .actions {
+  justify-content: center;
+  margin-top: var(--space-4);
+}
+
+/* ---------- history (kept on this device only) ---------- */
+#search {
+  margin-top: var(--space-4);
+}
+
+#search::placeholder {
+  color: var(--border-strong);
+  opacity: 1;
+}
+
+.history {
+  margin: var(--space-4) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history li {
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--border);
+}
+
+.history li:last-child {
+  border-bottom: 1px solid var(--border);
+}
+
+/* A history entry: the whole name and link is one button that shows it. */
 .entry {
   display: block;
   width: 100%;
+  min-height: 44px;
+  padding: var(--space-2);
   border: 0;
-  padding: 0.25rem 0;
+  border-radius: var(--radius-control);
   background: none;
+  color: var(--text);
+  font: 400 var(--text-body)/1.5 var(--font-body);
   text-align: left;
+  cursor: pointer;
 }
-.entry-name { display: block; font-weight: 600; overflow-wrap: anywhere; }
-.entry-link { display: block; color: var(--muted); font-size: 0.9rem; overflow-wrap: anywhere; }
-.entry-actions { display: flex; gap: 0.5rem; margin-top: 0.25rem; }
-.empty { padding: 1rem; border: 1px dashed var(--line); border-radius: 6px; color: var(--muted); }
 
-dialog { max-width: min(28rem, calc(100vw - 2rem)); border: 1px solid var(--line); border-radius: 8px; }
-dialog .actions { justify-content: flex-end; }
+.entry:hover {
+  background: var(--surface-alt);
+}
 
-@media (min-width: 40rem) {
-  header { padding: 1rem 1.5rem; }
-  main { padding: 1.5rem; }
-  form button[type="submit"] { width: auto; }
+.entry-name {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.entry-link {
+  display: block;
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.entry-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.empty {
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-control);
+}
+
+/* ---------- dialogs: rename and "clear history" ---------- */
+dialog {
+  width: calc(100% - var(--space-6));
+  max-width: 448px;
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-dialog);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-float);
+}
+
+dialog > p {
+  margin: 0 0 var(--space-4);
+}
+
+dialog .actions {
+  justify-content: flex-end;
+}
+
+@media (min-width: 640px) {
+  form .btn[type="submit"] {
+    width: auto;
+  }
 }

@@ -16,6 +16,8 @@
 //   - sessionStorage "ppi-tree:signin" and localStorage "ppi-tree:scopes":
 //     the page to open after the sign-in and the scopes asked for
 //     (signin.js)
+//   - localStorage "ppi:theme": "light" or "dark" once the member presses the
+//     theme button (/ui/theme.js, assets/ui/theme.js; not this script)
 // Nothing else; no cookies.
 //
 // Every value goes into the page as text (textContent, value or text
@@ -63,11 +65,18 @@ const GIVE_UP_MS = 90_000;
 const NOT_READY = new Set([502, 503, 504]);
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
+/** How the gate shows a message (web/style.css): a spinner while loading,
+ * otherwise an icon with the words, never colour alone. */
+function gateKind(message, role) {
+  if (role === 'alert') return 'error';
+  return message === MESSAGES.loading || message === MESSAGES.wakingUp ? 'loading' : 'info';
+}
+
 function gate(message, { role = 'status', signIn: withSignIn = false, back = false } = {}) {
   byId('app').hidden = true;
   const parts = [];
-  if (message) parts.push(h('p', { role }, message));
-  if (withSignIn) parts.push(h('button', { type: 'button', class: 'primary', onclick: startSignIn }, MESSAGES.signIn));
+  if (message) parts.push(h('p', { role, 'data-kind': gateKind(message, role) }, message));
+  if (withSignIn) parts.push(h('button', { type: 'button', class: 'btn', onclick: startSignIn }, MESSAGES.signIn));
   if (back) parts.push(h('a', { href: config?.platformUrl ?? 'https://platform.ppiirlandia.com' }, TEXTS.back));
   const el = byId('gate');
   el.replaceChildren(...parts);
@@ -156,13 +165,18 @@ async function api(path, { method = 'GET', body } = {}) {
 const address = (name) => `${window.location.host}/${name}`;
 const pageUrl = (name) => `${window.location.origin}/${name}`;
 
-function status(text) {
-  byId('status').textContent = text;
+/** The line under "Simpan": `kind` "success" or "error" picks its icon
+ * (web/style.css), so the words never rely on colour alone. */
+function status(text, kind = 'success') {
+  const el = byId('status');
+  el.textContent = text;
+  if (text) el.dataset.kind = kind;
+  else delete el.dataset.kind;
 }
 
 function failed(error) {
   if (error instanceof Stop) return;
-  status(MESSAGES.error);
+  status(MESSAGES.error, 'error');
 }
 
 /** The page being edited, or null if it is not made yet. */
@@ -237,9 +251,9 @@ function renderLinks() {
     }),
     link.clicks !== undefined ? h('span', { class: 'entry-meta' }, clicks(link.clicks)) : null,
     h('div', { class: 'entry-actions' },
-      h('button', { type: 'button', disabled: i === 0, onclick: () => move(i, -1) }, TEXTS.up),
-      h('button', { type: 'button', disabled: i === draft.length - 1, onclick: () => move(i, 1) }, TEXTS.down),
-      h('button', { type: 'button', onclick: () => removeLink(i) }, TEXTS.removeLink)))));
+      h('button', { type: 'button', class: 'btn btn-secondary', disabled: i === 0, onclick: () => move(i, -1) }, TEXTS.up),
+      h('button', { type: 'button', class: 'btn btn-secondary', disabled: i === draft.length - 1, onclick: () => move(i, 1) }, TEXTS.down),
+      h('button', { type: 'button', class: 'btn btn-secondary', onclick: () => removeLink(i) }, TEXTS.removeLink)))));
   byId('add-link').disabled = draft.length >= MAX_LINKS;
 }
 
@@ -387,7 +401,7 @@ async function copy() {
     await navigator.clipboard.writeText(pageUrl(currentName()));
     status(TEXTS.copied);
   } catch {
-    status(MESSAGES.error);
+    status(MESSAGES.error, 'error');
   }
 }
 

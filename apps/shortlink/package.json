@@ -12,7 +12,8 @@
     "build": "esbuild app=web/main.js --bundle --minify --format=esm --target=es2022 --legal-comments=none --outdir=dist",
     "start": "node server/index.js",
     "test": "node --test tests/unit/",
-    "check": "node --check server/index.js && node --check server/server.js && node --check server/settings.js && node --check server/auth.js && node --check server/store.js && node --check server/links.js && node --check web/link.js"
+    "check": "node --check server/index.js && node --check server/server.js && node --check server/settings.js && node --check server/auth.js && node --check server/store.js && node --check server/links.js && node --check server/assets.js && node --check web/link.js && node --check tests/design/design.e2e.mjs",
+    "design": "node --test tests/design/design.e2e.mjs"
   },
   "dependencies": {
     "jose": "6.3.1",

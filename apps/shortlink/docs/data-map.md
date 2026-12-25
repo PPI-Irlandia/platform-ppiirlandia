@@ -67,6 +67,7 @@ Content-Security-Policy allows only this site and Logto).
 | `logto:<shortlink app ID>:*` (localStorage) | Logto's sign-in tokens for this app: ID token (account ID, name, username, picture URL if set), access and refresh tokens. No `offline_access` ([sign-in](../../platform/docs/sign-in.md)) | "Keluar" or sign-out in any PPI app, or the tokens expire |
 | `ppi-shortlink:scopes` (localStorage) | The scopes asked for at sign-in (no personal data) | "Keluar" |
 | `ppi-shortlink:signin` (sessionStorage) | The page to open after sign-in and when this tab last went to Logto (no personal data) | When the page works, "Keluar", or the tab closes |
+| `ppi:theme` (localStorage) | `light` or `dark` after the member presses the theme button ("Mode gelap" / "Mode terang", `assets/ui/theme.js`). Not personal data; stays on the device, never sent (MEM-04, privacy notice section 9). Without it the page follows the device setting | The member clears browser data |
 
 "Link saya" is loaded from the server each time; nothing about links is kept
 in the browser.

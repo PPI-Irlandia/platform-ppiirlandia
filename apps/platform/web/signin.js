@@ -102,6 +102,20 @@ function writeState(storage, key, value) {
   }
 }
 
+/** The theme the page shows (set by /ui/theme.js on <html data-theme>), as
+ * Logto's `theme` sign-in parameter, so the sign-in page matches the app.
+ * Logto uses it only because dark mode is on (apps/sso/config/logto.yaml).
+ * Anything other than "light" or "dark" is left out: Logto then follows the
+ * device. The value only goes to our own Logto, in the sign-in address. */
+export function themeParam(win) {
+  try {
+    const theme = win.document?.documentElement?.getAttribute('data-theme');
+    return theme === 'light' || theme === 'dark' ? { theme } : {};
+  } catch {
+    return {};
+  }
+}
+
 const recent = (time, now) => typeof time === 'number' && now >= time && now - time < GUARD_MS;
 
 /**
@@ -111,7 +125,8 @@ const recent = (time, now) => typeof time === 'number' && now >= time && now - t
  *   scopesKey     its localStorage key, like "ppi-qr:scopes"
  *   scopes        the app's own scopes (as given to clientConfig)
  *   callbackPath  like "/callback"
- *   extraParams   extra sign-in parameters (the IT panel's acr_values)
+ *   extraParams   extra sign-in parameters (the IT panel's acr_values);
+ *                 the page's theme is added as `theme` (themeParam)
  */
 export function createSignIn({
   client, key, scopesKey, scopes, callbackPath, extraParams, win = globalThis.window, now = () => Date.now(),
@@ -138,10 +153,11 @@ export function createSignIn({
     } catch {
       // storage blocked: the next visit signs in again
     }
+    const params = { ...extraParams, ...themeParam(win) };
     await client.signIn({
       redirectUri: `${win.location.origin}${callbackPath}`,
       ...(prompt ? { prompt } : {}),
-      ...(extraParams ? { extraParams } : {}),
+      ...(Object.keys(params).length ? { extraParams: params } : {}),
     });
   }
 

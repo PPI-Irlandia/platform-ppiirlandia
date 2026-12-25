@@ -133,9 +133,15 @@ and Logto.
 - `ppi-tree:signin` (sessionStorage): the page to open after sign-in and
   when this tab last went to Logto, no personal data. Removed when the
   editor works, by "Keluar", or when the tab closes.
+- `ppi:theme` (localStorage, editor only): `light` or `dark` after the
+  member presses the theme button ("Mode gelap" / "Mode terang",
+  `assets/ui/theme.js`). Not personal data; stays on the device, never sent
+  (MEM-04, privacy notice section 9). Without it the editor follows the
+  device setting. Removed when the member clears browser data.
 
 The page is loaded from the server each time; nothing about it is kept in
-the browser. Visitors' browsers store nothing.
+the browser. Visitors' browsers store nothing: the public pages follow the
+device's light or dark setting with CSS only.
 
 ## Export and deletion (GDPR-10)
 

@@ -5,6 +5,10 @@
 //   GET /app.js, /style.css     the page's script (built from web/main.js), styles
 //   GET /config.json            Logto settings for the page (no secrets)
 //   GET /brand/ppi-8bit-sky-blue.svg  the favicon (assets/brand/ at the repo root)
+//   GET /brand/ppi-logo-main.svg  the official logo in the page header
+//   GET /ui/ppi.css, /ui/theme.js, /ui/fonts/<name>.woff2, /ui/icons/<name>.svg
+//                               the shared design foundation (assets/ui,
+//                               server/assets.js)
 //   GET /api/session            who is signed in, after the gate
 //   GET /api/pending            self sign-ups waiting for verification
 //   GET /api/members?q=         members, filtered by name or email
@@ -44,14 +48,15 @@ const POSTS = Object.freeze({
 
 export function securityHeaders(settings) {
   return {
-    // Scripts, styles and images only from this site. The page talks to
-    // Logto only for tokens (connect-src). No inline code, no frames, no
+    // Scripts, styles, fonts and images only from this site. The page talks
+    // to Logto only for tokens (connect-src). No inline code, no frames, no
     // form submissions.
     'Content-Security-Policy': [
       "default-src 'none'",
       "script-src 'self'",
       "style-src 'self'",
       "img-src 'self'",
+      "font-src 'self'",
       `connect-src 'self' ${settings.logtoEndpoint}`,
       "base-uri 'none'",
       "form-action 'none'",
@@ -106,11 +111,12 @@ function readBody(req, max = MAX_BODY) {
  * @param {object} options
  * @param {object} options.settings from loadSettings()
  * @param {ReturnType<import('./panel.js').createPanel>} options.panel
- * @param {{ html: Buffer, css: Buffer, js: Buffer }} options.files
+ * @param {{ html: Buffer, css: Buffer, js: Buffer, favicon?: Buffer }} options.files
+ * @param {Map<string, { type: string, body: Buffer, cache: string, headers: object }>} [options.assets] from loadAssets()
  * @param {ReturnType<import('./signup-alert.js').createSignupAlert>|null} [options.signupAlert]
  * @param {(event: string, fields?: object) => void} [options.log]
  */
-export function createApp({ settings, panel, files, signupAlert = null, log = logEvent }) {
+export function createApp({ settings, panel, files, assets = new Map(), signupAlert = null, log = logEvent }) {
   const headers = securityHeaders(settings);
   const pageConfig = Buffer.from(JSON.stringify({
     endpoint: settings.logtoEndpoint,
@@ -221,6 +227,9 @@ export function createApp({ settings, panel, files, signupAlert = null, log = lo
     if (path === '/style.css') return send(req, res, 200, 'text/css; charset=utf-8', files.css, 'no-cache');
     if (path === '/config.json') return send(req, res, 200, 'application/json; charset=utf-8', pageConfig);
     if (path === FAVICON_ROUTE && files.favicon) return send(req, res, 200, 'image/svg+xml', files.favicon, 'public, max-age=3600');
+    // Exact paths only (server/assets.js); the logo response has its own CSP.
+    const asset = assets.get(path);
+    if (asset) return send(req, res, 200, asset.type, asset.body, asset.cache, asset.headers);
     return text(req, res, 404, 'Not found');
   }
 

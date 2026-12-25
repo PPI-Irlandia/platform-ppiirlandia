@@ -97,8 +97,8 @@ only add an account ID: it cannot read, change or delete the list.
 
 ## What stays in the IT member's browser
 
-Needed for the sign-in only (privacy notice v1.6 section 9, MEM-04). No
-cookies.
+Needed for the sign-in, plus the theme choice (privacy notice v1.6
+section 9, MEM-04). No cookies.
 
 - `localStorage` `logto:<PPI IT app ID>:*`: Logto's tokens (ID token with
   account ID, name, username and picture URL if set; access and refresh
@@ -111,6 +111,11 @@ cookies.
 - `sessionStorage` `ppi-it:signin`: the page to open after sign-in and when
   this tab last went to Logto. Deleted when the panel opens, at "Keluar",
   or when the tab closes.
+- `localStorage` `ppi:theme`: `light` or `dark` after the IT member presses
+  the theme button ("Mode gelap" / "Mode terang", `assets/ui/theme.js`). Not
+  personal data; stays on the device, never sent (MEM-04, privacy notice
+  section 9). Without it the page follows the device setting. Deleted when
+  the IT member clears browser data.
 
 ## Logs outside the database
 

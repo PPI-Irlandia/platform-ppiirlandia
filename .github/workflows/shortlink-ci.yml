@@ -1,7 +1,9 @@
 # Tests for apps/shortlink (the link shortener, s.ppiirlandia.com). Runs when
-# the app, its workflows, its database SQL, the favicon, or the Logto version
-# and settings it is tested against change, and weekly on main so that new
-# vulnerabilities are caught even when nobody changes the app.
+# the app, its workflows, its database SQL, the favicon, the official logo, the
+# design foundation (assets/ui), or the Logto version and settings it is tested
+# against change, and weekly on main so that new vulnerabilities are caught
+# even when nobody changes the app. The design check keeps screenshots of every
+# screen at 360, 768 and 1280 px in both themes (made-up links only).
 name: shortlink-ci
 
 on:
@@ -10,6 +12,9 @@ on:
       - "apps/shortlink/**"
       - "apps/sso/sql/shortlink.sql"
       - "assets/brand/ppi-8bit-sky-blue.svg"
+      - "assets/brand/ppi-logo-main.svg"
+      - "assets/ui/**"
+      - "tests/signin/browser.mjs"
       - "apps/sso/deploy/**"
       - "apps/sso/config/logto.yaml"
       - ".github/workflows/shortlink-*.yml"
@@ -31,7 +36,7 @@ defaults:
 jobs:
   lint:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,6 +96,20 @@ jobs:
         run: |
           npm run build
           if grep -E -l '\beval\(|new Function\(' dist/*.js; then echo "These page scripts use eval or new Function"; exit 1; fi
+      - name: Design check of every screen (headless Chrome, fake data only)
+        env:
+          # tests/design saves each screen here at 360, 768 and 1280 px in
+          # both themes. It uses the page script built in the step above.
+          SCREENSHOTS: ${{ runner.temp }}/design-screenshots
+        run: npm run design
+      - name: Keep the design screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: design-screenshots-shortlink
+          path: ${{ runner.temp }}/design-screenshots
+          if-no-files-found: warn
+          retention-days: 14
 
   test:
     needs: lint

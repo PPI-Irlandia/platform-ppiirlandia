@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
 import {
-  CHECK_EVERY_MS, GUARD_MS, clientConfig, createSignIn, safePage, scopesFor, sessionEnded,
+  CHECK_EVERY_MS, GUARD_MS, clientConfig, createSignIn, safePage, scopesFor, sessionEnded, themeParam,
 } from '../../web/signin.js';
 
 const repo = new URL('../../../../', import.meta.url);
@@ -179,6 +179,38 @@ describe('createSignIn', () => {
       prompt: ['login', 'consent'],
       extraParams: { acr_values: 'urn:logto:acr:mfa' },
     });
+  });
+
+  test('the theme on <html data-theme> goes to Logto as `theme`, next to the extra parameters', async () => {
+    const calls = [];
+    let theme = 'dark';
+    const win = {
+      location: { origin: 'https://it.example.test', pathname: '/', search: '' },
+      localStorage: new FakeStorage(),
+      sessionStorage: new FakeStorage(),
+      document: { documentElement: { getAttribute: (name) => (name === 'data-theme' ? theme : null) } },
+    };
+    const make = (extraParams) => createSignIn({
+      client: { signIn: async (o) => calls.push(o) },
+      key: 'k', scopesKey: 's', scopes: ['it:panel'], callbackPath: '/callback', win, extraParams,
+    });
+    await make({ acr_values: 'urn:logto:acr:mfa' }).start();
+    assert.deepEqual(calls.at(-1).extraParams, { acr_values: 'urn:logto:acr:mfa', theme: 'dark' });
+    theme = 'light';
+    await make().start();
+    assert.deepEqual(calls.at(-1), { redirectUri: 'https://it.example.test/callback', extraParams: { theme: 'light' } });
+    theme = 'blue';
+    await make().start();
+    assert.deepEqual(calls.at(-1), { redirectUri: 'https://it.example.test/callback' }, 'an unknown theme is left out');
+  });
+
+  test('themeParam() reads only "light" or "dark", and never throws', () => {
+    const page = (value) => ({ document: { documentElement: { getAttribute: () => value } } });
+    assert.deepEqual(themeParam(page('dark')), { theme: 'dark' });
+    assert.deepEqual(themeParam(page('light')), { theme: 'light' });
+    for (const value of [null, '', 'Dark', 'dark ', 'system', '<x>']) assert.deepEqual(themeParam(page(value)), {});
+    assert.deepEqual(themeParam({}), {});
+    assert.deepEqual(themeParam({ document: { documentElement: { getAttribute() { throw new Error('x'); } } } }), {});
   });
 
   test('callback() opens the page the member came from, then forgets it', async () => {

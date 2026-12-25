@@ -1,12 +1,15 @@
-# Tests for apps/2fauth. Runs when that app (or its workflows or the
-# exceptions file) changes, and weekly on main so that new vulnerabilities and
-# expired scan ignores are caught even when nobody changes the app.
+# Tests for apps/2fauth. Runs when that app (or its logo files, its workflows
+# or the exceptions file) changes, and weekly on main so that new
+# vulnerabilities and expired scan ignores are caught even when nobody
+# changes the app.
 name: 2fauth-ci
 
 on:
   pull_request:
     paths:
       - "apps/2fauth/**"
+      - "assets/brand/ppi-logo-main.svg" # About page logo
+      - "assets/brand/ppi-8bit-sky-blue.svg" # favicons
       - ".github/workflows/2fauth-*.yml"
       - "GUARDRAIL-EXCEPTIONS.md"
   schedule:
@@ -32,7 +35,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Shell scripts (shellcheck)
-        run: shellcheck apps/2fauth/start.sh apps/2fauth/backup/backup.sh apps/2fauth/backup/restore.sh apps/2fauth/tests/run.sh apps/2fauth/scripts/check_scan_ignores.sh apps/2fauth/scripts/moved_secrets.sh
+        run: shellcheck apps/2fauth/start.sh apps/2fauth/backup/backup.sh apps/2fauth/backup/restore.sh apps/2fauth/tests/run.sh apps/2fauth/scripts/check_scan_ignores.sh apps/2fauth/scripts/moved_secrets.sh apps/2fauth/scripts/favicons.sh
       - name: No secrets or build output committed
         run: |
           bad="$(git ls-files | grep -E '(^|/)\.env(\..*)?$|(^|/)__pycache__/|\.pyc$|\.pem$|\.key$' | grep -v '\.env\.example$' || true)"

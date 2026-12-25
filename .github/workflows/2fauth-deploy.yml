@@ -71,13 +71,17 @@ jobs:
           # The backup image is not deployed: the 2fauth-backup workflow
           # builds it on each run.
           for f in apps/2fauth/Dockerfile; do
-            # Every FROM line (multi-stage builds have several) must be pinned
-            # by digest, move to the mirror, and keep the same digest.
-            before="$(grep '^FROM ' "$f" | sed 's/.*@//')"
-            if grep '^FROM ' "$f" | grep -qv '@sha256:'; then echo "$f: base image is not pinned by digest"; exit 1; fi
+            # Every FROM line that pulls an image (multi-stage builds have
+            # several) must be pinned by digest, move to the mirror, and keep
+            # the same digest. "FROM scratch AS brand" pulls nothing: the
+            # build step fills it with the PPI logo files (assets/brand).
+            images() { grep '^FROM ' "$f" | grep -v -x -e 'FROM scratch AS brand' || true; }
+            [ -n "$(images)" ] || { echo "$f: no base image"; exit 1; }
+            before="$(images | sed 's/.*@//')"
+            if images | grep -qv '@sha256:'; then echo "$f: base image is not pinned by digest"; exit 1; fi
             sed -i "s#^FROM docker.io/#FROM ${mirror}/#" "$f"
-            after="$(grep '^FROM ' "$f" | sed 's/.*@//')"
-            if grep '^FROM ' "$f" | grep -qv "^FROM ${mirror}/"; then echo "$f: FROM is not on the mirror"; exit 1; fi
+            after="$(images | sed 's/.*@//')"
+            if images | grep -qv "^FROM ${mirror}/"; then echo "$f: FROM is not on the mirror"; exit 1; fi
             [ "$before" = "$after" ] || { echo "$f: digest changed"; exit 1; }
           done
 
@@ -86,7 +90,7 @@ jobs:
         run: |
           set -eu
           repo="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-apps"
-          docker build -t "${repo}/2fauth:${GITHUB_SHA}" apps/2fauth
+          docker build --build-context brand=assets/brand -t "${repo}/2fauth:${GITHUB_SHA}" apps/2fauth
           docker push "${repo}/2fauth:${GITHUB_SHA}"
           echo "app=$(docker inspect --format '{{index .RepoDigests 0}}' "${repo}/2fauth:${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
 

@@ -5,6 +5,10 @@
 //   GET /app.js, /style.css     the page's script (built from web/main.js), styles
 //   GET /config.json            Logto settings for the page (no secrets)
 //   GET /brand/<name>.svg       the favicon and the 10 logo colours (brand.js)
+//   GET /brand/ppi-logo-main.svg  the official logo in the page header
+//   GET /ui/ppi.css, /ui/theme.js, /ui/fonts/<name>.woff2, /ui/icons/<name>.svg
+//                               the shared design foundation (assets/ui,
+//                               server/assets.js)
 //   GET /api/access             204 if the token carries app:qr, else 401/403
 //
 // The QR code is made in the browser: no link, name or history ever reaches
@@ -22,7 +26,7 @@ const MAX_URL_LENGTH = 2048;
 
 export function securityHeaders(settings) {
   return {
-    // Scripts, styles and images only from this site. The page talks to
+    // Scripts, styles, fonts and images only from this site. The page talks to
     // Logto only for tokens (connect-src) and fetches the logo files from
     // this site. No inline code, no frames, no form submissions. The QR
     // preview is a canvas; downloads are made in the browser (no blob: or
@@ -32,6 +36,7 @@ export function securityHeaders(settings) {
       "script-src 'self'",
       "style-src 'self'",
       "img-src 'self'",
+      "font-src 'self'",
       `connect-src 'self' ${settings.logtoEndpoint}`,
       "base-uri 'none'",
       "form-action 'none'",
@@ -58,9 +63,10 @@ export function logEvent(event, fields = {}) {
  * @param {object} options.settings from loadSettings()
  * @param {(token: string) => Promise<object>} options.verify from createVerifier()
  * @param {{ html: Buffer, css: Buffer, js: Buffer, brand: Map<string, Buffer> }} options.files
+ * @param {Map<string, { type: string, body: Buffer, cache: string, headers: object }>} [options.assets] from loadAssets()
  * @param {(event: string, fields?: object) => void} [options.log]
  */
-export function createApp({ settings, verify, files, log = logEvent }) {
+export function createApp({ settings, verify, files, assets = new Map(), log = logEvent }) {
   const headers = securityHeaders(settings);
   const pageConfig = Buffer.from(JSON.stringify({
     endpoint: settings.logtoEndpoint,
@@ -117,6 +123,9 @@ export function createApp({ settings, verify, files, log = logEvent }) {
     if (path === '/app.js') return send(req, res, 200, 'text/javascript; charset=utf-8', files.js, 'no-cache');
     if (path === '/style.css') return send(req, res, 200, 'text/css; charset=utf-8', files.css, 'no-cache');
     if (path === '/config.json') return send(req, res, 200, 'application/json; charset=utf-8', pageConfig);
+    // Exact paths only (server/assets.js); the logo response has its own CSP.
+    const asset = assets.get(path);
+    if (asset) return send(req, res, 200, asset.type, asset.body, asset.cache, asset.headers);
     const brand = BRAND_ROUTE.exec(path);
     if (brand && files.brand.has(brand[1])) {
       return send(req, res, 200, 'image/svg+xml', files.brand.get(brand[1]), 'public, max-age=3600');

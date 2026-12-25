@@ -41,9 +41,28 @@ the checklist in section 10. The shared files are in
 5. Use the components (`.btn`, `.input`, `.card`, `.alert`, `.badge-*`,
    `.site-header`, `.theme-toggle`) instead of new ones.
 
-PR 1 does this for the platform (dashboard and account pages share one
+PR 1 did this for the platform (dashboard and account pages share one
 stylesheet). PR 2 does the account pages in full, the IT panel, QR,
-shortlink and tree; 2FAuth gets only the logo and favicon.
+shortlink and tree. Each app has its own `server/assets.js` with the fixed
+list and the fingerprint checks; the app refuses to start if a file is
+missing or changed. The release file list (`.github/release/changes.mjs`)
+names the shared files each app copies, so a change there redeploys it.
+
+### Pages without JavaScript
+
+The tree's public pages and the shortlink and tree "not found" pages run no
+script. They load `/ui/ppi.css` and set `data-theme="auto"` on `<html>`, so
+they follow the device's light or dark setting with CSS only. They have no
+theme button. The tree's public pages keep the member's 8-bit avatar and
+show a small official logo in the footer, linking to the platform.
+
+### 2FAuth
+
+2FAuth is an upstream app; only its logo and favicon change. The image build
+checks the official logo's fingerprint and copies it in, and
+`apps/2fauth/scripts/favicons.sh` renders the favicons (16 px, 180 px and
+`.ico`) from the 8-bit sky-blue logo in a separate build stage. Its code,
+CSS and wording stay upstream.
 
 ## The Logto sign-in and register pages
 
@@ -52,6 +71,12 @@ brand colours (`color`), the official logo (`branding`) and `customCss`
 (fonts and Logto's own colour variables mapped to our tokens, light and
 dark). Dark mode follows the device. Details, and what Logto does not let us
 change: [apps/sso/docs/branding.md](../apps/sso/docs/branding.md).
+
+When a member chose a theme with the app's button, the app's sign-in
+(`web/signin.js`, `themeParam`) sends it to Logto as the `theme` parameter,
+so the sign-in page opens in the same theme. Without a choice, nothing is
+sent and Logto follows the device. See
+[apps/platform/docs/sign-in.md](../apps/platform/docs/sign-in.md).
 
 ### Why the SSO fonts travel as Cloud Run settings, not in an image
 
@@ -92,6 +117,18 @@ For every screen, at 360, 768 and 1280 px, in light and dark:
     loaded), the fonts loaded from `/ui/fonts`, the focus ring on the Tab
     key in the focus token colour, and that the theme button's choice stays
     after a reload. Screenshots: artifact `design-screenshots`.
+  - `tests/signin` test E also opens the B1 form with an error; test F
+    checks the theme parameter reaches Logto; test G covers the QR screens
+    (form, result, link error, no access) and every IT panel tab. Same
+    artifact.
+  - Shortlink (shortlink-ci): `apps/shortlink/tests/design/design.e2e.mjs`,
+    the editor states, the sign-in gate and the "not found" page. Artifact
+    `design-screenshots-shortlink`.
+  - Tree (tree-ci): `apps/tree/tests/e2e/screens.mjs` (test_66), the editor,
+    the public pages and the "not found" page. Artifact
+    `design-screenshots-tree`.
+  - Unit tests per app (`tests/unit/design.test.js` or the Python tests):
+    the served file lists, fingerprints, CSP and no colour literals.
   - `apps/sso/tests` test_79 (sso-ci): the Logto sign-in and register pages,
     logo, fonts and colours. Screenshots: artifact `sso-sign-in-screenshots`.
   - Platform unit tests (`apps/platform/tests/unit/design.test.js`): token

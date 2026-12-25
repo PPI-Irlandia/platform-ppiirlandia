@@ -730,7 +730,8 @@ class ItPanelTests(unittest.TestCase):
         start_container(WEB, IT_IMAGE, S.env, WEB_PORT, "it.test")
         S.notes.append(f"panel start: {wait_for(WEB, READY):.1f}s")
         self.assertNotEqual(docker("exec", WEB, "id", "-u").stdout.strip(), "0")
-        for path in ("/app/server/index.js", "/app/config/institutions.json", "/app/dist/app.js", "/assets/brand/ppi-8bit-sky-blue.svg"):
+        for path in ("/app/server/index.js", "/app/config/institutions.json", "/app/dist/app.js", "/assets/brand/ppi-8bit-sky-blue.svg",
+                     "/assets/brand/ppi-logo-main.svg", "/assets/ui/ppi.css", "/assets/ui/fonts/inter-400.woff2"):
             self.assertNotEqual(docker("exec", WEB, "test", "-w", path, check=False).returncode, 0, path)
         # The favicon reaches the image through the "brand" build context.
         status, headers, body = request(WEB_PORT, WEB_HOST, "/brand/ppi-8bit-sky-blue.svg")
@@ -738,6 +739,24 @@ class ItPanelTests(unittest.TestCase):
         self.assertEqual(headers["content-type"], "image/svg+xml")
         self.assertTrue(body.startswith(b"<svg"))
         self.assertIn("img-src 'self'", headers["content-security-policy"])
+        # The design foundation and the official logo reach the image through
+        # the "ui" and "brand" build contexts (server/assets.js checks them).
+        status, headers, body = request(WEB_PORT, WEB_HOST, "/")
+        self.assertEqual(status, 200)
+        self.assertIn(b'<script src="/ui/theme.js"></script>', body)
+        self.assertIn(b'<img src="/brand/ppi-logo-main.svg" alt="PPI Irlandia" width="27" height="40">', body)
+        self.assertIn("font-src 'self'", headers["content-security-policy"])
+        for path, kind in (("/ui/ppi.css", "text/css; charset=utf-8"), ("/ui/theme.js", "text/javascript; charset=utf-8"),
+                           ("/ui/fonts/inter-400.woff2", "font/woff2"), ("/ui/fonts/courier-prime-700.woff2", "font/woff2"),
+                           ("/ui/icons/circle-x.svg", "image/svg+xml"), ("/brand/ppi-logo-main.svg", "image/svg+xml")):
+            status, ui_headers, ui_body = request(WEB_PORT, WEB_HOST, path)
+            self.assertEqual(status, 200, path)
+            self.assertEqual(ui_headers["content-type"], kind, path)
+            self.assertGreater(len(ui_body), 300, path)
+        status, ui_headers, _ = request(WEB_PORT, WEB_HOST, "/brand/ppi-logo-main.svg")
+        self.assertEqual(ui_headers["content-security-policy"], "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+        for path in ("/ui/README.md", "/ui/fonts/SHA256SUMS", "/assets/ui/ppi.css"):
+            self.assertEqual(request(WEB_PORT, WEB_HOST, path)[0], 404, path)
         status, _, body = request(WEB_PORT, WEB_HOST, "/config.json")
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), {"endpoint": ENDPOINT, "appId": S.spa_id, "resource": S.resource, "platformUrl": PLATFORM_URL})

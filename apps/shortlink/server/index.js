@@ -5,6 +5,7 @@
 
 import { readFileSync } from 'node:fs';
 
+import { loadAssets } from './assets.js';
 import { createVerifier } from './auth.js';
 import { createLinks } from './links.js';
 import { logEvent, startServer } from './server.js';
@@ -15,6 +16,7 @@ const root = new URL('../', import.meta.url);
 
 let settings;
 let files;
+let assets;
 try {
   settings = loadSettings();
   files = {
@@ -26,6 +28,10 @@ try {
     // assets/brand/ at the repo root; /assets/brand/ in the image (Dockerfile).
     favicon: readFileSync(new URL('../../assets/brand/ppi-8bit-sky-blue.svg', root)),
   };
+  // The shared design files and the official logo (assets/ui/ and
+  // assets/brand/ at the repo root; /assets/ in the image). A missing or
+  // changed file stops the start (server/assets.js).
+  assets = loadAssets(new URL('../../assets/ui/', root), new URL('../../assets/brand/', root));
 } catch (error) {
   // Setting and file names only, never a value (the secret included).
   process.stderr.write(`ppi-shortlink: cannot start: ${error.message}\n`);
@@ -35,7 +41,7 @@ try {
 const store = createStore(settings.database);
 const links = createLinks({ store, ownHost: settings.publicHost });
 const verify = settings.appId ? createVerifier(settings) : null;
-const server = startServer({ settings, verify, store, links, files });
+const server = startServer({ settings, verify, store, links, files, assets });
 server.listen(settings.port, () => {
   logEvent('ready', { port: settings.port, signIn: verify !== null });
 });

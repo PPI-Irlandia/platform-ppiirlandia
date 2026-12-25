@@ -16,7 +16,7 @@ docker pull --quiet "${image}"
 IT_IMAGE=${IT_IMAGE:-ppi-it:ci}
 export IT_IMAGE
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
-  docker build --quiet --build-context "lists=${sso_dir}/docs" --build-context "brand=${app_dir}/../../assets/brand" --tag "${IT_IMAGE}" "${app_dir}"
+  docker build --quiet --build-context "lists=${sso_dir}/docs" --build-context "brand=${app_dir}/../../assets/brand" --build-context "ui=${app_dir}/../../assets/ui" --tag "${IT_IMAGE}" "${app_dir}"
 fi
 
 exec python3 "${app_dir}/tests/e2e/test_it.py"

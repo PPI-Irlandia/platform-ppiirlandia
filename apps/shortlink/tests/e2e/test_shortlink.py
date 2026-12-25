@@ -652,12 +652,19 @@ class ShortlinkTests(unittest.TestCase):
             self.assertEqual(status, 200, path)
             self.assertIn(b'<script type="module" src="/app.js">', body)
             self.assertIn(b'<link rel="icon" type="image/svg+xml" href="/brand/ppi-8bit-sky-blue.svg">', body)
+            # The design foundation: theme first, then ppi.css, then the app's
+            # styles; the official logo in the header (docs/design.md).
+            self.assertIn(b'<script src="/ui/theme.js"></script>', body)
+            self.assertLess(body.index(b"/ui/theme.js"), body.index(b"/ui/ppi.css"))
+            self.assertLess(body.index(b"/ui/ppi.css"), body.index(b"/style.css"))
+            self.assertIn(b'<img src="/brand/ppi-logo-main.svg" alt="PPI Irlandia" width="27" height="40">', body)
             self.assertIn(b"Kembali ke platform", body)
             self.assertIn("Link pendek bersifat publik".encode(), body)
             csp = headers["content-security-policy"]
             self.assertIn("default-src 'none'", csp)
             self.assertIn("script-src 'self';", csp)
             self.assertIn(f"connect-src 'self' {ENDPOINT};", csp)
+            self.assertIn("font-src 'self'", csp)
             self.assertNotIn("unsafe", csp)
             self.assertEqual(headers["x-frame-options"], "DENY")
             self.assertNotIn("set-cookie", headers)
@@ -671,6 +678,28 @@ class ShortlinkTests(unittest.TestCase):
         status, headers, body = web("/brand/ppi-8bit-sky-blue.svg")
         self.assertEqual((status, headers["content-type"]), (200, "image/svg+xml"))
         self.assertTrue(body.startswith(b"<svg"))
+        # The design files come from the image (assets/ui), checked at start.
+        for path, kind in (("/ui/ppi.css", "text/css"), ("/ui/theme.js", "text/javascript"),
+                           ("/ui/fonts/inter-400.woff2", "font/woff2"), ("/ui/icons/info.svg", "image/svg+xml")):
+            status, headers, body = web(path)
+            self.assertEqual(status, 200, path)
+            self.assertTrue(headers["content-type"].startswith(kind), path)
+            self.assertGreater(len(body), 100, path)
+        status, headers, body = web("/brand/ppi-logo-main.svg")
+        self.assertEqual((status, headers["content-type"]), (200, "image/svg+xml"))
+        self.assertEqual(headers["content-security-policy"],
+                         "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+        self.assertTrue(body.lstrip().startswith(b"<"))
+        # Only the listed files: no notes, checksums or image paths.
+        for path in ("/ui/README.md", "/ui/fonts/SHA256SUMS", "/ui/fonts/OFL-inter.txt",
+                     "/assets/ui/ppi.css"):
+            self.assertEqual(web(path)[0], 404, path)
+        status, headers, body = web("/tidak-ada-kode")
+        self.assertEqual(status, 404)
+        self.assertIn(b'<html lang="id" data-theme="auto">', body)
+        self.assertIn(b'src="/brand/ppi-logo-main.svg"', body)
+        self.assertNotIn(b"<script", body)
+        self.assertIn("font-src 'self'", headers["content-security-policy"])
         self.assertEqual(web("/", "POST")[0], 405)
         status, headers, _ = web("/", headers={"X-Forwarded-Proto": "http"})
         self.assertEqual(status, 301)
@@ -691,7 +720,9 @@ class ShortlinkTests(unittest.TestCase):
     def test_72_runs_as_non_root_with_read_only_code(self) -> None:
         self.assertNotEqual(docker("exec", WEB, "id", "-u").stdout.strip(), "0")
         for path in ("/app/server/index.js", "/app/dist/app.js", "/app/web/index.html", "/app/web/link.js",
-                     "/assets/brand/ppi-8bit-sky-blue.svg"):
+                     "/assets/brand/ppi-8bit-sky-blue.svg", "/assets/brand/ppi-logo-main.svg",
+                     "/assets/ui/ppi.css", "/assets/ui/theme.js", "/assets/ui/fonts/inter-400.woff2",
+                     "/assets/ui/icons/info.svg"):
             self.assertNotEqual(docker("exec", WEB, "test", "-w", path, check=False).returncode, 0, path)
         self.assertNotEqual(docker("exec", WEB, "sh", "-c", "command -v npm", check=False).returncode, 0, "npm is in the image")
 

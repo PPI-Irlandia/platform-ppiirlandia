@@ -15,7 +15,13 @@
 //   - sessionStorage "ppi-shortlink:signin" and localStorage
 //     "ppi-shortlink:scopes": the page to open after the sign-in and the
 //     scopes asked for (signin.js)
+//   - localStorage "ppi:theme": "light" or "dark" after the member presses
+//     the theme button (/ui/theme.js); stays on the device
 // Nothing else; no cookies.
+//
+// Looks: the shared design foundation (/ui/ppi.css, assets/ui/README.md).
+// Messages show their kind with an icon and words, not by colour alone
+// (data-kind, web/style.css).
 //
 // Every value goes into the page as text (textContent or text nodes), never
 // as HTML.
@@ -58,12 +64,19 @@ const GIVE_UP_MS = 90_000;
 const NOT_READY = new Set([502, 503, 504]);
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
+/** How a gate message looks: a spinner while loading, an icon for
+ * information and errors (role alert). */
+function gateKind(message, role) {
+  if (role === 'alert') return 'error';
+  return message === MESSAGES.loading || message === MESSAGES.wakingUp ? 'loading' : 'info';
+}
+
 function gate(message, { role = 'status', signIn: withSignIn = false, back = false } = {}) {
   byId('app').hidden = true;
   const parts = [];
-  if (message) parts.push(h('p', { role }, message));
-  if (withSignIn) parts.push(h('button', { type: 'button', class: 'primary', onclick: startSignIn }, MESSAGES.signIn));
-  if (back) parts.push(h('a', { href: config?.platformUrl ?? 'https://platform.ppiirlandia.com' }, TEXTS.back));
+  if (message) parts.push(h('p', { role, 'data-kind': gateKind(message, role) }, message));
+  if (withSignIn) parts.push(h('button', { type: 'button', class: 'btn', onclick: startSignIn }, MESSAGES.signIn));
+  if (back) parts.push(h('a', { class: 'btn btn-secondary', href: config?.platformUrl ?? 'https://platform.ppiirlandia.com' }, TEXTS.back));
   const el = byId('gate');
   el.replaceChildren(...parts);
   el.hidden = false;
@@ -147,8 +160,13 @@ async function api(path, { method = 'GET', body } = {}) {
 const shortLink = (code) => `${window.location.host}/${code}`;
 const shortUrl = (code) => `${window.location.origin}/${code}`;
 
-function status(text) {
-  byId('status').textContent = text;
+/** The line under the search box. `kind`: "success" or "error" (an icon
+ * and words, web/style.css). */
+function status(text, kind = 'success') {
+  const el = byId('status');
+  el.textContent = text;
+  if (text) el.dataset.kind = kind;
+  else delete el.dataset.kind;
 }
 
 async function copy(code) {
@@ -156,7 +174,7 @@ async function copy(code) {
     await navigator.clipboard.writeText(shortUrl(code));
     status(TEXTS.copied);
   } catch {
-    status(MESSAGES.error);
+    status(MESSAGES.error, 'error');
   }
 }
 
@@ -188,10 +206,10 @@ function renderList() {
     h('span', { class: 'entry-name' }, shortLink(l.code)),
     h('span', { class: 'entry-link' }, l.target),
     h('span', { class: 'entry-meta' }, entryMeta(formatDate(l.createdAt), l.clicks)),
-    l.disabled ? h('span', { class: 'badge' }, TEXTS.disabled) : null,
+    l.disabled ? h('span', { class: 'badge badge-report' }, h('span', { class: 'icon icon-warning', 'aria-hidden': 'true' }), TEXTS.disabled) : null,
     h('div', { class: 'entry-actions' },
-      h('button', { type: 'button', onclick: () => copy(l.code) }, TEXTS.copy),
-      h('button', { type: 'button', onclick: () => remove(l.code).catch(failed) }, TEXTS.remove)))));
+      h('button', { type: 'button', class: 'btn btn-secondary', onclick: () => copy(l.code) }, TEXTS.copy),
+      h('button', { type: 'button', class: 'btn btn-secondary', onclick: () => remove(l.code).catch(failed) }, TEXTS.remove)))));
   const empty = byId('list-empty');
   empty.textContent = links.length === 0 ? TEXTS.empty : TEXTS.noMatch;
   empty.hidden = shown.length > 0;
@@ -209,13 +227,14 @@ async function remove(code) {
 
 function failed(error) {
   if (error instanceof Stop) return;
-  status(MESSAGES.error);
+  status(MESSAGES.error, 'error');
 }
 
 // ------------------------------------------------------------ the form -----
+/** The message under a field: the icon stays, the words change. */
 function fieldError(field, text) {
   const el = byId(`${field}-error`);
-  el.textContent = text;
+  el.querySelector('.field-error-text').textContent = text;
   el.hidden = !text;
   byId(field).setAttribute('aria-invalid', text ? 'true' : 'false');
 }
@@ -282,8 +301,18 @@ async function make(event) {
 }
 
 function setUp() {
+  const submit = byId('make').querySelector('button[type="submit"]');
   byId('make').addEventListener('submit', (event) => {
-    make(event).catch((error) => { if (!(error instanceof Stop)) fieldError('target', MESSAGES.error); });
+    // A spinner on the button while the server answers; no second link
+    // from a double tap (ppi.css .btn[aria-busy]).
+    if (submit.getAttribute('aria-busy') === 'true') {
+      event.preventDefault();
+      return;
+    }
+    submit.setAttribute('aria-busy', 'true');
+    make(event)
+      .catch((error) => { if (!(error instanceof Stop)) fieldError('target', MESSAGES.error); })
+      .finally(() => submit.removeAttribute('aria-busy'));
   });
   byId('code-prefix').textContent = `${window.location.host}/`;
   byId('search').addEventListener('input', renderList);

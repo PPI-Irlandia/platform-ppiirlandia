@@ -11,6 +11,10 @@
 //   GET /page.css                the public pages' styles
 //   GET /config.json             Logto settings for the editor (no secrets)
 //   GET /brand/ppi-8bit-<colour>.svg   the 10 page logos and the favicon
+//   GET /brand/ppi-logo-main.svg  the official PPI logo (editor header,
+//                                public pages' footer)
+//   GET /ui/ppi.css, /ui/theme.js, /ui/fonts/<name>.woff2, /ui/icons/<name>.svg
+//                                the design foundation (server/assets.js)
 //   GET /api/me                  the account's personal page, the
 //                                organisation names assigned to it and its
 //                                old handles
@@ -32,12 +36,15 @@ import { createServer } from 'node:http';
 import { LOGOS } from '../web/rules.js';
 import { AuthError, bearerToken } from './auth.js';
 import { PageError, pathLink, pathName } from './pages.js';
-import { renderPage } from './render.js';
+import { escapeHtml, renderPage } from './render.js';
 
 const PAGE_ROUTES = new Set(['/', '/callback']);
 const FAVICON = 'sky-blue';
 const LOGO_ROUTE = /^\/brand\/ppi-8bit-([a-z-]+)\.svg$/;
 const PAGE_API = /^\/api\/pages\/([^/]{1,64})$/;
+// web/not-found.html links its footer logo to the production platform; the
+// server points it at PLATFORM_URL (the same as the public pages).
+const NOT_FOUND_HOME = 'href="https://platform.ppiirlandia.com/"';
 const MAX_URL_LENGTH = 2048;
 const MAX_BODY = 32 * 1024;
 /** Public pages are kept this long per instance, so a busy page does not
@@ -47,14 +54,15 @@ const CACHE_ENTRIES = 500;
 
 export function securityHeaders(settings) {
   return {
-    // Scripts, styles and images only from this site. The editor talks to
-    // Logto only for tokens (connect-src). No inline code, no frames, no
-    // form submissions.
+    // Scripts, styles, images and fonts only from this site. The editor
+    // talks to Logto only for tokens (connect-src). No inline code, no
+    // frames, no form submissions.
     'Content-Security-Policy': [
       "default-src 'none'",
       "script-src 'self'",
       "style-src 'self'",
       "img-src 'self'",
+      "font-src 'self'",
       `connect-src 'self' ${settings.logtoEndpoint}`,
       "base-uri 'none'",
       "form-action 'none'",
@@ -77,6 +85,7 @@ export const PUBLIC_CSP = [
   "default-src 'none'",
   "style-src 'self'",
   "img-src 'self'",
+  "font-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",
   "frame-ancestors 'none'",
@@ -150,10 +159,12 @@ export function createCache({ now = Date.now, ms = CACHE_MS, size = CACHE_ENTRIE
  * @param {ReturnType<import('./pages.js').createPages>} options.pages
  * @param {ReturnType<typeof createCache>} options.cache the same cache pages.js empties
  * @param {{ html: Buffer, notFound: Buffer, css: Buffer, pageCss: Buffer, js: Buffer, logos: Record<string, Buffer> }} options.files
+ * @param {Map<string, {type: string, body: Buffer, cache: string, headers: object}>} [options.assets] from loadAssets(): /ui/… and the official logo
  * @param {(event: string, fields?: object) => void} [options.log]
  */
-export function createApp({ settings, verify, store, pages, cache, files, log = logEvent }) {
+export function createApp({ settings, verify, store, pages, cache, files, assets = new Map(), log = logEvent }) {
   const headers = securityHeaders(settings);
+  const notFoundPage = Buffer.from(files.notFound.toString('utf8').replaceAll(NOT_FOUND_HOME, `href="${escapeHtml(settings.platformUrl)}/"`));
   const publicHeaders = { ...headers, 'Content-Security-Policy': PUBLIC_CSP };
   const pageConfig = Buffer.from(JSON.stringify({
     endpoint: settings.logtoEndpoint,
@@ -175,7 +186,7 @@ export function createApp({ settings, verify, store, pages, cache, files, log = 
 
   const text = (req, res, status, message, extra) => send(req, res, status, 'text/plain; charset=utf-8', Buffer.from(`${message}\n`), 'no-store', extra);
   const json = (req, res, status, value, extra) => send(req, res, status, 'application/json; charset=utf-8', Buffer.from(JSON.stringify(value)), 'no-store', extra);
-  const notFound = (req, res) => send(req, res, 404, 'text/html; charset=utf-8', files.notFound, 'no-store', publicHeaders);
+  const notFound = (req, res) => send(req, res, 404, 'text/html; charset=utf-8', notFoundPage, 'no-store', publicHeaders);
   const moved = (req, res, location) => {
     res.writeHead(302, { ...headers, Location: location, 'Cache-Control': 'no-store', 'Content-Length': 0 });
     res.end();
@@ -271,7 +282,7 @@ export function createApp({ settings, verify, store, pages, cache, files, log = 
     }
     if (found === null) return notFound(req, res);
     if (found.handle) return moved(req, res, `/${found.handle}`);
-    if (!found.html) found.html = renderPage(found.page, settings.publicUrl);
+    if (!found.html) found.html = renderPage(found.page, settings.publicUrl, settings.platformUrl);
     return send(req, res, 200, 'text/html; charset=utf-8', found.html, 'no-cache', publicHeaders);
   }
 
@@ -306,6 +317,9 @@ export function createApp({ settings, verify, store, pages, cache, files, log = 
     if (path === '/style.css') return send(req, res, 200, 'text/css; charset=utf-8', files.css, 'no-cache');
     if (path === '/page.css') return send(req, res, 200, 'text/css; charset=utf-8', files.pageCss, 'no-cache');
     if (path === '/config.json') return send(req, res, 200, 'application/json; charset=utf-8', pageConfig);
+    // Exact URLs from a fixed list, read at start (SEC-04).
+    const asset = assets.get(path);
+    if (asset) return send(req, res, 200, asset.type, asset.body, asset.cache, asset.headers);
     const logo = LOGO_ROUTE.exec(path);
     if (logo && (logo[1] === FAVICON || LOGOS.includes(logo[1])) && files.logos[logo[1]]) {
       return send(req, res, 200, 'image/svg+xml', files.logos[logo[1]], 'public, max-age=3600');

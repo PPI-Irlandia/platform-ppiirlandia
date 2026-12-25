@@ -31,7 +31,7 @@
     </div>
   </header>
   <main class="container">
-    <p id="status" role="status">Memuat…</p>
+    <p id="status" role="status" data-kind="loading">Memuat…</p>
 
     <section id="b1" class="card" aria-labelledby="b1-title" hidden>
       <h2 id="b1-title">Pendataan Anggota PPI Irlandia</h2>
@@ -52,7 +52,7 @@
             <input id="b1-university" name="university" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="b1-university-options" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" placeholder="Ketik nama kampus, misalnya TCD">
             <ul id="b1-university-options" class="options" role="listbox" aria-labelledby="b1-university-label" hidden></ul>
             <p class="extra none" role="status"></p>
-            <p class="extra"><button type="button" class="link" data-campus-missing aria-expanded="false" aria-controls="b1-university-help">Kampus saya tidak ada di daftar</button></p>
+            <p class="extra"><button type="button" class="btn btn-tertiary link" data-campus-missing aria-expanded="false" aria-controls="b1-university-help">Kampus saya tidak ada di daftar</button></p>
             <p id="b1-university-help" class="extra hint" data-campus-help hidden>Kampus Anda belum ada di daftar? Hubungi <a href="mailto:ppi.irlandia@ppi.id">ppi.irlandia@ppi.id</a> dengan nama kampus Anda, dan kami akan menambahkannya.</p>
           </div>
           <div class="field" data-detail>
@@ -83,13 +83,13 @@
           </div>
           <p class="extra verified" data-alt-verified hidden>✓ Kode benar. Jika email ini sudah dipakai untuk masuk ke akun PPI Irlandia lain, email ini tidak bisa dipakai untuk masuk ke akun ini.</p>
           <p class="note"><em>Email ini bisa digunakan juga untuk login setelah email kampus terverifikasi.</em></p>
-          <p><button type="button" data-alt-send>Kirim kode verifikasi</button></p>
+          <p><button type="button" class="btn btn-secondary" data-alt-send>Kirim kode verifikasi</button></p>
           <div class="extra code" data-code hidden>
             <p data-code-sent></p>
             <p data-part="b3" class="b3">Email universitas bisa terlambat hingga 5 menit. Periksa juga folder Spam. Contoh email universitas: nama@tcd.ie</p>
             <label for="b1-alt-code">Kode verifikasi</label>
             <input id="b1-alt-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10">
-            <span class="buttons"><button type="button" data-code-check class="primary">Periksa kode</button> <button type="button" data-code-resend>Kirim ulang kode</button> <button type="button" data-code-cancel>Batal</button></span>
+            <span class="buttons"><button type="button" class="btn btn-secondary" data-code-check>Periksa kode</button> <button type="button" class="btn btn-secondary" data-code-resend>Kirim ulang kode</button> <button type="button" class="btn btn-tertiary" data-code-cancel>Batal</button></span>
             <span class="error" data-code-error role="alert" hidden></span>
           </div>
         </fieldset>
@@ -113,7 +113,7 @@
         </fieldset>
         <p class="ack"><label><input type="checkbox" name="acknowledge"> Saya telah membaca <strong><a href="https://sso.ppiirlandia.com/ppi/privacy" target="_blank" rel="noopener noreferrer">Pemberitahuan Privasi</a></strong> (versi 1.8) <em>(wajib dicentang)</em></label></p>
         <p class="extra error" id="b1-error" role="alert" hidden></p>
-        <p class="buttons"><button type="submit" class="primary"><strong>Simpan dan aktifkan akun</strong></button> <button type="button" id="b1-later">Tidak sekarang</button></p>
+        <p class="buttons"><button type="submit" class="btn"><strong>Simpan dan aktifkan akun</strong></button> <button type="button" id="b1-later" class="btn btn-secondary">Tidak sekarang</button></p>
       </form>
       <p class="note"><em>"Tidak sekarang" akan mengeluarkan Anda dari akun. Untuk menghapus data Anda, hubungi <a href="mailto:ppi.irlandia@ppi.id">ppi.irlandia@ppi.id</a>.</em></p>
     </section>
@@ -137,7 +137,7 @@
             <input id="set-university" name="university" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="set-university-options" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" placeholder="Ketik nama kampus, misalnya TCD">
             <ul id="set-university-options" class="options" role="listbox" aria-labelledby="set-university-label" hidden></ul>
             <p class="extra none" role="status"></p>
-            <p class="extra"><button type="button" class="link" data-campus-missing aria-expanded="false" aria-controls="set-university-help">Kampus saya tidak ada di daftar</button></p>
+            <p class="extra"><button type="button" class="btn btn-tertiary link" data-campus-missing aria-expanded="false" aria-controls="set-university-help">Kampus saya tidak ada di daftar</button></p>
             <p id="set-university-help" class="extra hint" data-campus-help hidden>Kampus Anda belum ada di daftar? Hubungi <a href="mailto:ppi.irlandia@ppi.id">ppi.irlandia@ppi.id</a> dengan nama kampus Anda, dan kami akan menambahkannya.</p>
           </div>
           <div class="field">
@@ -169,13 +169,13 @@
           <p class="extra verified" data-alt-verified hidden>✓ Kode benar. Jika email ini sudah dipakai untuk masuk ke akun PPI Irlandia lain, email ini tidak bisa dipakai untuk masuk ke akun ini.</p>
           <p class="note" data-alt-signin hidden>Email ini sedang dipakai untuk masuk. Untuk mengubah atau menghapusnya, ganti dulu email untuk masuk ke email kampus.</p>
           <p class="note"><em>Email ini bisa digunakan juga untuk login setelah email kampus terverifikasi.</em> Kosongkan kolom lalu tekan Simpan untuk menghapusnya.</p>
-          <p><button type="button" data-alt-send>Kirim kode verifikasi</button></p>
+          <p><button type="button" class="btn btn-secondary" data-alt-send>Kirim kode verifikasi</button></p>
           <div class="extra code" data-code hidden>
             <p data-code-sent></p>
             <p data-part="b3" class="b3">Email universitas bisa terlambat hingga 5 menit. Periksa juga folder Spam. Contoh email universitas: nama@tcd.ie</p>
             <label for="set-alt-code">Kode verifikasi</label>
             <input id="set-alt-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10">
-            <span class="buttons"><button type="button" data-code-check class="primary">Periksa kode</button> <button type="button" data-code-resend>Kirim ulang kode</button> <button type="button" data-code-cancel>Batal</button></span>
+            <span class="buttons"><button type="button" class="btn btn-secondary" data-code-check>Periksa kode</button> <button type="button" class="btn btn-secondary" data-code-resend>Kirim ulang kode</button> <button type="button" class="btn btn-tertiary" data-code-cancel>Batal</button></span>
             <span class="error" data-code-error role="alert" hidden></span>
           </div>
         </fieldset>
@@ -198,7 +198,7 @@
         </fieldset>
         <p class="muted">Hapus centang lalu tekan Simpan untuk mencabut persetujuan. Datanya langsung dihapus.</p>
         <p class="error" id="settings-error" role="alert" hidden></p>
-        <p class="buttons"><button type="submit" class="primary">Simpan</button></p>
+        <p class="buttons"><button type="submit" class="btn">Simpan</button></p>
       </form>
 
       <p id="reminder" class="reminder" hidden><strong>Email kampus Anda akan dinonaktifkan oleh universitas setelah lulus. Ganti email untuk masuk ke email alternatif agar Anda tetap dapat masuk.</strong></p>
@@ -210,14 +210,14 @@
           <p class="radio"><label><input type="radio" name="signin" value="alternative"> <output data-email="alternative" class="email"></output> · ✓ terverifikasi · Email alternatif</label></p>
         </fieldset>
         <p class="extra hint" data-alt-warning hidden>Jika email ini sudah dipakai untuk masuk ke akun PPI Irlandia lain, penggantian akan ditolak setelah kode diperiksa.</p>
-        <p class="buttons"><button type="submit" class="primary">Simpan</button></p>
+        <p class="buttons"><button type="submit" class="btn btn-secondary">Simpan</button></p>
         <p class="note"><em>Email alternatif bisa digunakan juga untuk login setelah email kampus terverifikasi.</em></p>
         <div class="extra code" data-code hidden>
           <p data-code-sent></p>
           <p data-part="b3" class="b3">Email universitas bisa terlambat hingga 5 menit. Periksa juga folder Spam. Contoh email universitas: nama@tcd.ie</p>
           <label for="d-code">Kode verifikasi</label>
           <input id="d-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10">
-          <span class="buttons"><button type="button" data-code-check class="primary">Periksa kode</button> <button type="button" data-code-resend>Kirim ulang kode</button> <button type="button" data-code-cancel>Batal</button></span>
+          <span class="buttons"><button type="button" class="btn btn-secondary" data-code-check>Periksa kode</button> <button type="button" class="btn btn-secondary" data-code-resend>Kirim ulang kode</button> <button type="button" class="btn btn-tertiary" data-code-cancel>Batal</button></span>
           <span class="error" data-code-error role="alert" hidden></span>
         </div>
         <p class="extra error" id="d-error" role="alert" hidden></p>

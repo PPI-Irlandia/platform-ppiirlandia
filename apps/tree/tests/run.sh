@@ -17,7 +17,7 @@ docker pull --quiet "${image}"
 TREE_IMAGE=${TREE_IMAGE:-ppi-tree:ci}
 export TREE_IMAGE
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
-  docker build --quiet --build-context "brand=${app_dir}/../../assets/brand" --tag "${TREE_IMAGE}" "${app_dir}"
+  docker build --quiet --build-context "brand=${app_dir}/../../assets/brand" --build-context "ui=${app_dir}/../../assets/ui" --tag "${TREE_IMAGE}" "${app_dir}"
 fi
 
 exec python3 "${app_dir}/tests/e2e/test_tree.py"

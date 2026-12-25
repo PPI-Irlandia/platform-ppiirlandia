@@ -85,16 +85,17 @@ test('each app is picked by its own service files only', () => {
 
 test('shared files pick every app that copies them', () => {
   assert.deepEqual(picked(['apps/sso/docs/institutions.json']), ['it', 'platform']);
-  assert.deepEqual(picked(['assets/brand/ppi-8bit-sky-blue.svg']), ['it', 'platform', 'qr', 'shortlink', 'sso', 'tree']);
+  assert.deepEqual(picked(['assets/brand/ppi-8bit-sky-blue.svg']), ['2fauth', 'it', 'platform', 'qr', 'shortlink', 'sso', 'tree']);
   assert.deepEqual(picked(['assets/brand/ppi-8bit-red.svg']), ['platform', 'qr']);
   assert.deepEqual(picked(['assets/brand/ppi-8bit-coral.svg']), ['platform', 'qr', 'tree']);
-  assert.deepEqual(picked(['assets/brand/ppi-logo-main.svg']), ['platform', 'sso']);
-  assert.deepEqual(picked(['assets/ui/ppi.css']), ['platform']);
-  assert.deepEqual(picked(['assets/ui/theme.js']), ['platform']);
-  assert.deepEqual(picked(['assets/ui/fonts/inter-400.woff2']), ['platform', 'sso']);
-  assert.deepEqual(picked(['assets/ui/fonts/dm-sans-800.woff2']), ['platform', 'sso']);
-  assert.deepEqual(picked(['assets/ui/fonts/courier-prime-400.woff2']), ['platform']);
-  assert.deepEqual(picked(['assets/ui/icons/sun.svg']), ['platform']);
+  assert.deepEqual(picked(['assets/brand/ppi-logo-main.svg']), ['2fauth', 'it', 'platform', 'qr', 'shortlink', 'sso', 'tree']);
+  assert.deepEqual(picked(['assets/ui/ppi.css']), ['it', 'platform', 'qr', 'shortlink', 'tree']);
+  assert.deepEqual(picked(['assets/ui/theme.js']), ['it', 'platform', 'qr', 'shortlink', 'tree']);
+  assert.deepEqual(picked(['assets/ui/fonts/inter-400.woff2']), ['it', 'platform', 'qr', 'shortlink', 'sso', 'tree']);
+  assert.deepEqual(picked(['assets/ui/fonts/dm-sans-800.woff2']), ['it', 'platform', 'qr', 'shortlink', 'sso', 'tree']);
+  assert.deepEqual(picked(['assets/ui/fonts/courier-prime-400.woff2']), ['it', 'platform', 'qr', 'shortlink', 'tree']);
+  assert.deepEqual(picked(['assets/ui/icons/sun.svg']), ['it', 'platform', 'qr', 'shortlink', 'tree']);
+  assert.deepEqual(picked(['apps/2fauth/scripts/favicons.sh']), ['2fauth']);
   assert.deepEqual(picked(['assets/ui/README.md']), []);
   assert.deepEqual(picked(['assets/ui/fonts/OFL-inter.txt']), []);
 });

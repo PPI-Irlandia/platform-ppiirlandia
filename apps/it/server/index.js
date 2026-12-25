@@ -4,6 +4,7 @@
 
 import { readFileSync } from 'node:fs';
 
+import { loadAssets } from './assets.js';
 import { createVerifier } from './auth.js';
 import { LogtoAdmin } from './logto.js';
 import { createPanel, universityDomains } from './panel.js';
@@ -28,6 +29,7 @@ let settings;
 let files;
 let domains;
 let roleId;
+let assets;
 try {
   settings = loadSettings();
   // Copied in at build time from apps/sso/docs/institutions.json (Dockerfile).
@@ -42,6 +44,9 @@ try {
     // assets/brand/ at the repo root; /assets/brand/ in the image (Dockerfile).
     favicon: plainSvg(readFileSync(new URL('../../assets/brand/ppi-8bit-sky-blue.svg', root))),
   };
+  // assets/ui/ (design foundation) and the official logo; /assets/ui/ and
+  // /assets/brand/ in the image (server/assets.js checks them).
+  assets = loadAssets(new URL('../../assets/ui/', root), new URL('../../assets/brand/', root));
 } catch (error) {
   // Setting and file names only: the messages never contain secret values.
   process.stderr.write(`ppi-it-panel: cannot start: ${error.message}\n`);
@@ -61,7 +66,7 @@ const signupAlert = settings.signupAlert && createSignupAlert({
   store,
   log: logEvent,
 });
-const server = startServer({ settings, panel, files, signupAlert });
+const server = startServer({ settings, panel, files, assets, signupAlert });
 server.listen(settings.port, () => {
   logEvent('ready', { port: settings.port, domains: domains.length, signupAlert: Boolean(signupAlert) });
 });

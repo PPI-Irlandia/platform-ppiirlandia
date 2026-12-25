@@ -2,7 +2,8 @@
 // JavaScript at all (the CSP has no script-src), so it is quick on phones
 // and nothing a member types can run as code. Every member value goes
 // through escapeHtml; links point to /go/<id>, which counts the click and
-// forwards (server/server.js).
+// forwards (server/server.js). The page follows the device's light or dark
+// setting with CSS only (data-theme="auto" in /ui/ppi.css, no theme button).
 
 import { LOGOS } from '../web/rules.js';
 import { PUBLIC } from '../web/labels.js';
@@ -25,21 +26,23 @@ export function reportLink(pageUrl) {
 /**
  * @param {{ id: number, name: string, kind: 'personal'|'org', displayName: string, bio: string, logo: string, links: { id: number, title: string }[] }} page
  * @param {string} publicUrl this site (PUBLIC_URL), for the report link
+ * @param {string} platformUrl the PPI platform (PLATFORM_URL), for the official logo in the footer
  * @returns {Buffer}
  */
-export function renderPage(page, publicUrl) {
+export function renderPage(page, publicUrl, platformUrl) {
   const logo = LOGOS.includes(page.logo) ? page.logo : LOGOS[0];
   const pageUrl = `${publicUrl}/${page.name}`;
   const bio = page.bio ? `\n      <p class="bio">${escapeHtml(page.bio).replace(/\n/g, '<br>')}</p>` : '';
   const official = page.kind === 'org' ? `\n      <p class="official">${escapeHtml(PUBLIC.official)}</p>` : '';
   const links = page.links.map((l) => `\n        <li><a href="/go/${Number(l.id)}" rel="nofollow noopener noreferrer">${escapeHtml(l.title)}</a></li>`).join('');
   return Buffer.from(`<!doctype html>
-<html lang="id">
+<html lang="id" data-theme="auto">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>${escapeHtml(page.displayName)} · ${escapeHtml(new URL(publicUrl).host)}</title>
+  <link rel="stylesheet" href="/ui/ppi.css">
   <link rel="stylesheet" href="/page.css">
   <link rel="icon" type="image/svg+xml" href="/brand/ppi-8bit-sky-blue.svg">
 </head>
@@ -55,6 +58,7 @@ export function renderPage(page, publicUrl) {
       <a href="${escapeHtml(reportLink(pageUrl))}">${escapeHtml(PUBLIC.report)}</a>
       <span aria-hidden="true">·</span>
       <a href="${escapeHtml(publicUrl)}/">${escapeHtml(PUBLIC.makeYours)}</a>
+      <a class="ppi-home" href="${escapeHtml(platformUrl)}/"><img src="/brand/ppi-logo-main.svg" alt="PPI Irlandia" width="27" height="40"></a>
     </footer>
   </main>
 </body>

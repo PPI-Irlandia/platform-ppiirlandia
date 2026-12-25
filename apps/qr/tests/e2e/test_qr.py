@@ -39,6 +39,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 APP_DIR = HERE.parent.parent
 SSO_DIR = APP_DIR.parent / "sso"
+ASSETS_DIR = APP_DIR.parent.parent / "assets"
 
 PG_IMAGE = "docker.io/library/postgres:17.12-alpine3.25@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
 QR_IMAGE = os.environ.get("QR_IMAGE", "ppi-qr:ci")
@@ -444,6 +445,9 @@ class QrTests(unittest.TestCase):
             csp = headers["content-security-policy"]
             self.assertIn("default-src 'none'", csp)
             self.assertIn("script-src 'self';", csp)
+            self.assertIn("font-src 'self';", csp)
+            self.assertIn(b'<script src="/ui/theme.js"></script>', body)
+            self.assertIn(b'<img src="/brand/ppi-logo-main.svg" alt="PPI Irlandia" width="27" height="40">', body)
             self.assertIn(f"connect-src 'self' {ENDPOINT};", csp)
             self.assertNotIn("unsafe", csp)
             self.assertEqual(headers["x-frame-options"], "DENY")
@@ -472,10 +476,31 @@ class QrTests(unittest.TestCase):
         for name in ("ppi-8bit-transparent", "README", "../server/index"):
             self.assertEqual(web(f"/brand/{name}.svg")[0], 404, name)
 
+    def test_41b_design_files(self) -> None:
+        """The design foundation (assets/ui) and the official logo come in
+        through the "ui" and "brand" build contexts, byte for byte; the logo
+        has its own policy; nothing else from assets/ui is served."""
+        for path, local, kind in (("/ui/ppi.css", "ui/ppi.css", "text/css; charset=utf-8"),
+                                  ("/ui/theme.js", "ui/theme.js", "text/javascript; charset=utf-8"),
+                                  ("/ui/fonts/inter-400.woff2", "ui/fonts/inter-400.woff2", "font/woff2"),
+                                  ("/ui/fonts/dm-sans-700.woff2", "ui/fonts/dm-sans-700.woff2", "font/woff2"),
+                                  ("/ui/icons/circle-x.svg", "ui/icons/circle-x.svg", "image/svg+xml"),
+                                  ("/brand/ppi-logo-main.svg", "brand/ppi-logo-main.svg", "image/svg+xml")):
+            status, headers, body = web(path)
+            self.assertEqual(status, 200, path)
+            self.assertEqual(headers["content-type"], kind, path)
+            self.assertEqual(hashlib.sha256(body).hexdigest(), hashlib.sha256((ASSETS_DIR / local).read_bytes()).hexdigest(), path)
+        _, headers, body = web("/brand/ppi-logo-main.svg")
+        self.assertEqual(headers["content-security-policy"], "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+        self.assertEqual(hashlib.sha256(body).hexdigest(), "e1dd0c715436922435a5dbc2583bcdbebb83369dd2236b590c731838debf7fca")
+        for path in ("/ui/README.md", "/ui/fonts/SHA256SUMS", "/ui/icons/LICENSE-lucide.txt", "/ui/", "/assets/ui/ppi.css"):
+            self.assertEqual(web(path)[0], 404, path)
+
     def test_42_runs_as_non_root_with_read_only_code(self) -> None:
         self.assertNotEqual(docker("exec", WEB, "id", "-u").stdout.strip(), "0")
         for path in ("/app/server/index.js", "/app/dist/app.js", "/app/web/index.html", "/app/web/logo.js",
-                     "/assets/brand/ppi-8bit-coral.svg"):
+                     "/assets/brand/ppi-8bit-coral.svg", "/assets/brand/ppi-logo-main.svg", "/assets/ui/ppi.css",
+                     "/assets/ui/fonts/inter-400.woff2"):
             self.assertNotEqual(docker("exec", WEB, "test", "-w", path, check=False).returncode, 0, path)
         self.assertNotEqual(docker("exec", WEB, "sh", "-c", "command -v npm", check=False).returncode, 0, "npm is in the image")
 
