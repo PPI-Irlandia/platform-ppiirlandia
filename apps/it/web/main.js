@@ -151,21 +151,21 @@ function showGate(kind) {
   gate.hidden = false;
   const parts = [];
   if (kind === 'loading') parts.push(h('p', { role: 'status' }, MESSAGES.loading));
-  if (kind === 'signedOut') parts.push(h('button', { type: 'button', class: 'primary', onclick: () => signIn().catch(() => showGate('error')) }, MESSAGES.signIn));
+  if (kind === 'signedOut') parts.push(h('button', { type: 'button', class: 'btn', onclick: () => signIn().catch(() => showGate('error')) }, MESSAGES.signIn));
   if (kind === 'sessionEnded') {
     parts.push(h('p', { role: 'status' }, MESSAGES.sessionEnded));
-    parts.push(h('button', { type: 'button', class: 'primary', onclick: () => signIn().catch(() => showGate('error')) }, MESSAGES.signIn));
+    parts.push(h('button', { type: 'button', class: 'btn', onclick: () => signIn().catch(() => showGate('error')) }, MESSAGES.signIn));
   }
   if (kind === 'mfa') {
     parts.push(h('p', { role: 'status' }, MESSAGES.mfa));
-    parts.push(h('button', { type: 'button', class: 'primary', onclick: () => signIn(true).catch(() => showGate('error')) }, MESSAGES.signInAgain));
+    parts.push(h('button', { type: 'button', class: 'btn', onclick: () => signIn(true).catch(() => showGate('error')) }, MESSAGES.signInAgain));
     parts.push(h('p', { class: 'muted' }, MESSAGES.lostPhone));
   }
   if (kind === 'denied') {
     parts.push(h('p', { role: 'status' }, MESSAGES.denied));
     if (config?.platformUrl) parts.push(h('a', { href: config.platformUrl }, MESSAGES.backToPlatform));
   }
-  if (kind === 'error') parts.push(h('p', { role: 'alert' }, MESSAGES.error));
+  if (kind === 'error') parts.push(h('p', { class: 'notice error', role: 'alert' }, MESSAGES.error));
   gate.replaceChildren(...parts);
 }
 
@@ -326,8 +326,8 @@ function renderPending() {
   }
   body.push(h('div', { class: 'actions' },
     h('span', { class: 'count' }, selectedText(pick.length)),
-    h('button', { type: 'button', class: 'primary', disabled: !pick.length || state.busy, onclick: () => approve('student') }, BUTTONS.approveStudent),
-    h('button', { type: 'button', class: 'primary', disabled: !pick.length || state.busy, onclick: () => approve('alumni') }, BUTTONS.approveAlumni)));
+    h('button', { type: 'button', class: 'btn', disabled: !pick.length || state.busy, onclick: () => approve('student') }, BUTTONS.approveStudent),
+    h('button', { type: 'button', class: 'btn', disabled: !pick.length || state.busy, onclick: () => approve('alumni') }, BUTTONS.approveAlumni)));
   body.push(table(COLUMNS.pending, state.pending.map((p) => h('tr', {},
     checkbox(sel, p.userId, nameOf(p), p.userId === state.me?.id),
     h('td', {}, p.name ?? '—'),
@@ -357,6 +357,7 @@ function memberDetail(m) {
       !m.alumniConsent ? h('p', { class: 'muted' }, MESSAGES.alumniLocked) : null,
       h('button', {
         type: 'button',
+        class: 'btn btn-secondary',
         disabled: state.busy,
         onclick: async (event) => {
           const picked = event.target.closest('fieldset').querySelector('input[name="detail-role"]:checked');
@@ -370,10 +371,11 @@ function memberDetail(m) {
     Object.entries(TYPE_LABELS).map(([value, label]) => h('option', { value }, label)));
   parts.push(h('fieldset', {},
     h('legend', {}, HEADINGS.membershipType),
-    h('p', {}, typeLabel(m.membershipType), m.override ? h('span', { class: 'badge' }, MANUAL_BADGE) : null),
+    h('p', {}, typeLabel(m.membershipType), m.override ? h('span', { class: 'badge badge-info' }, MANUAL_BADGE) : null),
     typeSelect,
     h('button', {
       type: 'button',
+      class: 'btn btn-secondary',
       disabled: state.busy,
       onclick: async () => {
         await change('/api/type', { type: typeSelect.value, items: [{ userId: m.userId, version: m.version }] });
@@ -383,6 +385,7 @@ function memberDetail(m) {
     h('p', { class: 'muted' }, MESSAGES.manualNote),
     m.override ? h('button', {
       type: 'button',
+      class: 'btn btn-secondary',
       disabled: state.busy,
       onclick: async () => {
         await change('/api/type', { type: 'auto', items: [{ userId: m.userId, version: m.version }] });
@@ -407,7 +410,7 @@ function renderMembers() {
         await loadMembers().catch(handleLoadError);
         render();
       },
-    }, input, h('button', { type: 'submit', disabled: state.busy }, BUTTONS.search)),
+    }, input, h('button', { type: 'submit', class: 'btn btn-secondary', disabled: state.busy }, BUTTONS.search)),
     h('p', { class: 'muted' }, MESSAGES.protectedRoles),
   ];
   const roleSelect = h('select', {
@@ -421,7 +424,7 @@ function renderMembers() {
     roleSelect,
     h('button', {
       type: 'button',
-      class: 'primary',
+      class: 'btn',
       disabled: !pick.length || state.busy,
       onclick: async () => {
         const items = pick.map((m) => ({ userId: m.userId, from: m.role }));
@@ -434,7 +437,7 @@ function renderMembers() {
     checkbox(sel, m.userId, nameOf(m), m.userId === state.me?.id || !m.verified),
     h('td', {}, h('button', {
       type: 'button',
-      class: 'link',
+      class: 'btn btn-tertiary link',
       'data-focus': `open-${m.userId}`,
       'aria-expanded': String(state.openMember === m.userId),
       onclick: () => {
@@ -449,7 +452,7 @@ function renderMembers() {
     h('td', {}, levelLabel(m.studyLevel)),
     h('td', {}, formatMonth(m.expectedGraduation)),
     h('td', {}, programmeLabel(m.programmeLength)),
-    h('td', {}, typeLabel(m.membershipType), m.override ? h('span', { class: 'badge' }, MANUAL_BADGE) : null),
+    h('td', {}, typeLabel(m.membershipType), m.override ? h('span', { class: 'badge badge-info' }, MANUAL_BADGE) : null),
     h('td', {}, statusLabel(m.status)))), { select: true }));
   const open = state.members.find((m) => m.userId === state.openMember);
   if (open) body.push(memberDetail(open));
@@ -477,8 +480,8 @@ function renderCorrections() {
       h('td', {}, formatDate(c.requestedAt)),
       h('td', { class: 'row-actions' }, c.panel
         ? [
-          h('button', { type: 'button', class: 'primary', disabled: !can, onclick: () => decide(c, true) }, BUTTONS.accept),
-          h('button', { type: 'button', disabled: !can, onclick: () => decide(c, false) }, BUTTONS.refuse),
+          h('button', { type: 'button', class: 'btn', disabled: !can, onclick: () => decide(c, true) }, BUTTONS.accept),
+          h('button', { type: 'button', class: 'btn btn-secondary', disabled: !can, onclick: () => decide(c, false) }, BUTTONS.refuse),
         ]
         : '—'));
   })));
@@ -540,7 +543,7 @@ function renderLinks() {
         await loadLinks().catch(handleLoadError);
         render();
       },
-    }, input, h('button', { type: 'submit', disabled: state.busy }, BUTTONS.search)),
+    }, input, h('button', { type: 'submit', class: 'btn btn-secondary', disabled: state.busy }, BUTTONS.search)),
   ];
   if (!state.links.length) {
     body.push(h('p', { class: 'empty' }, EMPTY.links));
@@ -559,7 +562,7 @@ function renderLinks() {
     h('td', {}, linkStatusText(l)),
     h('td', { class: 'row-actions' }, h('button', {
       type: 'button',
-      class: l.disabled ? null : 'primary',
+      class: l.disabled ? 'btn btn-secondary' : 'btn',
       'data-focus': `link-${l.code}`,
       disabled: state.busy,
       onclick: () => setStatus(l, !l.disabled),
@@ -579,7 +582,7 @@ function searchForm(key, placeholder, reload) {
       await reload().catch(handleLoadError);
       render();
     },
-  }, input, h('button', { type: 'submit', disabled: state.busy }, BUTTONS.search));
+  }, input, h('button', { type: 'submit', class: 'btn btn-secondary', disabled: state.busy }, BUTTONS.search));
 }
 
 function renderTreePages() {
@@ -614,7 +617,7 @@ function renderTreePages() {
     h('td', {}, pageStatusText(p)),
     h('td', { class: 'row-actions' }, h('button', {
       type: 'button',
-      class: p.hidden ? null : 'primary',
+      class: p.hidden ? 'btn btn-secondary' : 'btn',
       'data-focus': `page-${p.name}`,
       disabled: state.busy,
       onclick: () => setHidden(p, !p.hidden),
@@ -682,12 +685,12 @@ function nameForm() {
   return h('fieldset', { class: 'detail' },
     h('legend', {}, target ? assigneeHeading(target) : HEADINGS.newName),
     nameInput ? h('label', { for: 'new-name' }, HEADINGS.name, ' ', nameInput) : null,
-    h('div', { class: 'search' }, search, h('button', { type: 'button', disabled: state.busy, onclick: findAssignees }, BUTTONS.search)),
+    h('div', { class: 'search' }, search, h('button', { type: 'button', class: 'btn btn-secondary', disabled: state.busy, onclick: findAssignees }, BUTTONS.search)),
     h('label', { for: 'assignee' }, HEADINGS.assignee, ' ', select),
     error,
     h('div', { class: 'actions' },
-      h('button', { type: 'button', class: 'primary', disabled: state.busy, onclick: save }, target ? BUTTONS.changeAssignee : BUTTONS.reserveName),
-      target ? h('button', { type: 'button', disabled: state.busy, onclick: () => { closeForm(); render(); } }, MESSAGES.cancel) : null));
+      h('button', { type: 'button', class: 'btn', disabled: state.busy, onclick: save }, target ? BUTTONS.changeAssignee : BUTTONS.reserveName),
+      target ? h('button', { type: 'button', class: 'btn btn-secondary', disabled: state.busy, onclick: () => { closeForm(); render(); } }, MESSAGES.cancel) : null));
 }
 
 function closeForm() {
@@ -720,12 +723,14 @@ function renderTreeNames() {
     h('td', { class: 'row-actions' }, n.system ? '—' : [
       h('button', {
         type: 'button',
+        class: 'btn btn-secondary',
         'data-focus': `assign-${n.name}`,
         disabled: state.busy,
         onclick: () => { state.nameTarget = n.name; state.assigneeId = ''; render(); },
       }, BUTTONS.changeAssignee),
       h('button', {
         type: 'button',
+        class: 'btn btn-secondary',
         'data-focus': `unreserve-${n.name}`,
         disabled: state.busy || n.hasPage,
         title: n.hasPage ? MESSAGES.hasPage : null,

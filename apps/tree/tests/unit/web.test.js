@@ -27,7 +27,7 @@ test('the approved consent box, hint and 404 page, word for word', () => {
   const notFound = web('not-found.html');
   assert.ok(notFound.includes('<h1>Halaman tidak ditemukan.</h1>'));
   assert.ok(notFound.includes('<p class="bio">Halaman ini tidak ada atau sedang tidak tersedia.</p>'));
-  assert.ok(notFound.includes('<html lang="id">'));
+  assert.ok(notFound.includes('<html lang="id" data-theme="auto">'));
   assert.doesNotMatch(notFound, /<script|\sstyle=|<style|\son[a-z]+=/i);
 });
 
@@ -122,7 +122,7 @@ test('the editor shows the same words as labels.js', () => {
   for (const key of ['which', 'handle', 'handleHelp', 'displayName', 'bio', 'logo', 'links', 'addLink', 'save', 'view', 'copy', 'changeHandle', 'newHandle', 'deletePage', 'deleteYes', 'oldHandles', 'export', 'orgNote', 'back', 'signOut']) {
     assert.ok(html.includes(`>${TEXTS[key]}<`), key);
   }
-  assert.ok(html.includes(`<h1>${TEXTS.title}</h1>`));
+  assert.ok(html.includes(`<h1 class="app-name">${TEXTS.title}</h1>`));
   assert.ok(html.includes(`<title>${TEXTS.title} · PPI Irlandia</title>`));
   assert.ok(html.includes(`>${MESSAGES.cancel}<`));
   assert.ok(html.includes(`>${MESSAGES.loading}<`));

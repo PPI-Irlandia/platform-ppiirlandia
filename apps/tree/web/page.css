@@ -1,59 +1,110 @@
-/* Public pages (/<name>, built by server/render.js) and the 404 page
-   (web/not-found.html). Mobile first; no JavaScript on these pages. */
-:root {
-  --red: #c8102e;
-  --ink: #1f2328;
-  --muted: #57606a;
-  --line: #d0d7de;
-  --bg: #f6f8fa;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  color: var(--ink);
-  background: var(--bg);
-}
-
-body { margin: 0; min-height: 100vh; }
+/*
+ * Public pages (/<name>, built by server/render.js) and the 404 page
+ * (web/not-found.html). Built on the shared design foundation (/ui/ppi.css,
+ * assets/ui/README.md), which loads first and holds every colour, font and
+ * size; this file uses only its var(--…) names and the spacing scale
+ * (tests/unit/design.test.js checks it). No JavaScript on these pages: they
+ * follow the device's light or dark setting through data-theme="auto" (no
+ * theme button). Mobile first.
+ */
 
 .tree {
   box-sizing: border-box;
   max-width: 32rem;
   margin: 0 auto;
-  padding: 2rem 1rem 1.5rem;
+  padding: var(--space-6) var(--space-4) var(--space-5);
   text-align: center;
 }
-.tree header { margin-bottom: 1.5rem; }
-.logo { display: block; width: 6rem; height: 6rem; margin: 0 auto 0.75rem; image-rendering: pixelated; }
-.tree h1 { margin: 0; font-size: 1.4rem; overflow-wrap: anywhere; }
+
+.tree header {
+  margin-block-end: var(--space-5);
+}
+
+/* The member's 8-bit logo: kept sharp when scaled. */
+.logo {
+  display: block;
+  width: 6rem;
+  height: 6rem;
+  margin: 0 auto var(--space-3);
+  image-rendering: pixelated;
+}
+
+.tree h1 {
+  margin: 0;
+  font-size: var(--text-h2);
+  overflow-wrap: anywhere;
+}
+
+/* "Halaman resmi PPI Irlandia": a label in words, not a colour. */
 .official {
   display: inline-block;
-  margin: 0.5rem 0 0;
-  padding: 0.1rem 0.6rem;
-  border: 1px solid var(--red);
-  border-radius: 999px;
-  color: var(--red);
-  font-size: 0.85rem;
+  margin: var(--space-2) 0 0;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  font: 700 var(--text-small)/1.4 var(--font-label);
 }
-.bio { margin: 0.75rem 0 0; color: var(--muted); overflow-wrap: anywhere; }
 
-.links { margin: 0; padding: 0; list-style: none; }
-.links li { margin: 0 0 0.75rem; }
+.bio {
+  margin: var(--space-3) 0 0;
+  overflow-wrap: anywhere;
+}
+
+.links {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.links li {
+  margin: 0 0 var(--space-3);
+}
+
+/* Each link looks like a secondary button (.btn-secondary in ppi.css). */
 .links a {
   box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 3rem;
-  padding: 0.6rem 1rem;
-  border: 2px solid var(--ink);
-  border-radius: 8px;
-  background: #fff;
-  color: var(--ink);
-  font-weight: 600;
+  min-height: 48px;
+  padding: var(--space-3) var(--space-4);
+  border: 2px solid var(--primary);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font: 600 var(--text-body)/1.25 var(--font-body);
   text-decoration: none;
   overflow-wrap: anywhere;
+  transition: background-color var(--motion-fast);
 }
-.links a:hover { background: var(--ink); color: #fff; }
-a:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
 
-.tree footer { margin-top: 2rem; color: var(--muted); font-size: 0.85rem; }
-.tree footer a { color: var(--muted); }
-.tree footer span { margin: 0 0.4rem; }
+.links a:hover {
+  background: var(--surface-alt);
+}
+
+.tree footer {
+  margin-block-start: var(--space-6);
+  font-size: var(--text-small);
+}
+
+.tree footer span {
+  margin: 0 var(--space-2);
+}
+
+/* The official PPI logo, to the platform's home page. */
+.ppi-home {
+  display: block;
+  width: fit-content;
+  margin: var(--space-5) auto 0;
+}
+
+.ppi-home img {
+  display: block;
+  height: 40px;
+  width: auto;
+}
+
+.missing footer {
+  margin-block-start: var(--space-5);
+}

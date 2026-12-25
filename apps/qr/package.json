@@ -13,7 +13,7 @@
     "start": "node server/index.js",
     "test": "node --test tests/unit/",
     "decode": "node tests/decode/make.js",
-    "check": "node --check server/index.js && node --check server/server.js && node --check server/settings.js && node --check server/auth.js && node --check server/brand.js"
+    "check": "node --check server/index.js && node --check server/server.js && node --check server/settings.js && node --check server/auth.js && node --check server/brand.js && node --check server/assets.js"
   },
   "dependencies": {
     "jose": "6.3.1"

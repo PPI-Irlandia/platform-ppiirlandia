@@ -31,6 +31,9 @@ change.
    - changes to the upstream `nginx.conf`, `entrypoint.sh` or php-fpm
      settings, which our copies in `config/` and `start.sh` must follow;
    - new outgoing connections (third parties for [data-map.md](data-map.md)).
+   - that 2FAuth still loads `logo.svg`, `favicon.ico`, `favicon.png` and
+     `favicon_lg.png` by those names (the PPI files replace them; the
+     `T04Branding` end-to-end test fails if it stops doing so).
 4. **Before merging**, take a fresh backup: Actions > 2fauth-backup > Run
    workflow (branch `main`), or
 

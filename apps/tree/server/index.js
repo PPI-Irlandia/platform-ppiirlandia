@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 
 import { LOGOS } from '../web/rules.js';
+import { loadAssets } from './assets.js';
 import { createVerifier } from './auth.js';
 import { createPages } from './pages.js';
 import { createCache, logEvent, startServer } from './server.js';
@@ -15,6 +16,7 @@ const root = new URL('../', import.meta.url);
 
 let settings;
 let files;
+let assets;
 try {
   settings = loadSettings();
   // assets/brand/ at the repo root; /assets/brand/ in the image (Dockerfile).
@@ -28,6 +30,8 @@ try {
     js: readFileSync(new URL('dist/app.js', root)),
     logos: Object.fromEntries(['sky-blue', ...LOGOS].map((c) => [c, brand(c)])),
   };
+  // assets/ui/ and the official logo, checked (server/assets.js).
+  assets = loadAssets(new URL('../../assets/ui/', root), new URL('../../assets/brand/', root));
 } catch (error) {
   // Setting and file names only, never a value (the secret included).
   process.stderr.write(`ppi-tree: cannot start: ${error.message}\n`);
@@ -38,7 +42,7 @@ const store = createStore(settings.database);
 const cache = createCache();
 const pages = createPages({ store, ownHost: settings.publicHost, changed: (names) => cache.forget(names) });
 const verify = settings.appId ? createVerifier(settings) : null;
-const server = startServer({ settings, verify, store, pages, cache, files });
+const server = startServer({ settings, verify, store, pages, cache, files, assets });
 server.listen(settings.port, () => {
   logEvent('ready', { port: settings.port, signIn: verify !== null });
 });

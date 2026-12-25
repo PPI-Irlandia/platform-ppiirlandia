@@ -5,51 +5,63 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Buat Link Pendek · PPI Irlandia</title>
+  <!-- Light or dark before the first paint (assets/ui/theme.js), then the
+       shared design foundation and this site's styles. -->
+  <script src="/ui/theme.js"></script>
+  <link rel="stylesheet" href="/ui/ppi.css">
   <link rel="stylesheet" href="/style.css">
   <link rel="icon" type="image/svg+xml" href="/brand/ppi-8bit-sky-blue.svg">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <header>
-    <h1>Link Pendek</h1>
-    <nav>
-      <a href="https://platform.ppiirlandia.com">Kembali ke platform</a>
-      <button id="sign-out" type="button" hidden>Keluar</button>
-    </nav>
+  <header class="site-header">
+    <div class="container">
+      <a class="brand" href="/"><img src="/brand/ppi-logo-main.svg" alt="PPI Irlandia" width="27" height="40"></a>
+      <h1 class="app-name">Link Pendek</h1>
+      <nav>
+        <a href="https://platform.ppiirlandia.com">Kembali ke platform</a>
+        <button id="sign-out" type="button" class="btn btn-secondary" hidden>Keluar</button>
+        <button type="button" class="btn btn-secondary theme-toggle" data-theme-toggle><span class="icon icon-moon" aria-hidden="true"></span><span class="theme-label">Mode gelap</span></button>
+      </nav>
+    </div>
   </header>
-  <main>
-    <section id="gate" class="gate"><p role="status">Memuat…</p></section>
+  <main class="container">
+    <section id="gate" class="gate"><p role="status" data-kind="loading">Memuat…</p></section>
     <div id="app" hidden>
       <section class="card">
         <form id="make" novalidate>
-          <label for="target">Link tujuan</label>
-          <input id="target" name="target" type="url" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" maxlength="500" required aria-describedby="target-error">
-          <p id="target-error" class="error" role="alert" hidden></p>
-          <label for="code">Kode khusus (opsional)</label>
-          <div class="prefixed">
-            <span id="code-prefix" class="prefix">s.ppiirlandia.com/</span>
-            <input id="code" name="code" type="text" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="code-help code-error">
+          <div class="field">
+            <label for="target">Link tujuan</label>
+            <input id="target" class="input" name="target" type="url" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" maxlength="500" required aria-describedby="target-error">
+            <p id="target-error" class="field-error" role="alert" hidden><span class="icon icon-danger" aria-hidden="true"></span><span class="field-error-text"></span></p>
           </div>
-          <p id="code-help" class="help">3-30 karakter: huruf kecil, angka, dan tanda hubung (-). Kosong = kode acak.</p>
-          <p id="code-error" class="error" role="alert" hidden></p>
-          <button type="submit" class="primary">Buat link pendek</button>
+          <div class="field">
+            <label for="code">Kode khusus (opsional)</label>
+            <div class="prefixed">
+              <span id="code-prefix" class="prefix">s.ppiirlandia.com/</span>
+              <input id="code" class="input" name="code" type="text" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="code-help code-error">
+            </div>
+            <p id="code-help" class="help">3-30 karakter: huruf kecil, angka, dan tanda hubung (-). Kosong = kode acak.</p>
+            <p id="code-error" class="field-error" role="alert" hidden><span class="icon icon-danger" aria-hidden="true"></span><span class="field-error-text"></span></p>
+          </div>
+          <button type="submit" class="btn">Buat link pendek</button>
           <p class="help notice">Link dan akun pembuatnya disimpan oleh PPI. Link pendek bersifat publik, jadi jangan masukkan data pribadi ke dalam link. <a href="https://sso.ppiirlandia.com/ppi/privacy" target="_blank" rel="noopener noreferrer">Pemberitahuan Privasi</a></p>
         </form>
       </section>
 
-      <section id="result" class="card result" aria-live="polite" hidden>
+      <section id="result" class="card card-accent result" aria-live="polite" hidden>
         <p>Link pendek Anda sudah jadi:</p>
         <p id="result-link" class="result-link"></p>
         <p id="result-target" class="result-target"></p>
         <div class="actions">
-          <button id="result-copy" type="button" class="primary">Salin</button>
-          <a id="result-open" class="button" href="/" target="_blank" rel="noopener noreferrer">Buka</a>
+          <button id="result-copy" type="button" class="btn">Salin</button>
+          <a id="result-open" class="btn btn-secondary" href="/" target="_blank" rel="noopener noreferrer">Buka</a>
         </div>
       </section>
 
       <section class="card" aria-labelledby="mine-title">
         <h2 id="mine-title">Link saya</h2>
-        <input id="search" type="search" placeholder="Cari kode atau link" aria-label="Cari kode atau link" autocomplete="off">
+        <input id="search" class="input" type="search" placeholder="Cari kode atau link" aria-label="Cari kode atau link" autocomplete="off">
         <p id="status" class="status" role="status"></p>
         <ul id="list" class="history"></ul>
         <p id="list-empty" class="empty" hidden>Belum ada link.</p>
@@ -59,8 +71,8 @@
     <dialog id="confirm" aria-labelledby="confirm-text">
       <p id="confirm-text"></p>
       <div class="actions">
-        <button id="confirm-yes" type="button" class="primary">Hapus link</button>
-        <button id="confirm-no" type="button">Batal</button>
+        <button id="confirm-yes" type="button" class="btn btn-danger">Hapus link</button>
+        <button id="confirm-no" type="button" class="btn btn-secondary">Batal</button>
       </div>
     </dialog>
   </main>

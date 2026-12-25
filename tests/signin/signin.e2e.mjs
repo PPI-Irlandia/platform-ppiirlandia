@@ -761,6 +761,15 @@ test('E: design: dashboard and account pages at 360/768/1280 px in both themes; 
       await tab.close();
     }
 
+    // The B1 form sent incomplete: a field error (message, icon, red border).
+    const errors = await people.newbie.open(`${PLATFORM}/akun/`);
+    await errors.waitFor(`${at(PLATFORM, '/akun/')} && ${visible('b1')}`, 'akun-b1');
+    await errors.eval("document.getElementById('b1-form').requestSubmit(), true");
+    await errors.waitFor("document.querySelector('#b1-form [aria-invalid=\"true\"]') !== null", 'B1 field error');
+    await checkScreen(t, errors, 'akun-b1-error', dir);
+    assert.equal(await errors.eval("document.querySelector('#b1-form [aria-invalid=\"true\"]') !== null"), true, 'the field stays marked');
+    await errors.close();
+
     // The theme button: the device is light, the member picks dark; the
     // choice stays after a reload (localStorage "ppi:theme", this device only).
     const tab = await people.studentA.open(`${PLATFORM}/`);
@@ -781,5 +790,83 @@ test('E: design: dashboard and account pages at 360/768/1280 px in both themes; 
   } finally {
     for (const person of Object.values(people)) await person.close();
     for (const user of Object.values(extra)) await mgmt('DELETE', `/users/${user.id}`).catch(() => {});
+  }
+});
+
+test('F: the sign-in page shows the theme the member chose in the app (signin.js sends `theme`)', { timeout: 10 * 60_000 }, async () => {
+  // Logto's colours, dark mode and CSS from logto.yaml (as sso-config sets
+  // them), so the sign-in page can show our dark theme.
+  const config = yamlLoad(read('apps/sso/config/logto.yaml'));
+  const before = await mgmt('GET', '/sign-in-exp');
+  await mgmt('PATCH', '/sign-in-exp', { color: config.signInExperience.color, customCss: config.signInExperience.customCss });
+  const person = await S.browser.person();
+  try {
+    // The member chose dark in the platform earlier (this device only);
+    // the device itself is light (headless Chrome's default).
+    const setup = await person.open(`${PLATFORM}/ui/theme.js`);
+    await setup.waitFor(`${at(PLATFORM, '/ui/theme.js')} && document.readyState === 'complete'`, 'a platform page');
+    await setup.eval("localStorage.setItem('ppi:theme', 'dark'), true");
+    await setup.close();
+
+    const tab = await person.open(`${PLATFORM}/`);
+    await tab.waitFor(`${onLogtoSignIn} && document.readyState === 'complete'`, 'Logto sign-in page');
+    assert.equal(await tab.eval("matchMedia('(prefers-color-scheme: dark)').matches"), false, 'the device is light');
+    const auth = tab.requests.map((url) => new URL(url)).find((u) => u.origin === SSO && u.pathname === '/oidc/auth');
+    assert.ok(auth, 'the platform went to Logto');
+    assert.equal(auth.searchParams.get('theme'), 'dark', 'signin.js sends the chosen theme');
+    await tab.waitFor("document.documentElement.dataset.theme === 'dark'", 'Logto in the dark theme');
+    assert.equal(await tab.eval('getComputedStyle(document.body).backgroundColor'), BG.dark, 'our dark page colour');
+    await tab.close();
+  } finally {
+    await person.close();
+    await mgmt('PATCH', '/sign-in-exp', { color: before.color, customCss: before.customCss });
+  }
+});
+
+test('G: design: the QR app and the IT panel at 360/768/1280 px in both themes', { timeout: 30 * 60_000 }, async (t) => {
+  await createQrPermission();
+  const dir = process.env.SCREENSHOTS || mkdtempSync(path.join(tmpdir(), 'ppi-design-'));
+  mkdirSync(dir, { recursive: true });
+  // A made-up person with no role: the QR app's "not available" message.
+  const norole = { username: `fake_norole_${randomBytes(3).toString('hex')}`, password: randomBytes(18).toString('base64url') };
+  norole.id = (await mgmt('POST', '/users', { username: norole.username, password: norole.password, name: 'Fake Tanpa Peran' })).id;
+  S.users.noroleG = norole;
+  const people = [];
+  const person = async () => { const p = await S.browser.person(); people.push(p); return p; };
+  try {
+    // QR app: the form, a made QR code, a wrong link, and "not available".
+    const qr = await (await person()).open(`${QR}/`);
+    await signInOnLogto(qr, 'studentA');
+    assert.equal(await qr.waitFor(QR_STATE, 'QR app'), 'app');
+    await checkScreen(t, qr, 'qr-app', dir);
+    await qr.view(1280, 'light');
+    await qr.eval(`(() => { const l = document.getElementById('link'); l.value = 'https://contoh.ppiirlandia.com/acara'; l.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('make').requestSubmit(); return true; })()`);
+    await qr.waitFor(`${visible('result')} && document.querySelectorAll('#history-list li').length > 0`, 'QR result');
+    await checkScreen(t, qr, 'qr-result', dir);
+    await qr.eval(`(() => { const l = document.getElementById('link'); l.value = 'ftp://x'; l.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('make').requestSubmit(); return true; })()`);
+    await qr.waitFor(visible('link-error'), 'QR link error');
+    await checkScreen(t, qr, 'qr-link-error', dir);
+
+    const denied = await (await person()).open(`${QR}/`);
+    await signInOnLogto(denied, 'noroleG');
+    assert.equal(await denied.waitFor(QR_STATE, 'QR app answer'), 'denied');
+    await checkScreen(t, denied, 'qr-denied', dir);
+
+    // IT panel (authenticator sign-in): every tab.
+    const it = await (await person()).open(`${IT}/`);
+    await signInOnLogto(it, 'it');
+    assert.equal(await it.waitFor(IT_STATE, 'IT panel'), 'panel');
+    await it.waitFor(`document.querySelector('#tab-pending[aria-selected="true"]') !== null`, 'IT panel first tab');
+    await checkScreen(t, it, 'it-panel-pending', dir);
+    for (const key of ['members', 'corrections', 'links', 'treePages', 'treeNames', 'changes']) {
+      await it.eval(`document.getElementById('tab-${key}').click(), true`);
+      await it.waitFor(`document.querySelector('#tab-${key}[aria-selected="true"]') !== null && document.getElementById('tab-panel').getAttribute('aria-labelledby') === 'tab-${key}'`, `IT tab ${key}`);
+      await sleep(500); // the tab's list loads
+      await checkScreen(t, it, `it-panel-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, dir);
+    }
+    t.diagnostic(`screenshots: ${dir}`);
+  } finally {
+    for (const p of people) await p.close();
+    await mgmt('DELETE', `/users/${norole.id}`).catch(() => {});
   }
 });

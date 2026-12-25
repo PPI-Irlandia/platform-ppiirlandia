@@ -24,9 +24,20 @@ export const MESSAGES = Object.freeze({
   error: 'Terjadi kesalahan. Muat ulang halaman untuk mencoba lagi.',
 });
 
+/** How the status line looks (web/style.css): "loading" with a spinner,
+ * "info" or "error" as an alert with an icon, so the status is never shown
+ * by colour alone (design guideline 3.2). Other text counts as info. */
+export function statusKind(message) {
+  if (message === '') return '';
+  if (message === MESSAGES.loading || message === WAKING_UP) return 'loading';
+  if (message === MESSAGES.sessionEnded) return 'info';
+  return Object.values(MESSAGES).includes(message) ? 'error' : 'info';
+}
+
 export function setStatus(message) {
   const status = byId('status');
   status.textContent = message;
+  status.dataset.kind = statusKind(message);
   status.hidden = message === '';
 }
 

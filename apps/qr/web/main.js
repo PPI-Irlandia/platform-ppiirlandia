@@ -55,12 +55,21 @@ const GIVE_UP_MS = 90_000;
 const NOT_READY = new Set([502, 503, 504]);
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-function gate(message, { role = 'status', signIn = false, back = false } = {}) {
+// kind: 'danger', 'warning' or 'info' shows the message as an alert with an
+// icon and its words (/ui/ppi.css), never by colour alone. Errors
+// (role alert) are 'danger'; "loading" and "starting up" stay plain text.
+function gate(message, { role = 'status', kind = role === 'alert' ? 'danger' : '', signIn = false, back = false } = {}) {
   byId('app').hidden = true;
   const parts = [];
-  if (message) parts.push(h('p', { role }, message));
-  if (signIn) parts.push(h('button', { type: 'button', class: 'primary', onclick: startSignIn }, MESSAGES.signIn));
-  if (back) parts.push(h('a', { href: config?.platformUrl ?? 'https://platform.ppiirlandia.com' }, TEXTS.back));
+  if (message && kind) {
+    parts.push(h('div', { class: `alert alert-${kind}`, role },
+      h('span', { class: `icon icon-${kind}`, 'aria-hidden': 'true' }),
+      h('p', { class: 'alert-body' }, message)));
+  } else if (message) parts.push(h('p', { role }, message));
+  const buttons = [];
+  if (signIn) buttons.push(h('button', { type: 'button', class: 'btn', onclick: startSignIn }, MESSAGES.signIn));
+  if (back) buttons.push(h('a', { class: 'btn btn-secondary', href: config?.platformUrl ?? 'https://platform.ppiirlandia.com' }, TEXTS.back));
+  if (buttons.length) parts.push(h('div', { class: 'actions' }, ...buttons));
   const el = byId('gate');
   el.replaceChildren(...parts);
   el.hidden = false;
@@ -111,7 +120,7 @@ async function goSignIn(message = '') {
   gate(MESSAGES.loading);
   try {
     if (await signIn.auto()) return;
-    gate(message, { signIn: true });
+    gate(message, { kind: 'info', signIn: true });
   } catch {
     gate(MESSAGES.unavailable, { role: 'alert', signIn: true });
   }
@@ -228,6 +237,7 @@ function renderHistory() {
     h('div', { class: 'entry-actions' },
       h('button', {
         type: 'button',
+        class: 'btn btn-tertiary',
         onclick: async () => {
           const name = await renameDialog(entry);
           if (name === null) return;
@@ -238,6 +248,7 @@ function renderHistory() {
       }, TEXTS.rename),
       h('button', {
         type: 'button',
+        class: 'btn btn-tertiary',
         onclick: () => {
           history.remove(entry.at);
           renderHistory();
@@ -249,8 +260,9 @@ function renderHistory() {
 
 // ------------------------------------------------------------ the form -----
 function showError(text) {
+  // An icon and the words (/ui/ppi.css .field-error), not colour alone.
   const el = byId('link-error');
-  el.textContent = text;
+  el.replaceChildren(...(text ? [h('span', { class: 'icon icon-danger', 'aria-hidden': 'true' }), h('span', {}, text)] : []));
   el.hidden = !text;
   byId('link').setAttribute('aria-invalid', text ? 'true' : 'false');
 }
@@ -357,7 +369,7 @@ async function main() {
     // A token without app:qr: sign in once more (prompt consent) first.
     gate(MESSAGES.loading);
     if (await signIn.retry().catch(() => false)) return;
-    gate(MESSAGES.denied, { back: true });
+    gate(MESSAGES.denied, { kind: 'warning', back: true });
     return;
   }
   if (!access?.ok) {

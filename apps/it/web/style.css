@@ -1,90 +1,338 @@
-/* IT panel styles: same colours as platform.ppiirlandia.com. */
-:root {
-  --red: #c8102e;
-  --ink: #1f2328;
-  --muted: #57606a;
-  --line: #d0d7de;
-  --bg: #f6f8fa;
-  --warn: #9a6700;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  color: var(--ink);
-  background: var(--bg);
+/*
+ * IT panel. Built on the shared design foundation (/ui/ppi.css,
+ * assets/ui/README.md), which loads first and holds every colour, font and
+ * size. This file uses only its var(--…) names and the spacing scale
+ * (tests/unit/design.test.js checks it): no colour values. Buttons are .btn,
+ * .btn-secondary and .btn-tertiary from /ui/ppi.css; the focus ring too.
+ */
+
+main.container {
+  padding-block: var(--space-5) var(--space-7);
 }
 
-body { margin: 0; min-height: 100vh; }
-
-header {
-  display: flex;
+/* Header link next to the buttons: underlined text, 44 px to tap. */
+.site-header nav a:not(.btn) {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem 1.5rem;
-  background: #fff;
-  border-bottom: 4px solid var(--red);
+  min-height: 44px;
+  padding: 0 var(--space-2);
 }
-header h1 { margin: 0; font-size: 1.25rem; }
-nav { display: flex; align-items: center; gap: 0.75rem; }
-.me { color: var(--muted); }
 
-main { max-width: 80rem; margin: 0 auto; padding: 1.5rem; }
+/* Hierarchy by size, not by fading the text (guideline 3.2). */
+.me,
+.muted {
+  font-size: var(--text-small);
+  line-height: 1.5;
+}
 
-button, input, select { font: inherit; }
-button {
-  padding: 0.4rem 0.9rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: #fff;
-  color: var(--ink);
+.me {
+  overflow-wrap: anywhere;
+}
+
+/* ---------- gate: loading, sign in, session ended, authenticator, denied ---------- */
+.gate {
+  max-width: 36rem;
+  margin: var(--space-7) auto;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+@media (min-width: 640px) {
+  .gate {
+    padding: var(--space-5);
+  }
+}
+
+.gate p {
+  margin: 0 0 var(--space-4);
+}
+
+.gate > :last-child {
+  margin-block-end: 0;
+}
+
+/* ---------- tabs ---------- */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  border-block-end: 1px solid var(--border);
+}
+
+/* The open tab: a thick line and bold text, not colour alone. */
+.tabs button {
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-block-end: 3px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font: 400 var(--text-body)/1.25 var(--font-body);
   cursor: pointer;
 }
-button.primary { background: var(--red); border-color: var(--red); color: #fff; }
-button:disabled { opacity: 0.5; cursor: not-allowed; }
-button.link { border: 0; padding: 0; background: none; color: var(--red); text-decoration: underline; text-align: left; }
-button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
-input[type="search"], input[type="text"], select { padding: 0.35rem 0.5rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
-a { color: var(--red); }
 
-.gate { max-width: 36rem; margin: 3rem auto; padding: 1.5rem; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
-.gate p:first-child { margin-top: 0; }
+.tabs button:hover {
+  background: var(--surface-alt);
+}
 
-.tabs { display: flex; flex-wrap: wrap; gap: 0.25rem; border-bottom: 1px solid var(--line); }
-.tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; }
-.tabs button[aria-selected="true"] { border-bottom-color: var(--red); font-weight: 600; }
-.tab-panel { padding-top: 1rem; }
+.tabs button[aria-selected="true"] {
+  border-block-end-color: var(--primary);
+  font-weight: 600;
+}
 
-.notice { margin: 1rem 0 0; padding: 0.6rem 0.9rem; border-left: 4px solid #1a7f37; background: #fff; }
-.notice.error { border-left-color: var(--red); }
+.tab-panel {
+  padding-block-start: var(--space-4);
+}
 
-.intro { max-width: 60rem; }
-.muted { color: var(--muted); font-size: 0.95rem; }
-.empty { padding: 1rem; background: #fff; border: 1px dashed var(--line); border-radius: 6px; }
-.actions, .filters, .search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.75rem 0; }
-.count { margin-right: 0.5rem; color: var(--muted); }
+/* ---------- messages: status border, icon and words (guideline 3.2 and 6) ---------- */
+.notice {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  margin: var(--space-4) 0 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--success);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+}
 
-.table-wrap { overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
-table { width: 100%; border-collapse: collapse; }
-th, td { padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-th { background: var(--bg); font-weight: 600; white-space: nowrap; }
-tr.open td { background: #fff5f6; }
-.row-actions { white-space: nowrap; }
-.row-actions button + button { margin-left: 0.4rem; }
-.flag { margin-top: 0.2rem; color: var(--warn); font-size: 0.9rem; }
-.badge { display: inline-block; margin-left: 0.4rem; padding: 0 0.4rem; border: 1px solid var(--warn); border-radius: 999px; color: var(--warn); font-size: 0.8rem; }
+.notice::before {
+  content: "";
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-block-start: var(--space-1);
+  background-color: var(--success);
+  -webkit-mask: url("/ui/icons/circle-check.svg") center / contain no-repeat;
+  mask: url("/ui/icons/circle-check.svg") center / contain no-repeat;
+}
 
-.detail { margin-top: 1rem; padding: 1rem 1.25rem; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
-.detail h3 { margin-top: 0; }
-fieldset { margin: 0 0 1rem; border: 1px solid var(--line); border-radius: 6px; }
-fieldset label { display: block; margin: 0.25rem 0; }
-fieldset label.locked { color: var(--muted); }
-fieldset select, fieldset button { margin: 0.25rem 0.5rem 0.25rem 0; }
+.notice.error {
+  border-inline-start-color: var(--danger);
+  font-weight: 600;
+}
 
-dialog { max-width: 32rem; border: 1px solid var(--line); border-radius: 8px; padding: 1.25rem; }
-dialog::backdrop { background: rgb(0 0 0 / 0.35); }
-dialog label { display: block; margin: 0.5rem 0 0.25rem; font-weight: 600; }
-dialog input[type="text"] { width: 100%; box-sizing: border-box; }
-.target { overflow-wrap: anywhere; max-width: 24rem; }
+.notice.error::before {
+  background-color: var(--danger);
+  -webkit-mask-image: url("/ui/icons/circle-x.svg");
+  mask-image: url("/ui/icons/circle-x.svg");
+}
 
-@media (max-width: 40rem) {
-  header { flex-direction: column; align-items: flex-start; }
-  main { padding: 1rem; }
+/* "⚠ Email di luar daftar universitas": a symbol and words, in text colour. */
+.flag {
+  margin-block-start: var(--space-1);
+  font-size: var(--text-small);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.badge {
+  margin-inline-start: var(--space-2);
+}
+
+/* ---------- lists ---------- */
+.intro {
+  max-width: 60rem;
+}
+
+.empty {
+  max-width: 45rem;
+  padding: var(--space-4);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.actions,
+.filters,
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
+}
+
+.count {
+  margin-inline-end: var(--space-2);
+  font-weight: 600;
+}
+
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: var(--space-2) var(--space-3);
+  border-block-end: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  background: var(--surface-alt);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* The member whose details are open below: a line at the start, not
+   colour alone. */
+tr.open td {
+  background: var(--surface-alt);
+}
+
+tr.open td:first-child {
+  box-shadow: inset 4px 0 0 var(--primary);
+}
+
+/* Buttons in table rows: 44 px to tap, narrower than on a form. */
+td .btn {
+  min-height: 44px;
+  padding: 0 var(--space-3);
+}
+
+/* The member's name opens the details: a text button. */
+td .btn-tertiary.link {
+  padding: 0;
+  text-align: left;
+}
+
+.row-actions {
+  white-space: nowrap;
+}
+
+.row-actions .btn + .btn {
+  margin-inline-start: var(--space-2);
+}
+
+.target {
+  max-width: 24rem;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- inputs ---------- */
+input[type="search"],
+input[type="text"],
+select {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font: 400 var(--text-body)/1.25 var(--font-body);
+}
+
+/* An example, never the label (guideline 6). Its colour is a token that
+   passes 4.5:1 on the input in both themes (tests/unit/design.test.js). */
+::placeholder {
+  color: var(--border-strong);
+  opacity: 1;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  vertical-align: middle;
+  accent-color: var(--primary);
+}
+
+/* ---------- member details and the reserved-name form ---------- */
+.detail {
+  margin-block-start: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+@media (min-width: 640px) {
+  .detail {
+    padding: var(--space-5);
+  }
+}
+
+.detail h3 {
+  margin-block-start: 0;
+}
+
+fieldset {
+  min-width: 0;
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+
+legend {
+  padding: 0 var(--space-1);
+  font-weight: 600;
+}
+
+fieldset label {
+  display: block;
+  margin: var(--space-2) 0;
+}
+
+/* A role that cannot be picked (no alumni consent): disabled, like a
+   disabled button; the reason is written below it. */
+fieldset label.locked {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+fieldset select,
+fieldset .btn {
+  margin: var(--space-1) var(--space-2) var(--space-1) 0;
+}
+
+/* ---------- dialogs: confirm and reason ---------- */
+dialog {
+  width: 100%;
+  max-width: 32rem;
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-dialog);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-float);
+}
+
+dialog::backdrop {
+  background: var(--bg);
+  opacity: 0.8;
+}
+
+dialog p {
+  margin: 0 0 var(--space-3);
+}
+
+dialog label {
+  display: block;
+  margin: var(--space-3) 0 var(--space-2);
+  font-weight: 600;
+}
+
+dialog input[type="text"] {
+  width: 100%;
+}
+
+dialog .actions {
+  margin-block-end: 0;
 }

@@ -1,5 +1,6 @@
 # Tests for apps/qr (the QR code app). Runs when the app, its workflows, the
-# PPI logo files it puts in the codes, or the Logto version and settings it
+# PPI logo files it puts in the codes, the official logo and design
+# foundation (assets/ui) its page uses, or the Logto version and settings it
 # is tested against change, and weekly on main so that new vulnerabilities
 # are caught even when nobody changes the app.
 name: qr-ci
@@ -9,6 +10,8 @@ on:
     paths:
       - "apps/qr/**"
       - "assets/brand/ppi-8bit-*.svg"
+      - "assets/brand/ppi-logo-main.svg"
+      - "assets/ui/**"
       - "apps/sso/deploy/**"
       - "apps/sso/config/logto.yaml"
       - ".github/workflows/qr-*.yml"

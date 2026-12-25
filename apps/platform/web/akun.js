@@ -170,10 +170,41 @@ function readChoice(form, key) {
   return value ? { given: true, value } : { error: ERRORS[key], field };
 }
 
+/** The field each error message last marked invalid. */
+const invalidFields = new WeakMap();
+
+/** Marks a field invalid (2 px danger border, web/style.css) and links it to
+ * its message for screen readers, until the next message or the next edit. */
+function markInvalid(field, element) {
+  if (!field?.setAttribute || field.type === 'checkbox' || field.type === 'radio') return;
+  field.setAttribute('aria-invalid', 'true');
+  if (element.id) field.setAttribute('aria-describedby', element.id);
+  invalidFields.set(element, field);
+  field.addEventListener('input', () => clearInvalid(element), { once: true });
+}
+
+function clearInvalid(element) {
+  const field = invalidFields.get(element);
+  if (!field) return;
+  field.removeAttribute('aria-invalid');
+  if (field.getAttribute('aria-describedby') === element.id) field.removeAttribute('aria-describedby');
+  invalidFields.delete(element);
+}
+
 function showError(element, message, focus) {
+  clearInvalid(element);
   element.textContent = message;
   element.hidden = message === '';
+  if (message && focus) markInvalid(focus, element);
   if (focus) focus.focus();
+}
+
+/** Loading state of a button: blocked, with a spinner at the same width
+ * (.btn[aria-busy] in /ui/ppi.css). */
+function setBusy(button, busy) {
+  button.disabled = busy;
+  if (busy) button.setAttribute('aria-busy', 'true');
+  else button.removeAttribute('aria-busy');
 }
 
 const levelLabel = (value) => STUDY_LEVELS.find((level) => level.value === value)?.label ?? value;
@@ -298,7 +329,7 @@ function codeBox(box, api, onSessionEnded) {
     current.id = verificationRecordId;
   };
   const busy = async (button, work) => {
-    button.disabled = true;
+    setBusy(button, true);
     try {
       await work();
     } catch (failure) {
@@ -309,7 +340,7 @@ function codeBox(box, api, onSessionEnded) {
         showError(error, codeError(failure), input);
       }
     } finally {
-      button.disabled = false;
+      setBusy(button, false);
     }
   };
 
@@ -399,7 +430,7 @@ function alternativeEmail(scope, api, onSessionEnded) {
       return;
     }
     showError(error, '');
-    sendButton.disabled = true;
+    setBusy(sendButton, true);
     try {
       await box.ask(address, `Kode verifikasi dikirim ke ${address}.`).then(() => {
         confirmed = address;
@@ -410,7 +441,7 @@ function alternativeEmail(scope, api, onSessionEnded) {
       if (failure instanceof SessionEnded) await onSessionEnded(failure);
       else if (!(failure instanceof Cancelled)) showError(error, codeError(failure));
     } finally {
-      sendButton.disabled = false;
+      setBusy(sendButton, false);
     }
   });
 
@@ -670,7 +701,7 @@ async function main() {
       }
       showError(error, '');
       const button = b1.querySelector('button[type="submit"]');
-      button.disabled = true;
+      setBusy(button, true);
       try {
         // Read again just before saving: Logto replaces customData whole.
         const fresh = await api.read();
@@ -704,7 +735,7 @@ async function main() {
           showError(error, ERRORS.save);
         }
       } finally {
-        button.disabled = false;
+        setBusy(button, false);
       }
     });
   }
@@ -740,7 +771,7 @@ async function main() {
     }
     showError(error, '');
     const button = settings.querySelector('button[type="submit"]');
-    button.disabled = true;
+    setBusy(button, true);
     try {
       const fresh = await api.read();
       const customData = applyChanges(fresh.customData, {
@@ -765,7 +796,7 @@ async function main() {
         showError(error, ERRORS.save);
       }
     } finally {
-      button.disabled = false;
+      setBusy(button, false);
     }
   });
 
@@ -790,7 +821,7 @@ async function main() {
       return;
     }
     const button = switcher.querySelector('button[type="submit"]');
-    button.disabled = true;
+    setBusy(button, true);
     try {
       // Keep the campus email in the display copy before it stops being
       // the sign-in email (a self sign-up has none recorded yet).
@@ -821,7 +852,7 @@ async function main() {
         showError(error, switchMessage(switchError));
       }
     } finally {
-      button.disabled = false;
+      setBusy(button, false);
     }
   });
 }

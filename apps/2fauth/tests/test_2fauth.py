@@ -28,6 +28,7 @@ import tempfile
 import time
 import unittest
 import urllib.parse
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -657,6 +658,92 @@ class T03Data(unittest.TestCase):
         # noicon.svg is a stock file shipped in the image's storage folder.
         files = [f for f in out.splitlines() if f.strip() and f != "/2fauth/storage/app/public/noicon.svg"]
         self.assertEqual(files, ["/2fauth/installed"], f"unexpected files: {files}")
+
+
+def png_pixels(data: bytes) -> tuple[int, int, list[list[tuple[int, ...]]]]:
+    """Width, height and rows of pixels of an 8-bit RGB or RGBA PNG (no interlace)."""
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG"
+    pos, idat, header = 8, b"", None
+    while pos < len(data):
+        length, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        chunk = data[pos + 8:pos + 8 + length]
+        if kind == b"IHDR":
+            header = struct.unpack(">IIBBBBB", chunk)
+        elif kind == b"IDAT":
+            idat += chunk
+        pos += 12 + length
+    width, height, depth, colour, _, _, interlace = header
+    assert depth == 8 and colour in (2, 6) and interlace == 0, f"unsupported PNG {header}"
+    bpp = 4 if colour == 6 else 3
+    raw, stride, rows, prev = zlib.decompress(idat), width * bpp, [], bytearray(width * bpp)
+    for y in range(height):
+        start = y * (stride + 1)
+        kind, line = raw[start], bytearray(raw[start + 1:start + 1 + stride])
+        for i in range(stride):
+            left = line[i - bpp] if i >= bpp else 0
+            up, up_left = prev[i], (prev[i - bpp] if i >= bpp else 0)
+            if kind == 1:
+                line[i] = (line[i] + left) & 255
+            elif kind == 2:
+                line[i] = (line[i] + up) & 255
+            elif kind == 3:
+                line[i] = (line[i] + (left + up) // 2) & 255
+            elif kind == 4:
+                p = left + up - up_left
+                pa, pb, pc = abs(p - left), abs(p - up), abs(p - up_left)
+                line[i] = (line[i] + (left if pa <= pb and pa <= pc else up if pb <= pc else up_left)) & 255
+        rows.append([tuple(line[x:x + bpp]) for x in range(0, stride, bpp)])
+        prev = line
+    return width, height, rows
+
+
+class T04Branding(unittest.TestCase):
+    """The PPI logo and favicons replace 2FAuth's own files (assets/brand)."""
+
+    SKY_BLUE = (0x19, 0xC3, 0xF0)  # background of ppi-8bit-sky-blue.svg
+
+    def test_logo_is_the_official_file(self):
+        official = (APP_DIR.parent.parent / "assets" / "brand" / "ppi-logo-main.svg").read_bytes()
+        resp = client().get("/logo.svg")
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(resp.body, official, "served logo.svg is not assets/brand/ppi-logo-main.svg")
+        self.assertEqual(resp.header("content-type"), "image/svg+xml")
+        # Its inline <style> may apply when the file is opened on its own.
+        self.assertIn("style-src 'self' 'unsafe-inline'", resp.header("content-security-policy") or "")
+
+    def test_about_page_still_loads_logo_svg(self):
+        # 2FAuth shows logo.svg (by that relative name) on its About page. If
+        # an update inlines the logo in the bundle, our file would be unused.
+        manifest = client().get("/build/manifest.json")
+        self.assertEqual(manifest.status, 200)
+        files = [entry["file"] for entry in manifest.json().values() if "About" in entry.get("file", "")]
+        self.assertTrue(files, "no About page chunk in the build manifest")
+        self.assertTrue(any(b"logo.svg" in client().get("/build/" + f).body for f in files),
+                        "the About page no longer loads logo.svg")
+
+    def test_favicons_are_rendered_from_the_8bit_logo(self):
+        page = client().get("/", headers={"Accept": "text/html"}).text()
+        for name in ("favicon.ico", "favicon.png", "favicon_lg.png"):
+            self.assertIn(name, page, f"2FAuth's page no longer asks for {name}")
+        for name, size in (("favicon.png", 16), ("favicon_lg.png", 180)):
+            with self.subTest(name=name):
+                resp = client().get("/" + name)
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.header("content-type"), "image/png")
+                width, height, rows = png_pixels(resp.body)
+                self.assertEqual((width, height), (size, size))
+                # The corners are the sky-blue background of our 8-bit logo.
+                for x, y in ((0, 0), (size - 1, 0), (0, size - 1), (size - 1, size - 1)):
+                    self.assertEqual(rows[y][x][:3], self.SKY_BLUE, f"{name} pixel {x},{y}")
+        ico = client().get("/favicon.ico")
+        self.assertEqual(ico.status, 200)
+        # nginx's mime.types names .ico one of these two ways.
+        self.assertIn(ico.header("content-type"), ("image/x-icon", "image/vnd.microsoft.icon"))
+        reserved, kind, count = struct.unpack("<HHH", ico.body[:6])
+        width, height, _, _, planes, bits, size, offset = struct.unpack("<BBBBHHII", ico.body[6:22])
+        self.assertEqual((reserved, kind, count, width, height, planes, bits, offset), (0, 1, 1, 16, 16, 1, 32, 22))
+        self.assertEqual(ico.body[offset:offset + size], client().get("/favicon.png").body)
+        self.assertEqual(len(ico.body), offset + size)
 
 
 class T04Security(unittest.TestCase):

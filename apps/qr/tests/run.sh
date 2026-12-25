@@ -16,7 +16,9 @@ docker pull --quiet "${image}"
 QR_IMAGE=${QR_IMAGE:-ppi-qr:ci}
 export QR_IMAGE
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
-  docker build --quiet --build-context "brand=${app_dir}/../../assets/brand" --tag "${QR_IMAGE}" "${app_dir}"
+  # The PPI logo files (assets/brand) and the design foundation (assets/ui),
+  # as the named build contexts the Dockerfile expects.
+  docker build --quiet --build-context "brand=${app_dir}/../../assets/brand" --build-context "ui=${app_dir}/../../assets/ui" --tag "${QR_IMAGE}" "${app_dir}"
 fi
 
 exec python3 "${app_dir}/tests/e2e/test_qr.py"

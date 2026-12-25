@@ -1,5 +1,6 @@
 # Tests for apps/tree (the link-in-bio pages, tree.ppiirlandia.com). Runs when
-# the app, its workflows, its database SQL, the PPI logos, or the Logto version
+# the app, its workflows, its database SQL, the PPI logos, the design
+# foundation (assets/ui), or the Logto version
 # and settings it is tested against change, and weekly on main so that new
 # vulnerabilities are caught even when nobody changes the app.
 name: tree-ci
@@ -10,6 +11,7 @@ on:
       - "apps/tree/**"
       - "apps/sso/sql/tree.sql"
       - "assets/brand/**"
+      - "assets/ui/**"
       - "apps/sso/deploy/**"
       - "apps/sso/config/logto.yaml"
       - ".github/workflows/tree-*.yml"
@@ -103,8 +105,29 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      # The design checks drive the runner's Chrome with tests/e2e/screens.mjs.
+      - name: Node version from the Dockerfile
+        id: node
+        run: |
+          set -eu
+          version="$(sed -n 's#^FROM docker.io/library/node:\([0-9.]*\)-.*#\1#p' Dockerfile | sort -u)"
+          [ "$(printf '%s\n' "$version" | wc -l)" = 1 ] || { echo "Both stages must use the same Node image"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
       - name: End-to-end tests with Logto and PostgreSQL (fake data only)
+        env:
+          SCREENSHOTS: ${{ runner.temp }}/design-screenshots
         run: sh tests/run.sh
+      - name: Keep the design screenshots (every screen, 360/768/1280 px, light and dark)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: design-screenshots-tree
+          path: ${{ runner.temp }}/design-screenshots
+          if-no-files-found: warn
+          retention-days: 14
       - name: Scan the tree image (fixable high and critical)
         if: ${{ !cancelled() }}
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3

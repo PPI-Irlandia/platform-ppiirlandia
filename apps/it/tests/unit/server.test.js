@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 
+import { FONT_FILES, ICON_FILES, LOGO_CSP, LOGO_PATH, loadAssets } from '../../server/assets.js';
 import { startServer } from '../../server/server.js';
 import { SETTINGS, setup, token } from './fakes.js';
 
@@ -12,6 +13,8 @@ const files = {
   js: Buffer.from('console.log(1)'),
   favicon: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>'),
 };
+// The real design foundation files from assets/ui/ and the official logo.
+const assets = loadAssets(new URL('../../../../assets/ui/', import.meta.url), new URL('../../../../assets/brand/', import.meta.url));
 
 let server;
 let base;
@@ -29,7 +32,7 @@ before(async () => {
   fake.store.treePage('fake-dewi', { kind: 'personal', ownerId: 'fake-owner01', displayName: 'Dewi Fiktif' });
   fake.store.treeName('fake-ppi');
   fake.store.treeName('admin', { kind: 'system' });
-  server = startServer({ settings: SETTINGS, panel: fake.panel, files, log: (event, fields) => logged.push({ event, ...fields }) });
+  server = startServer({ settings: SETTINGS, panel: fake.panel, files, assets, log: (event, fields) => logged.push({ event, ...fields }) });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -58,6 +61,63 @@ test('pages and files carry the strict headers, no cookies', async () => {
     assert.ok(csp.includes(`connect-src 'self' ${SETTINGS.logtoEndpoint}`));
     assert.equal(res.headers.get('x-frame-options'), 'DENY');
     assert.equal(res.headers.get('set-cookie'), null);
+  }
+});
+
+test('design foundation: styles, theme script, fonts and icons from fixed lists', async () => {
+  const expect = [
+    ['/ui/ppi.css', 'text/css; charset=utf-8', 'no-cache'],
+    ['/ui/theme.js', 'text/javascript; charset=utf-8', 'no-cache'],
+    ...FONT_FILES.map((name) => [`/ui/fonts/${name}.woff2`, 'font/woff2', 'public, max-age=3600']),
+    ...ICON_FILES.map((name) => [`/ui/icons/${name}.svg`, 'image/svg+xml', 'public, max-age=3600']),
+  ];
+  for (const [path, type, cache] of expect) {
+    const res = await fetch(`${base}${path}`);
+    const body = Buffer.from(await res.arrayBuffer());
+    assert.equal(res.status, 200, path);
+    assert.equal(res.headers.get('content-type'), type, path);
+    assert.equal(res.headers.get('cache-control'), cache, path);
+    assert.ok(body.equals(assets.get(path).body), path);
+    const csp = res.headers.get('content-security-policy');
+    assert.match(csp, /default-src 'none'/, path);
+    assert.match(csp, /font-src 'self'(;|$)/, path);
+    assert.ok(!csp.includes('unsafe'), path);
+    assert.equal(res.headers.get('set-cookie'), null, path);
+  }
+});
+
+test('the official logo has its own policy: inline styles only, nothing else', async () => {
+  const res = await fetch(`${base}${LOGO_PATH}`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'image/svg+xml');
+  assert.equal(res.headers.get('cache-control'), 'public, max-age=3600');
+  assert.equal(res.headers.get('content-security-policy'), LOGO_CSP);
+  assert.equal(LOGO_CSP, "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(await res.text(), assets.get(LOGO_PATH).body.toString());
+  const head = await fetch(`${base}${LOGO_PATH}`, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
+  assert.equal((await fetch(`${base}${LOGO_PATH}`, { method: 'POST' })).status, 405);
+});
+
+test('pages allow fonts from this site only; no inline styles', async () => {
+  for (const path of ['/', '/callback']) {
+    const csp = (await fetch(base + path)).headers.get('content-security-policy');
+    assert.match(csp, /font-src 'self'(;|$)/, path);
+    assert.match(csp, /style-src 'self'(;|$)/, path);
+    assert.doesNotMatch(csp, /https:\/\/fonts|data:|unsafe/, path);
+  }
+});
+
+test('only the listed foundation files: anything else under /ui/ is 404', async () => {
+  for (const path of [
+    '/ui/', '/ui', '/ui/README.md', '/ui/fonts/SHA256SUMS', '/ui/fonts/OFL-inter.txt', '/ui/fonts/inter-500.woff2',
+    '/ui/fonts/..%2fppi.css', '/ui/fonts%2finter-400.woff2', '/ui/%2e%2e/ppi.css', '/ui/icons/nope.svg', '/ui/icons/LICENSE-lucide.txt',
+    '/ui/PPI.CSS', '/ui/ppi.css/', '/assets/ui/ppi.css', '/brand/ppi-logo-main.svg/', '/ui/ppi-logo-main.svg', '/brand/PPI-LOGO-MAIN.svg',
+    '/assets/brand/ppi-logo-main.svg', '/brand/ppi-logo-white.svg',
+  ]) {
+    assert.equal((await fetch(base + path)).status, 404, path);
   }
 });
 

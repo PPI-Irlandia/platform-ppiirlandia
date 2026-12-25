@@ -126,6 +126,21 @@ Content-Security-Policy allows no inline script or style. The header links
 `/brand/ppi-8bit-sky-blue.svg`; the server refuses to start if it is not a
 plain SVG).
 
+**Design.** The page follows the board's design guideline through the
+shared foundation in [`assets/ui/`](../../assets/ui) (tokens, self-hosted
+fonts, components, light and dark mode), served at `/ui/ppi.css`,
+`/ui/theme.js`, `/ui/fonts/<name>.woff2` and `/ui/icons/<name>.svg`.
+`web/style.css` uses only its tokens and spacing scale
+(`tests/unit/design.test.js`); buttons are `.btn` from `ppi.css`, and
+messages show an icon and words, not colour alone. The header shows the
+official logo (`assets/brand/ppi-logo-main.svg`, at
+`/brand/ppi-logo-main.svg`, 40 px high, with its own Content-Security-Policy).
+The server reads these files from fixed lists at start and refuses to start
+if a font differs from `assets/ui/fonts/SHA256SUMS` or the logo from the
+board's file (`server/assets.js`). The theme button ("Mode gelap" / "Mode
+terang") keeps the choice in this browser only (`ppi:theme`,
+[docs/data-map.md](docs/data-map.md)).
+
 The institution list (`apps/sso/docs/institutions.json`) is copied into the
 image at build time to flag sign-up emails outside the universities; it
 never verifies anyone (MEM-14).
@@ -146,7 +161,8 @@ sh tests/run.sh        # end-to-end, needs Docker
 - `.github/workflows/it-deploy.yml`: called by the release run
   ([docs/release.md](../../docs/release.md)) after a merge to `main` that
   changes what the image holds (`apps/it` server, page, settings, the
-  institution list or the favicon; not tests or docs), waits for
+  institution list, the logos or the design foundation; not tests or docs),
+  waits for
   `production` approval, then deploys to `ppi-ie-it`.
   It never creates the service or the secret and never makes it public.
 

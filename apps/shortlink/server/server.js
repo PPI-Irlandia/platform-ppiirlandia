@@ -7,6 +7,9 @@
 //   GET /app.js, /style.css     the page's script (built from web/main.js), styles
 //   GET /config.json            Logto settings for the page (no secrets)
 //   GET /brand/ppi-8bit-sky-blue.svg   the favicon
+//   GET /brand/ppi-logo-main.svg       the official logo (own CSP)
+//   GET /ui/...                 the shared design files (exact paths only,
+//                               server/assets.js)
 //   GET /api/links              the signed-in account's own links
 //   POST /api/links             a new link {target, code?}
 //   DELETE /api/links/<code>    deletes one of the account's own links
@@ -31,14 +34,15 @@ const MAX_BODY = 16 * 1024;
 
 export function securityHeaders(settings) {
   return {
-    // Scripts, styles and images only from this site. The page talks to
-    // Logto only for tokens (connect-src). No inline code, no frames, no
+    // Scripts, styles, images and fonts only from this site. The page talks
+    // to Logto only for tokens (connect-src). No inline code, no frames, no
     // form submissions.
     'Content-Security-Policy': [
       "default-src 'none'",
       "script-src 'self'",
       "style-src 'self'",
       "img-src 'self'",
+      "font-src 'self'",
       `connect-src 'self' ${settings.logtoEndpoint}`,
       "base-uri 'none'",
       "form-action 'none'",
@@ -97,9 +101,10 @@ function readBody(req, max = MAX_BODY) {
  * @param {ReturnType<import('./store.js').createStore>} options.store
  * @param {ReturnType<import('./links.js').createLinks>} options.links
  * @param {{ html: Buffer, notFound: Buffer, css: Buffer, js: Buffer, favicon: Buffer }} options.files
+ * @param {Map<string, {type: string, body: Buffer, cache: string, headers?: object}>} [options.assets] from loadAssets() (server/assets.js)
  * @param {(event: string, fields?: object) => void} [options.log]
  */
-export function createApp({ settings, verify, store, links, files, log = logEvent }) {
+export function createApp({ settings, verify, store, links, files, assets = new Map(), log = logEvent }) {
   const headers = securityHeaders(settings);
   const pageConfig = Buffer.from(JSON.stringify({
     endpoint: settings.logtoEndpoint,
@@ -224,6 +229,10 @@ export function createApp({ settings, verify, store, links, files, log = logEven
     if (path === '/style.css') return send(req, res, 200, 'text/css; charset=utf-8', files.css, 'no-cache');
     if (path === '/config.json') return send(req, res, 200, 'application/json; charset=utf-8', pageConfig);
     if (path === FAVICON) return send(req, res, 200, 'image/svg+xml', files.favicon, 'public, max-age=3600');
+    // Exact paths only (server/assets.js), before short codes: every asset
+    // path has a slash, so no code can take it. The logo has its own CSP.
+    const asset = assets.get(path);
+    if (asset) return send(req, res, 200, asset.type, asset.body, asset.cache, asset.headers);
     const code = pathCode(path);
     if (code) return redirect(req, res, code);
     return notFound(req, res);

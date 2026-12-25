@@ -24,72 +24,11 @@ main.container {
   padding: 0 var(--space-2);
 }
 
-/* ---------- buttons without a .btn class (account pages) ----------
-   The same shapes as .btn: secondary by default, primary for the main
-   action, and a text button for links that do something on the page. */
-button:not(.btn) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  min-height: 48px;
-  padding: 0 var(--space-5);
-  border: 2px solid var(--primary);
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--text);
-  font: 600 var(--text-body)/1.25 var(--font-body);
-  cursor: pointer;
-  transition: background-color var(--motion-fast), border-color var(--motion-fast);
-}
-
-button:not(.btn):hover {
-  background: var(--surface-alt);
-}
-
-button:not(.btn):active {
-  transform: translateY(1px);
-}
-
-button.primary {
-  background: var(--primary);
-  color: var(--on-primary);
-}
-
-button.primary:hover {
-  background: var(--primary-hover);
-  border-color: var(--primary-hover);
-}
-
-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-button:disabled:hover {
-  background: transparent;
-  border-color: var(--primary);
-}
-
-button.primary:disabled:hover {
-  background: var(--primary);
-}
-
-button.link {
-  min-height: 44px;
-  padding: 0;
-  border-color: transparent;
-  background: transparent;
+/* Buttons use .btn from /ui/ppi.css. The university field's "not in the
+   list" button is a small text button. */
+.btn-tertiary.link {
+  padding-inline: 0;
   font-size: var(--text-small);
-  text-decoration: underline;
-  text-decoration-color: var(--accent);
-  text-decoration-thickness: 2px;
-  text-underline-offset: 3px;
-}
-
-button.link:hover {
-  background: transparent;
-  border-color: transparent;
 }
 
 .buttons {
@@ -101,6 +40,57 @@ button.link:hover {
 /* ---------- dashboard: status line, app tiles, messages E1 and E2 ---------- */
 #status {
   margin: 0 0 var(--space-4);
+}
+
+/* The status line (web/common.js statusKind): a spinner while loading, an
+   alert with an icon and words for information and errors. */
+#status[data-kind] {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+#status[data-kind]::before {
+  content: "";
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-block-start: var(--space-1);
+}
+
+#status[data-kind="loading"]::before {
+  box-sizing: border-box;
+  border: 2px solid var(--text);
+  border-inline-end-color: transparent;
+  border-radius: var(--radius-full);
+  animation: ppi-spin 800ms linear infinite;
+}
+
+#status[data-kind="info"],
+#status[data-kind="error"] {
+  max-width: 45rem;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--info);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+#status[data-kind="info"]::before,
+#status[data-kind="error"]::before {
+  background-color: var(--info);
+  -webkit-mask: url("/ui/icons/info.svg") center / contain no-repeat;
+  mask: url("/ui/icons/info.svg") center / contain no-repeat;
+}
+
+#status[data-kind="error"] {
+  border-inline-start-color: var(--danger);
+}
+
+#status[data-kind="error"]::before {
+  background-color: var(--danger);
+  -webkit-mask-image: url("/ui/icons/circle-x.svg");
+  mask-image: url("/ui/icons/circle-x.svg");
 }
 
 #apps {
@@ -285,6 +275,19 @@ select {
   font: 400 var(--text-body)/1.25 var(--font-body);
 }
 
+/* An example, never the label (guideline 6). Its colour is a token that
+   passes 4.5:1 on the input in both themes (tests/unit/design.test.js). */
+::placeholder {
+  color: var(--border-strong);
+  opacity: 1;
+}
+
+/* Error: 2 px danger border; the message below has the icon and words. */
+input[aria-invalid="true"],
+select[aria-invalid="true"] {
+  border: 2px solid var(--danger);
+}
+
 input[type="checkbox"],
 input[type="radio"] {
   width: 1.25rem;
@@ -416,15 +419,16 @@ input[type="radio"] {
 
 /* ---------- status messages: text colour, status colour on the icon and
    the left edge, and words (guideline 3.2 and 6) ---------- */
+/* Block text, not flex: some messages hold a link inside the sentence. The
+   icon sits in the left padding. */
 .error,
 .saved,
 .pending,
 .hint,
 .reminder,
-.status-line {
-  display: flex;
-  gap: var(--space-2);
-  align-items: flex-start;
+.status-line,
+p.verified {
+  position: relative;
   padding-inline-start: var(--space-3);
   border-inline-start: 4px solid var(--info);
 }
@@ -432,7 +436,20 @@ input[type="radio"] {
 .error,
 .saved,
 .pending,
-.hint {
+.hint,
+.reminder {
+  padding-inline-start: var(--space-6);
+}
+
+span.error {
+  display: block;
+}
+
+.error,
+.saved,
+.pending,
+.hint,
+p.verified {
   margin: var(--space-2) 0 0;
   font-size: var(--text-small);
   line-height: 1.5;
@@ -446,6 +463,11 @@ input[type="radio"] {
 .saved {
   border-inline-start-color: var(--success);
   font-weight: 600;
+}
+
+/* Starts with "✓" in its approved wording: no extra icon. */
+p.verified {
+  border-inline-start-color: var(--success);
 }
 
 .pending,
@@ -465,9 +487,12 @@ input[type="radio"] {
 .error::before,
 .saved::before,
 .pending::before,
+.hint::before,
 .reminder::before {
   content: "";
-  flex: none;
+  position: absolute;
+  inset-inline-start: var(--space-2);
+  top: 0;
   width: 20px;
   height: 20px;
   background-color: var(--info);
@@ -485,6 +510,10 @@ input[type="radio"] {
   background-color: var(--success);
 }
 
+.hint::before {
+  --status-icon: url("/ui/icons/info.svg");
+}
+
 .pending::before,
 .reminder::before {
   --status-icon: url("/ui/icons/triangle-alert.svg");
@@ -492,11 +521,15 @@ input[type="radio"] {
 }
 
 .reminder {
-  padding: var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-6);
   border: 1px solid var(--border);
   border-inline-start: 4px solid var(--warning);
   border-radius: var(--radius-control);
   background: var(--surface);
+}
+
+.reminder::before {
+  top: var(--space-3);
 }
 
 @media (max-width: 639px) {

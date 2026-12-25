@@ -87,6 +87,17 @@ the existing grant (`koa-auto-consent`, first-party apps). If the permission
 is still missing, the page shows its usual message. A tab tries this at most
 once a minute.
 
+### The sign-in page in the app's theme
+
+Each app sends its current theme (`light` or `dark`, read from
+`<html data-theme>`, which `/ui/theme.js` sets) to Logto as the `theme`
+sign-in parameter, so a member who chose dark in an app also gets the dark
+sign-in page on a light device. Logto honours it because dark mode is on in
+`apps/sso/config/logto.yaml`; without a valid value Logto follows the
+device. The value goes only to our Logto, in the sign-in address, and
+nothing is stored. Tests: `tests/unit/signin.test.js` and test F in
+[`tests/signin`](../../../tests/signin/README.md).
+
 ## Browser storage
 
 All of it is needed for the sign-in (privacy notice v1.6 section 9, MEM-04),

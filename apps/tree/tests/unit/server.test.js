@@ -5,15 +5,19 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 
+import { FONT_FILES, ICON_FILES, loadAssets } from '../../server/assets.js';
 import { createVerifier, waitForKeys } from '../../server/auth.js';
 import { createPages } from '../../server/pages.js';
 import { createCache, startServer } from '../../server/server.js';
 import { LOGOS } from '../../web/rules.js';
 import { fakeStore, SETTINGS, token, verify } from './fakes.js';
 
+// The real design foundation files from the repo (assets/ui, assets/brand).
+const assets = loadAssets(new URL('../../../../assets/ui/', import.meta.url), new URL('../../../../assets/brand/', import.meta.url));
+const PRODUCTION_HOME = '<a class="ppi-home" href="https://platform.ppiirlandia.com/">';
 const files = {
   html: Buffer.from('<!doctype html><title>fake tree editor</title>'),
-  notFound: Buffer.from('<!doctype html><title>fake not found</title>'),
+  notFound: Buffer.from(`<!doctype html><title>fake not found</title>${PRODUCTION_HOME}`),
   css: Buffer.from('body{}'),
   pageCss: Buffer.from('main{}'),
   js: Buffer.from('console.log(1)'),
@@ -36,6 +40,7 @@ async function start(options = {}) {
     cache: c,
     pages: createPages({ store: s, ownHost: SETTINGS.publicHost, changed: (names) => c.forget(names) }),
     files,
+    assets,
     log: (event, fields) => logged.push({ event, ...fields }),
     ...options,
   });
@@ -86,8 +91,14 @@ test('a page shows to anyone (no sign-in), built on the server, without scripts'
   assert.equal(res.headers.get('set-cookie'), null);
   const csp = res.headers.get('content-security-policy');
   assert.match(csp, /default-src 'none'/);
+  assert.match(csp, /font-src 'self'(;|$)/);
   assert.doesNotMatch(csp, /script-src|connect-src|unsafe/);
   const html = await res.text();
+  // The design foundation, following the device theme; the official logo
+  // links to PLATFORM_URL.
+  assert.ok(html.includes('<html lang="id" data-theme="auto">'));
+  assert.ok(html.includes('<link rel="stylesheet" href="/ui/ppi.css">'));
+  assert.ok(html.includes(`<a class="ppi-home" href="${SETTINGS.platformUrl}/"><img src="/brand/ppi-logo-main.svg" alt="PPI Irlandia"`));
   assert.ok(html.includes('<h1>Budi &lt;Contoh&gt;</h1>'));
   assert.ok(html.includes('Baris satu<br>baris &quot;dua&quot;'));
   assert.ok(html.includes(`<a href="/go/${page.links[0].id}" rel="nofollow noopener noreferrer">Tugas &amp; &lt;b&gt;</a>`));
@@ -122,7 +133,9 @@ test('unknown, hidden and system names get the 404 page, with no scripts allowed
     assert.equal(res.status, 404, path);
     assert.equal(res.headers.get('content-type'), 'text/html; charset=utf-8');
     assert.doesNotMatch(res.headers.get('content-security-policy'), /script-src/);
-    assert.equal(await res.text(), files.notFound.toString());
+    assert.match(res.headers.get('content-security-policy'), /font-src 'self'(;|$)/);
+    // The footer logo points at PLATFORM_URL, not the production platform.
+    assert.equal(await res.text(), `<!doctype html><title>fake not found</title><a class="ppi-home" href="${SETTINGS.platformUrl}/">`);
   }
   assert.equal(store.pages.get('disembunyikan').links[0].clicks, 0);
 });
@@ -177,12 +190,13 @@ test('the cache drops the oldest entry and expires after its time', () => {
 // ------------------------------------------------------- editor and headers --
 
 test('the editor and its files carry the strict headers, no cookies', async () => {
-  for (const path of ['/', '/callback', '/app.js', '/style.css', '/page.css', '/config.json', '/brand/ppi-8bit-sky-blue.svg', '/brand/ppi-8bit-coral.svg']) {
+  for (const path of ['/', '/callback', '/app.js', '/style.css', '/page.css', '/config.json', '/brand/ppi-8bit-sky-blue.svg', '/brand/ppi-8bit-coral.svg', '/ui/ppi.css', '/ui/theme.js', '/ui/fonts/inter-400.woff2', '/ui/icons/sun.svg']) {
     const res = await fetch(base + path);
     assert.equal(res.status, 200, path);
     const csp = res.headers.get('content-security-policy');
     assert.match(csp, /default-src 'none'/);
     assert.match(csp, /script-src 'self'(;|$)/);
+    assert.match(csp, /font-src 'self'(;|$)/);
     assert.match(csp, /form-action 'none'/);
     assert.match(csp, /frame-ancestors 'none'/);
     assert.ok(csp.includes(`connect-src 'self' ${SETTINGS.logtoEndpoint};`));
@@ -192,6 +206,33 @@ test('the editor and its files carry the strict headers, no cookies', async () =
     assert.equal(res.headers.get('set-cookie'), null);
   }
   assert.equal((await fetch(`${base}/brand/ppi-8bit-transparent.svg`)).status, 404);
+});
+
+test('the design foundation and the official logo: fixed URLs, right types, nothing else', async () => {
+  const expect = [
+    ['/ui/ppi.css', 'text/css; charset=utf-8', 'no-cache'],
+    ['/ui/theme.js', 'text/javascript; charset=utf-8', 'no-cache'],
+    ...FONT_FILES.map((f) => [`/ui/fonts/${f}.woff2`, 'font/woff2', 'public, max-age=3600']),
+    ...ICON_FILES.map((i) => [`/ui/icons/${i}.svg`, 'image/svg+xml', 'public, max-age=3600']),
+  ];
+  for (const [path, type, cacheControl] of expect) {
+    const res = await fetch(base + path);
+    assert.equal(res.status, 200, path);
+    assert.equal(res.headers.get('content-type'), type, path);
+    assert.equal(res.headers.get('cache-control'), cacheControl, path);
+    assert.equal((await res.arrayBuffer()).byteLength, assets.get(path).body.length, path);
+  }
+  const logo = await fetch(`${base}/brand/ppi-logo-main.svg`);
+  assert.equal(logo.status, 200);
+  assert.equal(logo.headers.get('content-type'), 'image/svg+xml');
+  // Its own CSP: the board's file styles itself inline and runs nothing.
+  assert.equal(logo.headers.get('content-security-policy'), "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+  assert.equal(logo.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal((await fetch(`${base}/brand/ppi-logo-main.svg`, { method: 'HEAD' })).status, 200);
+  // Only the listed files: never a path made from the request (SEC-04).
+  for (const path of ['/ui/README.md', '/ui/fonts/SHA256SUMS', '/ui/fonts/OFL-inter.txt', '/ui/icons/LICENSE-lucide.txt', '/ui/../server/index.js', '/ui/%2e%2e/server/index.js', '/assets/ui/ppi.css', '/ui/fonts/inter-400.woff', '/brand/ppi-logo-main.png', '/ui/']) {
+    assert.equal((await fetch(base + path, { redirect: 'manual' })).status, 404, path);
+  }
 });
 
 test('config.json has only public Logto settings', async () => {

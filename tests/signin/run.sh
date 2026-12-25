@@ -21,8 +21,8 @@ export PLATFORM_IMAGE QR_IMAGE IT_IMAGE
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
   # The same named build contexts as each app's own tests/run.sh.
   docker build --quiet --build-context "lists=${apps}/sso/docs" --build-context "brand=${root}/assets/brand" --build-context "ui=${root}/assets/ui" --tag "${PLATFORM_IMAGE}" "${apps}/platform"
-  docker build --quiet --build-context "brand=${root}/assets/brand" --tag "${QR_IMAGE}" "${apps}/qr"
-  docker build --quiet --build-context "lists=${apps}/sso/docs" --build-context "brand=${root}/assets/brand" --tag "${IT_IMAGE}" "${apps}/it"
+  docker build --quiet --build-context "brand=${root}/assets/brand" --build-context "ui=${root}/assets/ui" --tag "${QR_IMAGE}" "${apps}/qr"
+  docker build --quiet --build-context "lists=${apps}/sso/docs" --build-context "brand=${root}/assets/brand" --build-context "ui=${root}/assets/ui" --tag "${IT_IMAGE}" "${apps}/it"
 fi
 
 exec node --test --test-reporter=spec "${root}/tests/signin/signin.e2e.mjs"

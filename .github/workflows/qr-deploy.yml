@@ -115,8 +115,9 @@ jobs:
           f=apps/qr/Dockerfile
           # Every FROM line that pulls an image must be pinned by digest, move
           # to the mirror, and keep the same digest. "FROM scratch AS brand"
-          # pulls nothing: the build step fills it with the PPI logo files.
-          images() { grep '^FROM ' "$f" | grep -v -x -e 'FROM scratch AS brand' || true; }
+          # and "FROM scratch AS ui" pull nothing: the build step fills them
+          # with the PPI logo files and the design foundation (assets/ui).
+          images() { grep '^FROM ' "$f" | grep -v -x -e 'FROM scratch AS brand' -e 'FROM scratch AS ui' || true; }
           [ -n "$(images)" ] || { echo "$f: no base image"; exit 1; }
           before="$(images | sed 's/.*@//')"
           if grep -qv '@sha256:' <<< "$(images)"; then echo "$f: base image is not pinned by digest"; exit 1; fi
@@ -130,7 +131,7 @@ jobs:
         run: |
           set -eu
           ref="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-apps/qr:${GITHUB_SHA}"
-          docker build --build-context brand=assets/brand -t "$ref" apps/qr
+          docker build --build-context brand=assets/brand --build-context ui=assets/ui -t "$ref" apps/qr
           docker push "$ref"
           echo "digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$ref")" >> "$GITHUB_OUTPUT"
 

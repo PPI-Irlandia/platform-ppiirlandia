@@ -1,126 +1,308 @@
-/* Link shortener styles: mobile first, same colours as platform.ppiirlandia.com
-   and the QR app. Also used by the 404 page (web/not-found.html). */
-:root {
-  --red: #c8102e;
-  --ink: #1f2328;
-  --muted: #57606a;
-  --line: #d0d7de;
-  --bg: #f6f8fa;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  color: var(--ink);
-  background: var(--bg);
+/*
+ * Link shortener styles, also used by the 404 page (web/not-found.html).
+ * Built on the shared design foundation (/ui/ppi.css, assets/ui/README.md),
+ * which loads first and holds every colour, font and size. This file uses
+ * only its var(--…) names and the spacing scale (tests/unit/design.test.js
+ * checks it): no colour values.
+ */
+
+body {
+  min-height: 100vh;
 }
 
-body { margin: 0; min-height: 100vh; }
-
-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 1rem;
-  padding: 0.75rem 1rem;
-  background: #fff;
-  border-bottom: 4px solid var(--red);
+main.container {
+  max-width: 45rem;
+  padding-block: var(--space-6) var(--space-7);
 }
-header h1 { margin: 0; font-size: 1.15rem; }
-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
 
-main { max-width: 40rem; margin: 0 auto; padding: 1rem; }
-
-button, input { font: inherit; }
-button, a.button {
-  box-sizing: border-box;
+/* "Kembali ke platform" next to the buttons: underlined text, 44 px to tap. */
+.site-header nav a:not(.btn) {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  min-height: 2.75rem;
-  padding: 0.4rem 0.9rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: #fff;
-  color: var(--ink);
-  text-decoration: none;
-  cursor: pointer;
+  min-height: 44px;
+  padding: 0 var(--space-2);
 }
-button.primary { background: var(--red); border-color: var(--red); color: #fff; }
-button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
-a { color: var(--red); }
 
-input[type="url"], input[type="text"], input[type="search"] {
+/* Phones: the nav gets its own row under the logo, so the link, "Keluar"
+   and the theme toggle stay on one line instead of leaving the toggle
+   alone on a third row. It still wraps when the text is zoomed. */
+@media (max-width: 639px) {
+  .site-header nav {
+    flex-basis: 100%;
+    margin-inline-start: 0;
+  }
+
+  .site-header nav a:not(.btn) {
+    padding: 0;
+    margin-inline-end: auto;
+  }
+}
+
+/* ---------- gate: loading, sign-in, not ready, errors; the 404 page ---------- */
+.gate {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+/* The 404 page's only heading, in the size and weight of an H2 (a short
+   message, not a page title). */
+.gate h1 {
+  font-size: var(--text-h2);
+  font-weight: 700;
+  line-height: 1.2;
+  margin: 0;
+}
+
+.gate p {
+  margin: 0;
+}
+
+/* Gate messages and the line under the search box (web/main.js): a spinner
+   while loading, an icon and words for information, success and errors. */
+.gate [data-kind],
+.status[data-kind] {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.gate [data-kind]::before,
+.status[data-kind]::before {
+  content: "";
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-block-start: var(--space-1);
+  background-color: var(--info);
+  -webkit-mask: var(--status-icon) center / contain no-repeat;
+  mask: var(--status-icon) center / contain no-repeat;
+}
+
+.gate [data-kind="loading"]::before {
   box-sizing: border-box;
+  border: 2px solid var(--text);
+  border-inline-end-color: transparent;
+  border-radius: var(--radius-full);
+  background: none;
+  -webkit-mask: none;
+  mask: none;
+  animation: ppi-spin 800ms linear infinite;
+}
+
+.gate [data-kind="info"],
+.gate [data-kind="error"] {
   width: 100%;
-  min-height: 2.75rem;
-  padding: 0.45rem 0.6rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: #fff;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--info);
+  border-radius: var(--radius-control);
+  background: var(--surface);
 }
-input[aria-invalid="true"] { border-color: var(--red); }
 
-.gate, .card {
-  margin: 0 0 1rem;
-  padding: 1rem;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 8px;
+.gate [data-kind="info"]::before {
+  --status-icon: url("/ui/icons/info.svg");
 }
-.gate { margin-top: 2rem; }
-.gate p:first-child, .card h2 { margin-top: 0; }
-.card h2 { font-size: 1.1rem; }
 
-label { display: block; margin: 0.75rem 0 0.25rem; font-weight: 600; }
-label:first-child { margin-top: 0; }
-.help { margin: 0.25rem 0 0.75rem; color: var(--muted); font-size: 0.9rem; }
-.error { margin: 0.35rem 0 0; color: var(--red); }
-form button[type="submit"] { width: 100%; }
-
-.result { text-align: center; }
-.result p:first-child { margin-top: 0; }
-.result-link { margin: 0.5rem 0 0; font-size: 1.15rem; font-weight: 600; overflow-wrap: anywhere; }
-.result-target { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.9rem; overflow-wrap: anywhere; }
-.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; margin-top: 0.75rem; }
-
-.history { margin: 0.75rem 0; padding: 0; list-style: none; }
-.history li { padding: 0.5rem 0; border-top: 1px solid var(--line); }
-.history li:last-child { border-bottom: 1px solid var(--line); }
-.entry-name { display: block; font-weight: 600; overflow-wrap: anywhere; }
-.entry-link { display: block; color: var(--muted); font-size: 0.9rem; overflow-wrap: anywhere; }
-.entry-meta { display: block; color: var(--muted); font-size: 0.85rem; }
-.badge {
-  display: inline-block;
-  margin-top: 0.25rem;
-  padding: 0.1rem 0.5rem;
-  border: 1px solid var(--red);
-  border-radius: 999px;
-  color: var(--red);
-  font-size: 0.85rem;
+.gate [data-kind="error"] {
+  border-inline-start-color: var(--danger);
 }
-.status { min-height: 1.4em; margin: 0.5rem 0 0; color: var(--muted); }
+
+.gate [data-kind="error"]::before,
+.status[data-kind="error"]::before {
+  --status-icon: url("/ui/icons/circle-x.svg");
+  background-color: var(--danger);
+}
+
+.status[data-kind="success"]::before {
+  --status-icon: url("/ui/icons/circle-check.svg");
+  background-color: var(--success);
+}
+
+/* ---------- cards and the form ---------- */
+.card {
+  margin: 0 0 var(--space-5);
+}
+
+.card h2 {
+  font-size: var(--text-h3);
+  margin: 0 0 var(--space-4);
+}
+
+.field .field-error {
+  margin: 0;
+}
+
+.help {
+  margin: 0;
+  font-size: var(--text-small);
+  line-height: 1.5;
+}
+
+.notice {
+  margin: var(--space-4) 0 0;
+}
+
+form .btn[type="submit"] {
+  width: 100%;
+}
 
 /* "s.ppiirlandia.com/" in front of the custom code. */
-.prefixed { display: flex; align-items: stretch; }
+.prefixed {
+  display: flex;
+  align-items: stretch;
+}
+
 .prefix {
   display: flex;
   align-items: center;
-  padding: 0 0.5rem;
-  border: 1px solid var(--line);
-  border-right: 0;
-  border-radius: 6px 0 0 6px;
-  background: var(--bg);
-  color: var(--muted);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-inline-end: 0;
+  border-start-start-radius: var(--radius-control);
+  border-end-start-radius: var(--radius-control);
+  background: var(--surface-alt);
+  font-size: var(--text-small);
   white-space: nowrap;
 }
-.prefixed input { min-width: 0; border-radius: 0 6px 6px 0; }
-.notice { margin: 0.75rem 0 0; }
-.entry-actions { display: flex; gap: 0.5rem; margin-top: 0.25rem; }
-.empty { padding: 1rem; border: 1px dashed var(--line); border-radius: 6px; color: var(--muted); }
 
-dialog { max-width: min(28rem, calc(100vw - 2rem)); border: 1px solid var(--line); border-radius: 8px; }
-dialog .actions { justify-content: flex-end; }
+.prefixed .input {
+  min-width: 0;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
 
-@media (min-width: 40rem) {
-  header { padding: 1rem 1.5rem; }
-  main { padding: 1.5rem; }
-  form button[type="submit"] { width: auto; }
+/* An example, never the label (guideline 6). Its colour is a token that
+   passes 4.5:1 on the input in both themes (tests/unit/design.test.js). */
+::placeholder {
+  color: var(--border-strong);
+  opacity: 1;
+}
+
+/* ---------- the result card ---------- */
+.result {
+  text-align: center;
+}
+
+.result p {
+  margin: 0;
+}
+
+.result-link {
+  margin: var(--space-2) 0 0;
+  font: 700 var(--text-h3)/1.3 var(--font-header);
+  overflow-wrap: anywhere;
+}
+
+.result .result-target {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+  margin-block-start: var(--space-4);
+}
+
+/* ---------- "Link saya" ---------- */
+.status {
+  min-height: 1.6em;
+  margin: var(--space-3) 0 0;
+}
+
+.history {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-4) 0;
+  border-block-start: 1px solid var(--border);
+}
+
+.history li:last-child {
+  border-block-end: 1px solid var(--border);
+}
+
+.entry-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.entry-link {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* Hierarchy by size, not by fading the text (guideline 3.2). */
+.entry-meta {
+  font-size: var(--text-small);
+  line-height: 1.5;
+}
+
+/* "Dinonaktifkan oleh tim IT": a badge with an icon and the words. */
+.history .badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.history .badge .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+}
+
+.empty {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-4);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-control);
+}
+
+/* ---------- the confirm dialog ---------- */
+dialog {
+  max-width: min(28rem, calc(100vw - 2rem));
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-dialog);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-float);
+}
+
+dialog::backdrop {
+  background: var(--text);
+  opacity: 0.5;
+}
+
+dialog p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+dialog .actions {
+  justify-content: flex-end;
+}
+
+@media (min-width: 640px) {
+  form .btn[type="submit"] {
+    width: auto;
+  }
 }

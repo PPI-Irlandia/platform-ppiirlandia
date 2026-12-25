@@ -32,6 +32,14 @@ What it checks:
   screen go to `$SCREENSHOTS` (a new temporary folder if unset); CI keeps
   them as the `design-screenshots` artifact for 14 days. Rules:
   [docs/design.md](../../docs/design.md).
+- **F. Sign-in theme.** With Logto's colours, dark mode and CSS from
+  `logto.yaml`, a member who chose dark in the platform (on a light device)
+  goes to Logto with `theme=dark` (`signin.js`), and the sign-in page shows
+  the dark theme.
+- **G. Design of the QR app and the IT panel.** The same checks and
+  screenshots as E for the QR form, a made QR code, a wrong link, the
+  "not available" message (a made-up account with no role), and every tab
+  of the IT panel.
 
 Run it (needs docker, Node 26, Chrome and `yq` or Python with PyYAML):
 

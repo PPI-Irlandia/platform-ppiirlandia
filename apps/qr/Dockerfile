@@ -9,10 +9,15 @@
 
 # The PPI logo files (one folder for the whole repo: assets/brand), as the
 # named build context "brand", which replaces this empty stage:
-#   docker build --build-context brand=assets/brand apps/qr
+#   docker build --build-context brand=assets/brand --build-context ui=assets/ui apps/qr
 # Without the flag the COPY below finds nothing and the build stops; nothing
 # is ever pulled for it.
 FROM scratch AS brand
+
+# The design foundation (one folder for the whole repo: assets/ui): shared
+# styles, the theme script, self-hosted fonts and interface icons, as the
+# named build context "ui", the same way.
+FROM scratch AS ui
 
 # Build stage: bundle the page script (Logto browser SDK, the qr library)
 # with esbuild, then drop the build tools so only the server's runtime
@@ -48,9 +53,14 @@ COPY --from=build --chmod=0555 /build/dist ./dist
 COPY --chmod=0555 server ./server
 # web/logo.js: the server checks the logo files with the page's own parser.
 COPY --chmod=0555 web/index.html web/style.css web/logo.js ./web/
-# The favicon and the 10 logo colours. server/index.js reads
-# ../../assets/brand/ from /app/, which is /assets/brand/.
-COPY --from=brand --chmod=0444 ppi-8bit-*.svg /assets/brand/
+# The favicon, the 10 logo colours and the official logo (page header).
+# server/index.js reads ../../assets/brand/ and ../../assets/ui/ from /app/,
+# which are /assets/brand/ and /assets/ui/ (server/brand.js and
+# server/assets.js check them).
+COPY --from=brand --chmod=0444 ppi-8bit-*.svg ppi-logo-main.svg /assets/brand/
+COPY --from=ui --chmod=0444 ppi.css theme.js /assets/ui/
+COPY --from=ui --chmod=0444 fonts/*.woff2 fonts/SHA256SUMS fonts/OFL-*.txt /assets/ui/fonts/
+COPY --from=ui --chmod=0444 icons/*.svg icons/LICENSE-lucide.txt /assets/ui/icons/
 
 USER node
 EXPOSE 8080

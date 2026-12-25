@@ -18,7 +18,8 @@ test('the approved notice wording and 404 page, word for word', () => {
   const notFound = web('not-found.html');
   assert.ok(notFound.includes('<h1>Link tidak ditemukan.</h1>'));
   assert.ok(notFound.includes('<p>Link ini tidak ada atau sudah tidak aktif.</p>'));
-  assert.ok(notFound.includes('<html lang="id">'));
+  // No JavaScript: light or dark follows the device (data-theme="auto").
+  assert.ok(notFound.includes('<html lang="id" data-theme="auto">'));
   assert.doesNotMatch(notFound, /<script|\sstyle=|<style|\son[a-z]+=/i);
 });
 
@@ -79,7 +80,7 @@ test('the page shows the same words as labels.js', () => {
   for (const key of ['target', 'code', 'codeHelp', 'make', 'made', 'copy', 'open', 'mine', 'search', 'empty', 'removeYes', 'back', 'signOut']) {
     assert.ok(html.includes(TEXTS[key]), key);
   }
-  assert.ok(html.includes(`<h1>${TEXTS.title}</h1>`));
+  assert.ok(html.includes(`<h1 class="app-name">${TEXTS.title}</h1>`));
   assert.ok(html.includes(`>${MESSAGES.cancel}<`));
   assert.ok(html.includes(`>${MESSAGES.loading}<`));
   assert.ok(html.includes('<html lang="id">'));

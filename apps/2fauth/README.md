@@ -31,6 +31,16 @@ rebuilt process manager, no composer; see [docs/updates.md](docs/updates.md)).
   headers (2FAuth's nonce-based Content-Security-Policy on the app page, a
   strict fallback on everything else), self-service recovery routes blocked so "passkey only" cannot be
   switched off by email.
+- PPI logo and favicons in place of 2FAuth's own image files, same names,
+  so no 2FAuth code or wording changes: `logo.svg` (About page) is the
+  official logo, copied unaltered from
+  [`assets/brand/ppi-logo-main.svg`](../../assets/brand/ppi-logo-main.svg)
+  and checked against its fingerprint at build; `favicon.ico`,
+  `favicon.png` (16 px) and `favicon_lg.png` (180 px, home screen icon) are
+  rendered at build from
+  [`assets/brand/ppi-8bit-sky-blue.svg`](../../assets/brand/ppi-8bit-sky-blue.svg)
+  by [`scripts/favicons.sh`](scripts/favicons.sh). The sign-in page itself
+  shows no logo (2FAuth has none there).
 - Logs: warning level and above only, no secrets or personal data (checked
   in CI).
 - Encrypted daily backups ([`backup/`](backup)) by the GitHub Actions
@@ -41,7 +51,7 @@ rebuilt process manager, no composer; see [docs/updates.md](docs/updates.md)).
 
 ```text
 apps/2fauth/
-├── Dockerfile            app image: official 2FAuth + our config
+├── Dockerfile            app image: official 2FAuth + our config and logo
 ├── start.sh              start wrapper: checks, migrations, setup.php
 ├── setup.php             security settings enforced at every start
 ├── passport-public-key.php  derives the OAuth public key at start
@@ -49,7 +59,8 @@ apps/2fauth/
 │                         (unpacks the one JSON secret at start)
 ├── deploy/               env.yaml (non-secret) and secrets.txt (one name)
 ├── backup/               backup image, backup and restore scripts, SQL role
-├── scripts/              first_admin.py (first admin + lock check)
+├── scripts/              first_admin.py (first admin + lock check),
+│                         favicons.sh (PPI favicons, run at build)
 ├── tests/                end-to-end tests (docker, fake data only)
 └── docs/                 setup, updates, backups, APP_KEY, email, data map
 ```
@@ -74,8 +85,11 @@ sh apps/2fauth/tests/run.sh
 ```
 
 CI ([`2fauth-ci`](../../.github/workflows/2fauth-ci.yml)) runs this on every
-pull request that touches `apps/2fauth/`, plus shellcheck and a vulnerability
-scan of both images.
+pull request that touches `apps/2fauth/` or the two logo files it uses, plus
+shellcheck and a vulnerability scan of both images. The app image is built
+with the named build context `brand`
+(`docker build --build-context brand=assets/brand apps/2fauth`, from the
+repository root).
 
 ## Deploy
 

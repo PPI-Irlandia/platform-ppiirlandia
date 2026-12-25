@@ -93,6 +93,11 @@ export const TARGETS = [
       'apps/qr/web/**',
       'apps/qr/deploy/**',
       'assets/brand/ppi-8bit-*.svg', // favicon and logo colours
+      'assets/brand/ppi-logo-main.svg', // header logo
+      'assets/ui/ppi.css', // design foundation (assets/ui/README.md)
+      'assets/ui/theme.js',
+      'assets/ui/fonts/*.woff2',
+      'assets/ui/icons/*.svg',
       '.github/workflows/qr-deploy.yml',
     ],
   },
@@ -110,6 +115,11 @@ export const TARGETS = [
       'apps/it/deploy/**',
       'apps/sso/docs/institutions.json', // copied into the image
       'assets/brand/ppi-8bit-sky-blue.svg', // favicon
+      'assets/brand/ppi-logo-main.svg', // header logo
+      'assets/ui/ppi.css', // design foundation (assets/ui/README.md)
+      'assets/ui/theme.js',
+      'assets/ui/fonts/*.woff2',
+      'assets/ui/icons/*.svg',
       '.github/workflows/it-deploy.yml',
     ],
   },
@@ -125,6 +135,9 @@ export const TARGETS = [
       'apps/2fauth/start.sh',
       'apps/2fauth/deploy/**',
       'apps/2fauth/scripts/moved_secrets.sh', // run by the deploy workflow
+      'apps/2fauth/scripts/favicons.sh', // renders the favicons at build time
+      'assets/brand/ppi-logo-main.svg', // the logo on 2FAuth's pages
+      'assets/brand/ppi-8bit-sky-blue.svg', // favicon source
       '.github/workflows/2fauth-deploy.yml',
     ],
   },
@@ -141,6 +154,11 @@ export const TARGETS = [
       'apps/shortlink/web/**',
       'apps/shortlink/deploy/**',
       'assets/brand/ppi-8bit-sky-blue.svg', // favicon
+      'assets/brand/ppi-logo-main.svg', // header logo
+      'assets/ui/ppi.css', // design foundation (assets/ui/README.md)
+      'assets/ui/theme.js',
+      'assets/ui/fonts/*.woff2',
+      'assets/ui/icons/*.svg',
       '.github/workflows/shortlink-deploy.yml',
     ],
   },
@@ -168,6 +186,11 @@ export const TARGETS = [
       'assets/brand/ppi-8bit-violet.svg',
       'assets/brand/ppi-8bit-magenta.svg',
       'assets/brand/ppi-8bit-pink.svg',
+      'assets/brand/ppi-logo-main.svg', // header logo
+      'assets/ui/ppi.css', // design foundation (assets/ui/README.md)
+      'assets/ui/theme.js',
+      'assets/ui/fonts/*.woff2',
+      'assets/ui/icons/*.svg',
       '.github/workflows/tree-deploy.yml',
     ],
   },

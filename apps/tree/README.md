@@ -49,6 +49,21 @@ member ──sign in (PKCE)──> sso.ppiirlandia.com (Logto)
   page sent the visitor (`Referrer-Policy: no-referrer`).
 - **Sign-in** as in every PPI member app
   ([sign-in](../platform/docs/sign-in.md), `web/signin.js`).
+- **Design.** The editor and the public pages follow the board's design
+  guideline through the shared foundation in [`assets/ui/`](../../assets/ui)
+  (tokens, self-hosted fonts, components, light and dark mode), served at
+  `/ui/ppi.css`, `/ui/theme.js`, `/ui/fonts/<name>.woff2` and
+  `/ui/icons/<name>.svg`. `web/style.css` and `web/page.css` use only its
+  tokens and spacing scale (`tests/unit/design.test.js`). The editor's
+  header and the public pages' footer show the official logo
+  (`assets/brand/ppi-logo-main.svg`, at `/brand/ppi-logo-main.svg`, 40 px
+  high; the footer logo links to `PLATFORM_URL`); the member's 8-bit logo
+  stays on their page. The server reads these files from fixed lists at
+  start and refuses to start if a font differs from
+  `assets/ui/fonts/SHA256SUMS` or the logo from the board's file
+  (`server/assets.js`). The editor's theme button keeps the choice in this
+  browser only (`ppi:theme`, [docs/data-map.md](docs/data-map.md)); the
+  public pages run no script and follow the device's light or dark setting.
 - **Logs** carry event names and fixed reasons only, never a name, a text,
   a link, an account ID, a token or an IP address (GDPR-07). Visits write no
   log line. Cloud Run's request log is excluded (docs/setup.md).
@@ -124,12 +139,16 @@ down).
 - `server/`: Node server (no framework). `settings.js`, `auth.js` (token
   check), `names.js` (system names), `pages.js` (rules and database
   answers), `render.js` (public page HTML), `store.js` (all SQL),
+  `assets.js` (the design files and the official logo, checked at start),
   `server.js` (routes, cache and security headers).
 - `deploy/env.yaml`: plain Cloud Run settings. The deploy adds them with
   update, so `TREE_APP_ID` stays.
 - `tests/unit/`: unit tests with a fake Logto and a fake store (`npm test`).
 - `tests/e2e/`: end-to-end tests with a real Logto, PostgreSQL with
   `tree.sql` and fake users (`sh tests/run.sh`, needs Docker).
+  `screens.mjs` takes every screen in headless Chrome at 360, 768 and
+  1280 px in both themes (skipped without Chrome; screenshots go to
+  `$SCREENSHOTS`, and the CI run keeps them as `design-screenshots-tree`).
 - `docs/setup.md`: what the admin session does, once.
 - `docs/data-map.md`: what the app receives, keeps and logs.
 

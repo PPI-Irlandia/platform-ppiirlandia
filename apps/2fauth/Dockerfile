@@ -1,5 +1,9 @@
 # 2FAuth for PPI Irlandia: the official image (2FAuth itself unchanged), plus
-# a thin start wrapper and security updates for the tools around it.
+# a thin start wrapper, security updates for the tools around it, and the PPI
+# logo and favicons in place of 2FAuth's own image files.
+#
+# Build from the repository root (the logo files come from assets/brand):
+#   docker build --build-context brand=assets/brand apps/2fauth
 #
 # The base image is pinned to an exact version AND digest. Dependabot proposes
 # updates as pull requests (see docs/updates.md). The deploy workflow only
@@ -21,6 +25,29 @@ RUN apk add --no-cache git \
  && test "$(git -C /src rev-parse HEAD)" = "${SUPERVISORD_COMMIT}"
 WORKDIR /src
 RUN CGO_ENABLED=0 go build -trimpath -tags release -ldflags "-s -w" -o /out/supervisord .
+
+# The PPI logo files (one folder for the whole repo: assets/brand), as the
+# named build context "brand", which replaces this empty stage:
+#   docker build --build-context brand=assets/brand apps/2fauth
+# Without the flag the COPY below finds nothing and the build stops; nothing
+# is ever pulled for it.
+FROM scratch AS brand
+
+# Build stage: the PPI logo and favicons that replace 2FAuth's own files of
+# the same names (2FAuth's code, templates and wording stay unchanged). The
+# official logo is copied unaltered and checked against its fingerprint
+# (assets/brand/README.md); the favicons are rendered from the 8-bit logo by
+# scripts/favicons.sh. The Go image above is reused only for its Alpine
+# package manager, so no extra base image is pulled.
+FROM docker.io/library/golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS favicons
+# hadolint ignore=DL3018
+RUN apk add --no-cache rsvg-convert
+COPY --from=brand ppi-logo-main.svg ppi-8bit-sky-blue.svg /brand/
+COPY scripts/favicons.sh /favicons.sh
+RUN echo "e1dd0c715436922435a5dbc2583bcdbebb83369dd2236b590c731838debf7fca  /brand/ppi-logo-main.svg" | sha256sum -c - \
+ && mkdir /out \
+ && cp /brand/ppi-logo-main.svg /out/logo.svg \
+ && sh /favicons.sh /brand/ppi-8bit-sky-blue.svg /out
 
 FROM docker.io/2fauth/2fauth:9.1.0@sha256:7560d3d5e7a35c2d1b7751b52ee7d10df8e53961cd5f6a1f72e2fdf41eeb57a2
 
@@ -60,6 +87,8 @@ COPY --chmod=0444 passport-public-key.php /usr/local/share/ppi/passport-public-k
 COPY --chmod=0444 config/twofauth-config.php /usr/local/share/ppi/twofauth-config.php
 COPY --chmod=0555 start.sh /usr/local/bin/ppi-start.sh
 COPY --from=supervisord --chmod=0555 /out/supervisord /usr/local/bin/supervisord
+# PPI logo (About page) and favicons, in place of 2FAuth's files.
+COPY --from=favicons --chmod=0444 /out/logo.svg /out/favicon.ico /out/favicon.png /out/favicon_lg.png /srv/public/
 
 USER 1000:1000
 ENTRYPOINT ["/usr/local/bin/ppi-start.sh"]

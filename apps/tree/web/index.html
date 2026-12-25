@@ -5,35 +5,41 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Halaman Link · PPI Irlandia</title>
+  <script src="/ui/theme.js"></script>
+  <link rel="stylesheet" href="/ui/ppi.css">
   <link rel="stylesheet" href="/style.css">
   <link rel="icon" type="image/svg+xml" href="/brand/ppi-8bit-sky-blue.svg">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <header>
-    <h1>Halaman Link</h1>
-    <nav>
-      <a href="https://platform.ppiirlandia.com">Kembali ke platform</a>
-      <button id="sign-out" type="button" hidden>Keluar</button>
-    </nav>
+  <header class="site-header">
+    <div class="container">
+      <a class="brand" href="/"><img src="/brand/ppi-logo-main.svg" alt="PPI Irlandia" width="27" height="40"></a>
+      <h1 class="app-name">Halaman Link</h1>
+      <nav>
+        <a href="https://platform.ppiirlandia.com">Kembali ke platform</a>
+        <button id="sign-out" type="button" class="btn btn-secondary" hidden>Keluar</button>
+        <button type="button" class="btn btn-secondary theme-toggle" data-theme-toggle><span class="icon icon-moon" aria-hidden="true"></span><span class="theme-label">Mode gelap</span></button>
+      </nav>
+    </div>
   </header>
-  <main>
-    <section id="gate" class="gate"><p role="status">Memuat…</p></section>
+  <main class="container">
+    <section id="gate" class="gate card"><p role="status" data-kind="loading">Memuat…</p></section>
     <div id="app" hidden>
       <section id="which-card" class="card" hidden>
         <label for="which">Halaman yang diedit</label>
         <select id="which"></select>
       </section>
 
-      <p id="hidden-notice" class="alert" role="alert" hidden></p>
+      <p id="hidden-notice" class="alert alert-warning" role="alert" hidden></p>
 
       <section id="address-card" class="card address" hidden>
         <p id="address" class="address-link"></p>
         <p id="org-note" class="help" hidden>Halaman ini milik PPI Irlandia. Anda mengelolanya atas nama PPI.</p>
         <div class="actions">
-          <a id="view" class="button" href="/" target="_blank" rel="noopener noreferrer">Lihat halaman</a>
-          <button id="copy" type="button">Salin link</button>
-          <button id="change-handle" type="button">Ganti handle</button>
+          <a id="view" class="btn btn-secondary" href="/" target="_blank" rel="noopener noreferrer">Lihat halaman</a>
+          <button id="copy" type="button" class="btn btn-secondary">Salin link</button>
+          <button id="change-handle" type="button" class="btn btn-secondary">Ganti handle</button>
         </div>
         <p id="handle-wait" class="help" hidden></p>
       </section>
@@ -63,7 +69,7 @@
           <fieldset class="links">
             <legend>Link</legend>
             <ol id="links" class="link-list"></ol>
-            <button id="add-link" type="button">Tambah link</button>
+            <button id="add-link" type="button" class="btn btn-secondary">Tambah link</button>
           </fieldset>
 
           <p class="help notice">Halaman ini publik. Jangan masukkan nomor HP, alamat, atau data pribadi orang lain.</p>
@@ -74,7 +80,7 @@
           </div>
 
           <p id="form-error" class="error" role="alert" hidden></p>
-          <button type="submit" class="primary">Simpan</button>
+          <button type="submit" class="btn">Simpan</button>
           <p id="status" class="status" role="status"></p>
         </form>
       </section>
@@ -85,16 +91,16 @@
       </section>
 
       <section class="card actions-card">
-        <button id="delete" type="button" hidden>Hapus halaman</button>
-        <button id="export" type="button">Unduh data (JSON)</button>
+        <button id="delete" type="button" class="btn btn-danger" hidden>Hapus halaman</button>
+        <button id="export" type="button" class="btn btn-secondary">Unduh data (JSON)</button>
       </section>
     </div>
 
     <dialog id="confirm" aria-labelledby="confirm-text">
       <p id="confirm-text"></p>
       <div class="actions">
-        <button id="confirm-yes" type="button" class="primary">Hapus</button>
-        <button id="confirm-no" type="button">Batal</button>
+        <button id="confirm-yes" type="button" class="btn btn-danger">Hapus</button>
+        <button id="confirm-no" type="button" class="btn btn-secondary">Batal</button>
       </div>
     </dialog>
 
@@ -105,12 +111,12 @@
         <p id="handle-confirm" class="help"></p>
         <p id="handle-error" class="error" role="alert" hidden></p>
         <div class="actions">
-          <button type="submit" class="primary">Ganti handle</button>
-          <button id="handle-no" type="button">Batal</button>
+          <button type="submit" class="btn">Ganti handle</button>
+          <button id="handle-no" type="button" class="btn btn-secondary">Batal</button>
         </div>
       </form>
     </dialog>
   </main>
-  <noscript><p>Halaman ini memerlukan JavaScript untuk proses masuk.</p></noscript>
+  <noscript><p class="container">Halaman ini memerlukan JavaScript untuk proses masuk.</p></noscript>
 </body>
 </html>
