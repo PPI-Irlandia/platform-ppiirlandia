@@ -19,6 +19,12 @@ Copied from the CI artifacts of each design PR, so the PR can show them:
 
 - `pr3/platform/`, `pr3/tree/`: the account pages and the tree editor after
   centring the content column (signin-ci test E, tree-ci test_66).
+- `pr4/loading/`: the loading animation ("Memuat…") on the platform
+  dashboard and account page, QR, link shortener, tree editor and IT panel.
+  Made from each app's own HTML and CSS in headless Chrome before its script
+  runs (no account, no data). The logo colour in a still picture is whichever
+  one was showing. `animation-light.gif` and `animation-dark.gif` show the
+  10 steps at 400 ms each; the apps use CSS, not these GIFs.
 
 PR 2 and later images are stored as 256-colour PNGs (same size in pixels, about a third
 of the bytes) to keep the repository small.

@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 
 import { FONT_FILES, ICON_FILES, LOGO_SHA256, checkAssets, checkCss, loadAssets, parseSums } from '../../server/assets.js';
+import { BRAND_FILES } from '../../web/tiles.js';
 
 const UI = new URL('../../../../assets/ui/', import.meta.url);
 const BRAND = new URL('../../../../assets/brand/', import.meta.url);
@@ -337,7 +338,7 @@ test('field errors get a danger border; messages carry an icon or a symbol and w
   assert.doesNotMatch(akunJs, /\.disabled = (true|false);/, 'buttons go busy through setBusy');
 });
 
-test('the status line: spinner while loading, an icon and words for information and errors', async () => {
+test('the status line: the logo loader while loading, an icon and words for information and errors', async () => {
   globalThis.document ??= { getElementById: () => null };
   const { MESSAGES, WAKING_UP, statusKind } = await import('../../web/common.js');
   assert.equal(statusKind(''), '');
@@ -350,4 +351,49 @@ test('the status line: spinner while loading, an icon and words for information 
     assert.ok(read(new URL(`../../web/${page}`, import.meta.url)).includes('<p id="status" role="status" data-kind="loading">Memuat…</p>'), page);
   }
   for (const kind of ['loading', 'info', 'error']) assert.match(appCss, new RegExp(`#status\\[data-kind="${kind}"\\]`), kind);
+});
+
+// ---------------------------------------------------- loading animation --
+// "Memuat…" and "Sedang dimulai…" (web/style.css): the 10 PPI 8-bit logos take
+// turns in the middle of the page, one every 400 ms, and stand still with
+// reduced motion. The same check in every app (platform, QR, IT, shortlink,
+// tree).
+const LOADER = ['coral', 'tangerine', 'sunshine', 'lime', 'mint', 'teal', 'indigo', 'violet', 'magenta', 'pink'];
+function checkLoader(css, selector, served) {
+  const rule = (sel) => {
+    const at = css.indexOf(`\n${sel} {`);
+    assert.ok(at >= 0, `${sel} has a rule`);
+    return css.slice(at, css.indexOf('\n}', at));
+  };
+  const box = rule(selector);
+  for (const line of ['flex-direction: column;', 'align-items: center;', 'justify-content: center;', 'min-height: calc(100svh - 18rem);', 'text-align: center;']) {
+    assert.ok(box.includes(line), `${selector}: ${line}`);
+  }
+  const logo = rule(`${selector}::before`);
+  const urls = [...logo.matchAll(/url\("\/brand\/ppi-8bit-([a-z-]+)\.svg"\)/g)].map((m) => m[1]);
+  assert.deepEqual(urls, LOADER, 'the 10 logos (not sky-blue or transparent), in rainbow order');
+  for (const colour of LOADER) assert.ok(served(colour), `the server serves ppi-8bit-${colour}.svg`);
+  assert.match(logo, /width: 8rem;\s*height: 8rem;\s/, '128 px: at least 40 px high, 2 screen pixels per logo pixel');
+  assert.match(logo, /background-size: 8rem 8rem;/);
+  // Exactly one logo at "0 0" (in the box); the others outside it.
+  const shown = (positions) => {
+    const list = positions.split(',').map((p) => p.trim());
+    assert.equal(list.length, LOADER.length);
+    assert.equal(list.filter((p) => p === '0 0').length, 1, positions);
+    return list.indexOf('0 0');
+  };
+  assert.equal(shown(logo.match(/background-position: ([^;]+);/)[1]), 0, 'without animation (reduced motion) the coral logo shows');
+  assert.match(logo, /animation: ppi-logos 4s step-end infinite;/);
+  const at = css.indexOf('@keyframes ppi-logos {');
+  assert.ok(at >= 0, '@keyframes ppi-logos');
+  const steps = [...css.slice(at, css.indexOf('\n}', at)).matchAll(/(\d+)% \{ background-position: ([^;]+); \}/g)];
+  assert.deepEqual(steps.map((m) => Number(m[1])), [10, 20, 30, 40, 50, 60, 70, 80, 90]);
+  steps.forEach((m, i) => assert.equal(shown(m[2]), i + 1, `${m[1]}% shows ${LOADER[i + 1]}`));
+  // 4 s for 10 logos: 400 ms each, under 3 changes a second (WCAG 2.3.1).
+  assert.ok(4000 / LOADER.length > 1000 / 3);
+  assert.match(ppiCss, /@media \(prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ animation: none !important;/);
+}
+
+test('loading: the 10 logos take turns in the middle of the dashboard and the account pages', () => {
+  checkLoader(appCss, '#status[data-kind="loading"]', (colour) => BRAND_FILES.includes(`ppi-8bit-${colour}`));
 });

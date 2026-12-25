@@ -2,9 +2,10 @@
 // shortener's server. Made-up accounts and links only; a local signing key
 // stands in for Logto and an in-memory store for the database.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, test } from 'node:test';
 
-import { FONT_FILES, ICON_FILES, LOGO_CSP, LOGO_PATH, loadAssets } from '../../server/assets.js';
+import { FONT_FILES, ICON_FILES, LOADER_COLOURS, LOGO_CSP, LOGO_PATH, loadAssets } from '../../server/assets.js';
 import { createVerifier, waitForKeys } from '../../server/auth.js';
 import { createLinks } from '../../server/links.js';
 import { startServer } from '../../server/server.js';
@@ -146,6 +147,19 @@ test('design foundation: styles, theme script, fonts and icons from fixed lists'
   }
 });
 
+test('the 10 loading logos are served as they are in assets/brand', async () => {
+  assert.deepEqual(LOADER_COLOURS, ['coral', 'tangerine', 'sunshine', 'lime', 'mint', 'teal', 'indigo', 'violet', 'magenta', 'pink']);
+  for (const colour of LOADER_COLOURS) {
+    const path = `/brand/ppi-8bit-${colour}.svg`;
+    const res = await fetch(`${base}${path}`);
+    assert.equal(res.status, 200, path);
+    assert.equal(res.headers.get('content-type'), 'image/svg+xml', path);
+    assert.equal(res.headers.get('cache-control'), 'public, max-age=3600', path);
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff', path);
+    assert.equal(await res.text(), readFileSync(new URL(`../../../../assets/brand/ppi-8bit-${colour}.svg`, import.meta.url), 'utf8'), path);
+  }
+});
+
 test('the official logo has its own policy: inline styles only, nothing else', async () => {
   const res = await fetch(`${base}${LOGO_PATH}`);
   assert.equal(res.status, 200);
@@ -173,7 +187,7 @@ test('only the listed design files: anything else under /ui or /brand is the 404
   for (const path of [
     '/ui/', '/ui', '/ui/README.md', '/ui/fonts/SHA256SUMS', '/ui/fonts/OFL-inter.txt', '/ui/fonts/inter-500.woff2',
     '/ui/fonts/..%2fppi.css', '/ui/fonts%2finter-400.woff2', '/ui/%2e%2e/ppi.css', '/ui/icons/nope.svg', '/ui/icons/LICENSE-lucide.txt',
-    '/ui/PPI.CSS', '/ui/ppi.css/', '/assets/ui/ppi.css', '/brand/ppi-logo-main.svg/', '/ui/ppi-logo-main.svg', '/brand/ppi-8bit-coral.svg',
+    '/ui/PPI.CSS', '/ui/ppi.css/', '/assets/ui/ppi.css', '/brand/ppi-logo-main.svg/', '/ui/ppi-logo-main.svg', '/brand/ppi-8bit-transparent.svg', '/brand/ppi-8bit-red.svg', '/brand/ppi-8bit-coral.svg/',
     '/brand/../server/index.js', '/web/style.css', '/web/index.html',
   ]) {
     const res = await fetch(base + path, { redirect: 'manual' });

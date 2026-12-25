@@ -115,6 +115,16 @@ export const TARGETS = [
       'apps/it/deploy/**',
       'apps/sso/docs/institutions.json', // copied into the image
       'assets/brand/ppi-8bit-sky-blue.svg', // favicon
+      'assets/brand/ppi-8bit-coral.svg', // loading animation
+      'assets/brand/ppi-8bit-tangerine.svg',
+      'assets/brand/ppi-8bit-sunshine.svg',
+      'assets/brand/ppi-8bit-lime.svg',
+      'assets/brand/ppi-8bit-mint.svg',
+      'assets/brand/ppi-8bit-teal.svg',
+      'assets/brand/ppi-8bit-indigo.svg',
+      'assets/brand/ppi-8bit-violet.svg',
+      'assets/brand/ppi-8bit-magenta.svg',
+      'assets/brand/ppi-8bit-pink.svg',
       'assets/brand/ppi-logo-main.svg', // header logo
       'assets/ui/ppi.css', // design foundation (assets/ui/README.md)
       'assets/ui/theme.js',
@@ -154,6 +164,16 @@ export const TARGETS = [
       'apps/shortlink/web/**',
       'apps/shortlink/deploy/**',
       'assets/brand/ppi-8bit-sky-blue.svg', // favicon
+      'assets/brand/ppi-8bit-coral.svg', // loading animation
+      'assets/brand/ppi-8bit-tangerine.svg',
+      'assets/brand/ppi-8bit-sunshine.svg',
+      'assets/brand/ppi-8bit-lime.svg',
+      'assets/brand/ppi-8bit-mint.svg',
+      'assets/brand/ppi-8bit-teal.svg',
+      'assets/brand/ppi-8bit-indigo.svg',
+      'assets/brand/ppi-8bit-violet.svg',
+      'assets/brand/ppi-8bit-magenta.svg',
+      'assets/brand/ppi-8bit-pink.svg',
       'assets/brand/ppi-logo-main.svg', // header logo
       'assets/ui/ppi.css', // design foundation (assets/ui/README.md)
       'assets/ui/theme.js',

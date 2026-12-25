@@ -59,7 +59,7 @@ COPY --chmod=0555 web/index.html web/not-found.html web/style.css web/link.js ./
 # The favicon, the official logo and the design foundation. server/index.js
 # reads ../../assets/brand/ and ../../assets/ui/ from /app/, which are
 # /assets/brand/ and /assets/ui/ (server/assets.js checks them).
-COPY --from=brand --chmod=0444 ppi-8bit-sky-blue.svg ppi-logo-main.svg /assets/brand/
+COPY --from=brand --chmod=0444 ppi-8bit-sky-blue.svg ppi-8bit-coral.svg ppi-8bit-tangerine.svg ppi-8bit-sunshine.svg ppi-8bit-lime.svg ppi-8bit-mint.svg ppi-8bit-teal.svg ppi-8bit-indigo.svg ppi-8bit-violet.svg ppi-8bit-magenta.svg ppi-8bit-pink.svg ppi-logo-main.svg /assets/brand/
 COPY --from=ui --chmod=0444 ppi.css theme.js /assets/ui/
 COPY --from=ui --chmod=0444 fonts/*.woff2 fonts/SHA256SUMS fonts/OFL-*.txt /assets/ui/fonts/
 COPY --from=ui --chmod=0444 icons/*.svg icons/LICENSE-lucide.txt /assets/ui/icons/

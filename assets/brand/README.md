@@ -37,12 +37,14 @@ apps and always served from our own domains (never from another host):
   background (`parseLogo`), and its CI checks that every colour's QR code
   still reads back as its link. The same 10 colours are the logos a member
   picks from for a tree page (`apps/tree`, served at
-  `tree.ppiirlandia.com/brand/…`).
+  `tree.ppiirlandia.com/brand/…`). Together they are also the loading
+  animation of the platform, QR app, link shortener, tree editor and IT
+  panel (one logo every 400 ms, `docs/design.md`, "Loading animation").
 - `ppi-8bit-transparent.svg`: not used yet.
 
 Every 8-bit file must stay a plain SVG (shapes only: no scripts, links, external
 images or fonts); the apps refuse to start otherwise. Changing a file here
-redeploys the apps that use it (platform, QR app and tree pages for the 10
-tile colours; platform, IT panel, QR app, SSO, link shortener and tree pages
+redeploys the apps that use it (platform, IT panel, QR app, link shortener
+and tree pages for the 10 colours; platform, IT panel, QR app, SSO, link shortener and tree pages
 for sky-blue), each
 after approval in the `production` environment.

@@ -1,9 +1,10 @@
 // Routes, security headers and the request rules of the IT panel's server.
 // Fake Logto and Neon (fakes.js); made-up people only.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 
-import { FONT_FILES, ICON_FILES, LOGO_CSP, LOGO_PATH, loadAssets } from '../../server/assets.js';
+import { FONT_FILES, ICON_FILES, LOADER_COLOURS, LOGO_CSP, LOGO_PATH, loadAssets } from '../../server/assets.js';
 import { startServer } from '../../server/server.js';
 import { SETTINGS, setup, token } from './fakes.js';
 
@@ -86,6 +87,19 @@ test('design foundation: styles, theme script, fonts and icons from fixed lists'
   }
 });
 
+test('the 10 loading logos are served as they are in assets/brand', async () => {
+  assert.deepEqual(LOADER_COLOURS, ['coral', 'tangerine', 'sunshine', 'lime', 'mint', 'teal', 'indigo', 'violet', 'magenta', 'pink']);
+  for (const colour of LOADER_COLOURS) {
+    const path = `/brand/ppi-8bit-${colour}.svg`;
+    const res = await fetch(`${base}${path}`);
+    assert.equal(res.status, 200, path);
+    assert.equal(res.headers.get('content-type'), 'image/svg+xml', path);
+    assert.equal(res.headers.get('cache-control'), 'public, max-age=3600', path);
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff', path);
+    assert.equal(await res.text(), readFileSync(new URL(`../../../../assets/brand/ppi-8bit-${colour}.svg`, import.meta.url), 'utf8'), path);
+  }
+});
+
 test('the official logo has its own policy: inline styles only, nothing else', async () => {
   const res = await fetch(`${base}${LOGO_PATH}`);
   assert.equal(res.status, 200);
@@ -129,7 +143,7 @@ test('config.json has only public Logto settings', async () => {
 test('unknown paths 404, wrong methods 405, plain http redirects', async () => {
   assert.equal((await fetch(`${base}/admin`)).status, 404);
   assert.equal((await fetch(`${base}/pasang`)).status, 404, 'no setup page: Logto sets up the authenticator at sign-in');
-  for (const path of ['/brand/ppi-8bit-coral.svg', '/brand/../server/index.js', '/assets/brand/ppi-8bit-sky-blue.svg', '/brand/ppi-8bit-sky-blue.svg/']) {
+  for (const path of ['/brand/ppi-8bit-transparent.svg', '/brand/ppi-8bit-red.svg', '/brand/../server/index.js', '/assets/brand/ppi-8bit-sky-blue.svg', '/brand/ppi-8bit-sky-blue.svg/']) {
     assert.equal((await fetch(`${base}${path}`)).status, 404, path);
   }
   const favicon = await fetch(`${base}/brand/ppi-8bit-sky-blue.svg`);
