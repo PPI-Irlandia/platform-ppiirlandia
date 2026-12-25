@@ -680,12 +680,27 @@ const FOCUSED = `(() => {
   const el = document.activeElement;
   if (!el || el === document.body) return null;
   const style = getComputedStyle(el);
-  return { tag: el.tagName, style: style.outlineStyle, width: parseFloat(style.outlineWidth), color: style.outlineColor, visible: el.matches(':focus-visible') };
+  return { tag: el.tagName, id: el.id, style: style.outlineStyle, width: parseFloat(style.outlineWidth), color: style.outlineColor, visible: el.matches(':focus-visible'), pageFocus: document.hasFocus() };
+})()`;
+
+/** Starts the Tab key from the top of the page: focus the body for a moment
+ * (Chrome then starts the next Tab there), then let it go again. */
+const FROM_TOP = `(() => {
+  const b = document.body;
+  b.setAttribute('tabindex', '-1');
+  b.focus({ preventScroll: true });
+  b.blur();
+  b.removeAttribute('tabindex');
+  window.scrollTo(0, 0);
+  return true;
 })()`;
 
 /** Each width and theme: screenshot, then the measurable checks. */
 async function checkScreen(t, tab, name, dir) {
   await tab.front();
+  // Several tabs are open at once; only one has the window's focus, and a
+  // page without it shows no focus ring. Each page under test acts focused.
+  await tab.send('Emulation.setFocusEmulationEnabled', { enabled: true });
   // The cookie bar (sticky at the bottom) is shown on the dashboard shots
   // only; elsewhere the member has already closed it, as after a first visit.
   if (name !== 'dashboard') await tab.eval(`${visible('infobar')} && document.getElementById('infobar-ok').click(), true`);
@@ -694,7 +709,7 @@ async function checkScreen(t, tab, name, dir) {
       const where = `${name} ${width}px ${theme}`;
       await tab.view(width, theme);
       await sleep(400);
-      await tab.eval('document.activeElement && document.activeElement.blur(), window.scrollTo(0, 0), true');
+      await tab.eval(FROM_TOP);
       await tab.screenshot(path.join(dir, `${name}-${width}-${theme}.png`));
       const m = await tab.eval(MEASURE);
       assert.equal(m.theme, theme, `${where}: follows the device setting`);
@@ -712,7 +727,7 @@ async function checkScreen(t, tab, name, dir) {
       await tab.pressTab();
       const f = await tab.eval(FOCUSED);
       assert.ok(f, `${where}: the Tab key reaches the page`);
-      assert.ok(f.visible && f.style !== 'none' && f.width >= 2, `${where}: visible focus on ${f.tag} (${f.style} ${f.width}px)`);
+      assert.ok(f.visible && f.style !== 'none' && f.width >= 2, `${where}: visible focus on ${f.tag}#${f.id} (${f.style} ${f.width}px, focus-visible ${f.visible}, page focused ${f.pageFocus})`);
       assert.equal(f.color, FOCUS[theme], `${where}: focus ring colour token`);
     }
   }
