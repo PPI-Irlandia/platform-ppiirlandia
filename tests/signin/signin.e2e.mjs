@@ -686,6 +686,9 @@ const FOCUSED = `(() => {
 /** Each width and theme: screenshot, then the measurable checks. */
 async function checkScreen(t, tab, name, dir) {
   await tab.front();
+  // The cookie bar (sticky at the bottom) is shown on the dashboard shots
+  // only; elsewhere the member has already closed it, as after a first visit.
+  if (name !== 'dashboard') await tab.eval(`${visible('infobar')} && document.getElementById('infobar-ok').click(), true`);
   for (const theme of THEMES) {
     for (const width of WIDTHS) {
       const where = `${name} ${width}px ${theme}`;
