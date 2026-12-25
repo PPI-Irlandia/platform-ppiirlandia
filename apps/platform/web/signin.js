@@ -1,8 +1,9 @@
 // Sign-in for PPI's member apps: the platform dashboard and account pages,
-// the QR app, the IT panel, the link shortener and the link pages. The same
-// file is in apps/platform/web, apps/qr/web, apps/it/web, apps/shortlink/web
-// and apps/tree/web; each app's tests/unit/signin.test.js checks that the
-// copies are identical, so change all five together.
+// the QR app, the IT panel, the link shortener, the link pages and the PDF
+// Tool. The same file is in apps/platform/web, apps/qr/web, apps/it/web,
+// apps/shortlink/web, apps/tree/web and apps/pdf/web; each app's
+// tests/unit/signin.test.js checks that the copies are identical, so change
+// all six together.
 // How it works and why: apps/platform/docs/sign-in.md.
 //
 //  - No offline_access. The apps ask for openid, profile and their own

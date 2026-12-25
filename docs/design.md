@@ -44,7 +44,7 @@ the checklist in section 10. The shared files are in
 
 PR 1 did this for the platform (dashboard and account pages share one
 stylesheet). PR 2 does the account pages in full, the IT panel, QR,
-shortlink and tree. Each app has its own `server/assets.js` with the fixed
+shortlink and tree; the PDF Tool (`apps/pdf`) was built on it. Each app has its own `server/assets.js` with the fixed
 list and the fingerprint checks; the app refuses to start if a file is
 missing or changed. The release file list (`.github/release/changes.mjs`)
 names the shared files each app copies, so a change there redeploys it.
@@ -63,8 +63,8 @@ While an app loads ("Memuat…", and "Sedang dimulai…" when the QR app wakes
 up), the 10 coloured 8-bit logos (coral, tangerine, sunshine, lime, mint,
 teal, indigo, violet, magenta, pink; not sky-blue or transparent) take turns
 above the words, in the middle of the screen. It is used on the platform
-dashboard and account pages, the QR app, the link shortener, the tree editor
-and the IT panel. Button spinners ("Menyimpan…" and so on) stay as they are.
+dashboard and account pages, the QR app, the link shortener, the tree editor,
+the IT panel and the PDF Tool. Button spinners ("Menyimpan…" and so on) stay as they are.
 
 - **CSS, not a GIF.** One `::before` box has the 10 original files from
   `assets/brand` as background layers, and `@keyframes ppi-logos` shows one
@@ -158,6 +158,9 @@ For every screen, at 360, 768 and 1280 px, in light and dark:
   - Tree (tree-ci): `apps/tree/tests/e2e/screens.mjs` (test_66), the editor,
     the public pages and the "not found" page. Artifact
     `design-screenshots-tree`.
+  - PDF Tool: `apps/pdf/tests/unit/design.test.js` (served files, CSP,
+    button classes, loading animation) and screenshots made for its PR,
+    [`docs/design/screenshots/pdf/`](design/screenshots/pdf/).
   - Unit tests per app (`tests/unit/design.test.js` or the Python tests):
     the served file lists, fingerprints, CSP and no colour literals.
   - `apps/sso/tests` test_79 (sso-ci): the Logto sign-in and register pages,

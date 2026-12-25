@@ -1,0 +1,27 @@
+{
+  "name": "ppi-pdf",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PPI Irlandia PDF Tool: merge, split and edit PDFs in the browser; files never leave the device.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && esbuild app=web/main.js --bundle --splitting --minify --format=esm --target=es2022 --legal-comments=none --outdir=dist --chunk-names=chunks/[name]-[hash] && node scripts/copy-pdfjs.js",
+    "start": "node server/index.js",
+    "test": "node --test tests/unit/",
+    "check": "node --check server/index.js && node --check server/server.js && node --check server/settings.js && node --check server/auth.js && node --check server/assets.js && node --check server/dist.js && node --check scripts/copy-pdfjs.js"
+  },
+  "dependencies": {
+    "jose": "6.3.1"
+  },
+  "devDependencies": {
+    "@cantoo/pdf-lib": "2.11.1",
+    "@logto/browser": "3.1.3",
+    "esbuild": "0.28.2",
+    "fflate": "0.8.4",
+    "pdfjs-dist": "6.5.438"
+  }
+}

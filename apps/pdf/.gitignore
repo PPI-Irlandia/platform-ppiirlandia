@@ -1,0 +1,5 @@
+# Installed packages and the built page script and pdf.js files (made by
+# npm run build / the Dockerfile).
+node_modules/
+dist/
+__pycache__/

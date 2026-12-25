@@ -1906,6 +1906,7 @@ class SsoTests(unittest.TestCase):
         self.assertIn('+ application "PPI Akun" (SPA)', out)
         self.assertIn('+ application "PPI QR" (SPA)', out)
         self.assertIn('+ application "PPI Shortlink" (SPA)', out)
+        self.assertIn('+ application "PPI PDF" (SPA)', out)
         self.assertIn("Not in logto.yaml, left as they are:", out)
         self.assertIn('application "E2E dashboard"', out)
         self.assertIn('+ role "alumni-network"', out)
