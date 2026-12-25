@@ -26,6 +26,14 @@ Copied from the CI artifacts of each design PR, so the PR can show them:
   one was showing. `animation-light.gif` and `animation-dark.gif` show the
   10 steps at 400 ms each; the apps use CSS, not these GIFs.
 
+- `pdf/`: the PDF Tool (`apps/pdf`) at 360, 768 and 1280 px in light and
+  dark: the tool list, "Gabung PDF" with two files, "Atur halaman" with page
+  thumbnails, "Tanda tangan" with the empty drawing box, the error for a
+  password-protected PDF, and "PDF Tool belum siap" (the server without
+  `PDF_APP_ID`). Made in headless Chrome from the app's own page with made-up
+  PDFs; for the tool screens a local test page skipped the sign-in. Full
+  colour (no 256-colour tool on the build machine).
+
 PR 2 and later images are stored as 256-colour PNGs (same size in pixels, about a third
 of the bytes) to keep the repository small.
 

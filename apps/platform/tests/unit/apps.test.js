@@ -41,6 +41,14 @@ test('the committed apps.json and icons are valid', () => {
   assert.equal(tree.name, 'Pohon Link');
   assert.equal(tree.description, 'Buat halaman link tree.ppiirlandia.com');
   assert.equal(tree.url, 'https://tree.ppiirlandia.com/');
+  // The PDF Tool: every role holds app:pdf (sso/config), and
+  // pdf.ppiirlandia.com checks it again. The name "PDF Tool" is the IT
+  // lead's (task #pdf); the description is a draft for approval in the PR.
+  const pdf = apps.find((a) => a.id === 'pdf');
+  assert.equal(pdf.permission, 'app:pdf');
+  assert.equal(pdf.name, 'PDF Tool');
+  assert.equal(pdf.description, 'Gabung, pisah, dan olah PDF langsung di browser');
+  assert.equal(pdf.url, 'https://pdf.ppiirlandia.com/');
 });
 
 test('permission is always app:<id>', () => {

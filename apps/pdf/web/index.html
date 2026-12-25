@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>PDF Tool · PPI Irlandia</title>
+  <!-- Light or dark before the first paint (assets/ui/theme.js), then the
+       shared design foundation and this page's styles. -->
+  <script src="/ui/theme.js"></script>
+  <link rel="stylesheet" href="/ui/ppi.css">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" type="image/svg+xml" href="/brand/ppi-8bit-sky-blue.svg">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container">
+      <a class="brand" href="/"><img src="/brand/ppi-logo-main.svg" alt="PPI Irlandia" width="27" height="40"></a>
+      <h1 class="app-name">PDF Tool</h1>
+      <nav>
+        <a href="https://platform.ppiirlandia.com">Kembali ke platform</a>
+        <button id="sign-out" type="button" class="btn btn-secondary" hidden>Keluar</button>
+        <button type="button" class="btn btn-secondary theme-toggle" data-theme-toggle><span class="icon icon-moon" aria-hidden="true"></span><span class="theme-label">Mode gelap</span></button>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+    <section id="gate" class="gate"><p role="status">Memuat…</p></section>
+    <div id="app" hidden>
+      <div class="alert privacy"><span class="icon icon-info" aria-hidden="true"></span><p class="alert-body">File Anda diolah di perangkat ini dan tidak pernah dikirim ke server.</p></div>
+
+      <section id="picker" aria-labelledby="picker-title">
+        <h2 id="picker-title">Pilih alat</h2>
+        <ul id="tools" class="tools"></ul>
+      </section>
+
+      <section id="tool" class="card" aria-labelledby="tool-title" hidden>
+        <button id="all-tools" type="button" class="btn btn-tertiary">Semua alat</button>
+        <h2 id="tool-title" tabindex="-1"></h2>
+        <p id="tool-about" class="help"></p>
+        <div id="tool-body" class="tool-body"></div>
+      </section>
+    </div>
+  </main>
+  <noscript><p>Halaman ini memerlukan JavaScript untuk proses masuk.</p></noscript>
+</body>
+</html>

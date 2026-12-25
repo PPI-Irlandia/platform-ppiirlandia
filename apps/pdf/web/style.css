@@ -1,0 +1,487 @@
+/*
+ * PDF Tool page. Built on the shared design foundation (/ui/ppi.css,
+ * assets/ui/README.md), which loads first and holds every colour, font and
+ * size. This file uses only its var(--…) names and the spacing scale
+ * (tests/unit/design.test.js checks it): no colour values. The header, the
+ * gate and the logo loader are the QR page's, unchanged.
+ */
+
+body {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* One column of cards, easy to read on a phone and on a wide screen. */
+main.container {
+  flex: 1;
+  max-width: 720px;
+  padding-block: var(--space-6) var(--space-7);
+}
+
+/* The header link back to the platform: underlined text, 44 px to tap. */
+.site-header nav a:not(.btn) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+}
+
+/* Phones: the nav gets its own row under the logo, so the link, "Keluar"
+   and the theme toggle stay on one line instead of leaving the toggle
+   alone on a third row. It still wraps when the text is zoomed. */
+@media (max-width: 639px) {
+  .site-header nav {
+    flex-basis: 100%;
+    margin-inline-start: 0;
+  }
+
+  .site-header nav a:not(.btn) {
+    padding: 0;
+    margin-inline-end: auto;
+  }
+}
+
+.card {
+  margin: 0 0 var(--space-5);
+}
+
+.card h2 {
+  font-size: var(--text-h3);
+}
+
+.help {
+  margin: 0;
+  font-size: var(--text-small);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+/* ---------- sign-in gate: loading, messages and their buttons ---------- */
+.gate {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-5);
+}
+
+.gate > p {
+  margin: 0;
+}
+
+/* "Memuat…" and "Sedang dimulai…": the 10 PPI 8-bit logos (the original
+   files in assets/brand, unaltered) take turns above the words, in the
+   middle of the screen. 128 px: 2 screen pixels per logo pixel, so the pixel
+   art stays sharp. A new colour every 400 ms, under 3 changes a second
+   (WCAG 2.3.1). With reduced motion ppi.css stops the animation, and the
+   coral logo stays still. The height leaves room for the header and footer
+   (svh: the phone's screen with its address bar shown). */
+.gate > p[role="status"] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  width: 100%;
+  min-height: calc(100vh - 18rem);
+  min-height: calc(100svh - 18rem);
+  margin: 0;
+  text-align: center;
+}
+
+.gate > p[role="status"]::before {
+  content: "";
+  flex: none;
+  width: 8rem;
+  height: 8rem;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  -webkit-mask: none;
+  mask: none;
+  background-color: transparent;
+  background-image:
+    url("/brand/ppi-8bit-coral.svg"),
+    url("/brand/ppi-8bit-tangerine.svg"),
+    url("/brand/ppi-8bit-sunshine.svg"),
+    url("/brand/ppi-8bit-lime.svg"),
+    url("/brand/ppi-8bit-mint.svg"),
+    url("/brand/ppi-8bit-teal.svg"),
+    url("/brand/ppi-8bit-indigo.svg"),
+    url("/brand/ppi-8bit-violet.svg"),
+    url("/brand/ppi-8bit-magenta.svg"),
+    url("/brand/ppi-8bit-pink.svg");
+  background-repeat: no-repeat;
+  background-size: 8rem 8rem;
+  background-position: 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem;
+  animation: ppi-logos 4s step-end infinite;
+}
+
+/* One step per logo: the logo in turn at 0 0, the others out of the box. */
+@keyframes ppi-logos {
+  10% { background-position: 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  20% { background-position: 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  30% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  40% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  50% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  60% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem; }
+  70% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem; }
+  80% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem; }
+  90% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0; }
+}
+
+/* ---------- the privacy line and the tool picker ---------- */
+.privacy {
+  margin: 0 0 var(--space-5);
+}
+
+#picker h2 {
+  font-size: var(--text-h3);
+  margin: 0 0 var(--space-4);
+}
+
+/* Nine tiles: one column on a phone, two from 480 px, three from 720 px. */
+.tools {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  width: 100%;
+  height: 100%;
+  min-height: 44px;
+  padding: var(--space-4);
+  text-align: left;
+  white-space: normal;
+}
+
+.tile-name {
+  font-weight: 600;
+}
+
+.tile-about {
+  font-size: var(--text-small);
+  font-weight: 400;
+}
+
+@media (min-width: 480px) {
+  .tools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 720px) {
+  .tools {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ---------- one tool ---------- */
+#all-tools {
+  margin: 0 0 var(--space-4);
+}
+
+#tool-about {
+  margin: 0 0 var(--space-5);
+}
+
+.tool-body {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.tool-body > *,
+.options {
+  margin: 0;
+}
+
+.options {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.tool-body .field {
+  margin: 0;
+}
+
+/* The file chooser: a button inside a dashed area that also takes a drop. */
+.drop {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-5);
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface-alt);
+}
+
+.drop-over {
+  border-color: var(--primary);
+}
+
+.file-info {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.alert-file {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.status:empty,
+.message:empty {
+  display: none;
+}
+
+.status {
+  margin: 0;
+}
+
+/* The picked files, in order, each with Naik, Turun and Hapus. */
+.files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.files:empty {
+  display: none;
+}
+
+.files li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--border);
+}
+
+.files li:last-child {
+  border-bottom: 1px solid var(--border);
+}
+
+.file-text {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.file-name {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.file-meta {
+  display: block;
+  font-size: var(--text-small);
+}
+
+.file-actions,
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+/* Choices: radio buttons and the "skip the cover" checkbox, 44 px rows. */
+.choices {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choices legend {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  font-weight: 600;
+}
+
+.choice,
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+}
+
+.check {
+  align-items: flex-start;
+}
+
+.check input {
+  margin: var(--space-3) 0 0;
+}
+
+.choice input,
+.check input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--primary);
+}
+
+.choice label,
+.check label {
+  cursor: pointer;
+}
+
+.check label {
+  display: block;
+  min-height: 44px;
+  padding: var(--space-2) 0 0;
+}
+
+.range-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.range {
+  flex: 1;
+  min-height: 44px;
+  accent-color: var(--primary);
+}
+
+.range-row output {
+  min-width: 3rem;
+  font-weight: 600;
+}
+
+/* ---------- "Atur halaman": page cards ---------- */
+.pages {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.page {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  cursor: grab;
+}
+
+.page-removed {
+  border-style: dashed;
+  background: var(--surface-alt);
+}
+
+.page-removed .thumb {
+  opacity: 0.4;
+}
+
+.page-name,
+.page-note {
+  margin: 0;
+  font-size: var(--text-small);
+}
+
+.page-name {
+  font-weight: 600;
+}
+
+/* Page pictures are drawn by pdf.js on white paper, in both themes. */
+.thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+}
+
+.thumb canvas {
+  max-width: 100%;
+  max-height: 100%;
+  border: 1px solid var(--border);
+  transition: transform var(--motion-fast);
+}
+
+/* ---------- "Tanda tangan": the drawing pad and the page preview ---------- */
+.pad-label {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* The pad and the drawing are white paper with dark ink in both themes
+   (web/tools.js paints them), like the PDF page it goes on. */
+.pad {
+  display: block;
+  width: 100%;
+  height: 12rem;
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.place {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.place[hidden] {
+  display: none;
+}
+
+.preview {
+  display: block;
+  width: 100%;
+  max-width: 600px;
+  height: auto;
+  margin: 0 auto;
+  border: 1px solid var(--border);
+  touch-action: none;
+}
+
+.nudge {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+@media (min-width: 480px) {
+  .nudge {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ---------- the result ---------- */
+.result {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.result[hidden] {
+  display: none;
+}
+
+.result-name {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 479px) {
+  .tool-body .actions .btn {
+    width: 100%;
+  }
+}
