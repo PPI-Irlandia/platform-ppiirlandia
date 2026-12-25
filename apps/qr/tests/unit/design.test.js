@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 
 import { FONT_FILES, ICON_FILES, LOGO_SHA256, checkAssets, checkCss, loadAssets, parseSums } from '../../server/assets.js';
+import { BRAND_FILES } from '../../server/brand.js';
 
 const UI = new URL('../../../../assets/ui/', import.meta.url);
 const BRAND = new URL('../../../../assets/brand/', import.meta.url);
@@ -339,13 +340,12 @@ test('messages and field errors carry an icon and words, not colour alone', () =
   assert.match(mainJs, /h\('span', \{ class: 'icon icon-danger', 'aria-hidden': 'true' \}\), h\('span', \{\}, text\)/);
   assert.match(mainJs, /setAttribute\('aria-invalid', text \? 'true' : 'false'\)/, 'danger border from .input[aria-invalid]');
   // Gate messages: errors are danger alerts; "no access" a warning; "session
-  // ended" information; each with its icon. Loading shows a spinner.
+  // ended" information; each with its icon. Loading shows the logo loader.
   assert.match(mainJs, /kind = role === 'alert' \? 'danger' : ''/);
   assert.match(mainJs, /class: `alert alert-\$\{kind\}`, role \},\s*h\('span', \{ class: `icon icon-\$\{kind\}`, 'aria-hidden': 'true' \}\)/);
   assert.match(mainJs, /gate\(MESSAGES\.denied, \{ kind: 'warning', back: true \}\)/);
   assert.match(mainJs, /gate\(message, \{ kind: 'info', signIn: true \}\)/);
   for (const kind of ['danger', 'warning', 'info']) assert.match(ppiCss, new RegExp(`\\.icon-${kind} \\{`), kind);
-  assert.match(appCss, /\.gate > p\[role="status"\]::before \{[^}]*animation: ppi-spin/);
   assert.ok(html.includes('<section id="gate" class="gate"><p role="status">Memuat…</p></section>'));
 });
 
@@ -381,4 +381,52 @@ test('the QR preview stays dark on light in dark mode: its own white box, no rou
   assert.deepEqual(corner, [255, 255, 255, 255]);
   const dark = image.data.filter((v, i) => i % 4 === 0 && v === 0).length;
   assert.ok(dark > 0, 'dark modules on the white box');
+});
+
+// ---------------------------------------------------- loading animation --
+// "Memuat…" and "Sedang dimulai…" (web/style.css): the 10 PPI 8-bit logos take
+// turns in the middle of the page, one every 400 ms, and stand still with
+// reduced motion. The same check in every app (platform, QR, IT, shortlink,
+// tree).
+const LOADER = ['coral', 'tangerine', 'sunshine', 'lime', 'mint', 'teal', 'indigo', 'violet', 'magenta', 'pink'];
+function checkLoader(css, selector, served) {
+  const rule = (sel) => {
+    const at = css.indexOf(`\n${sel} {`);
+    assert.ok(at >= 0, `${sel} has a rule`);
+    return css.slice(at, css.indexOf('\n}', at));
+  };
+  const box = rule(selector);
+  for (const line of ['flex-direction: column;', 'align-items: center;', 'justify-content: center;', 'min-height: calc(100svh - 18rem);', 'text-align: center;']) {
+    assert.ok(box.includes(line), `${selector}: ${line}`);
+  }
+  const logo = rule(`${selector}::before`);
+  const urls = [...logo.matchAll(/url\("\/brand\/ppi-8bit-([a-z-]+)\.svg"\)/g)].map((m) => m[1]);
+  assert.deepEqual(urls, LOADER, 'the 10 logos (not sky-blue or transparent), in rainbow order');
+  for (const colour of LOADER) assert.ok(served(colour), `the server serves ppi-8bit-${colour}.svg`);
+  assert.match(logo, /width: 8rem;\s*height: 8rem;\s/, '128 px: at least 40 px high, 2 screen pixels per logo pixel');
+  assert.match(logo, /background-size: 8rem 8rem;/);
+  // Exactly one logo at "0 0" (in the box); the others outside it.
+  const shown = (positions) => {
+    const list = positions.split(',').map((p) => p.trim());
+    assert.equal(list.length, LOADER.length);
+    assert.equal(list.filter((p) => p === '0 0').length, 1, positions);
+    return list.indexOf('0 0');
+  };
+  assert.equal(shown(logo.match(/background-position: ([^;]+);/)[1]), 0, 'without animation (reduced motion) the coral logo shows');
+  assert.match(logo, /animation: ppi-logos 4s step-end infinite;/);
+  const at = css.indexOf('@keyframes ppi-logos {');
+  assert.ok(at >= 0, '@keyframes ppi-logos');
+  const steps = [...css.slice(at, css.indexOf('\n}', at)).matchAll(/(\d+)% \{ background-position: ([^;]+); \}/g)];
+  assert.deepEqual(steps.map((m) => Number(m[1])), [10, 20, 30, 40, 50, 60, 70, 80, 90]);
+  steps.forEach((m, i) => assert.equal(shown(m[2]), i + 1, `${m[1]}% shows ${LOADER[i + 1]}`));
+  // 4 s for 10 logos: 400 ms each, under 3 changes a second (WCAG 2.3.1).
+  assert.ok(4000 / LOADER.length > 1000 / 3);
+  assert.match(ppiCss, /@media \(prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ animation: none !important;/);
+}
+
+test('loading: the 10 logos take turns in the middle of the page', () => {
+  checkLoader(appCss, '.gate > p[role="status"]', (colour) => BRAND_FILES.includes(`ppi-8bit-${colour}`));
+  // Only "Memuat…" and "Sedang dimulai…" are plain status lines; every other
+  // gate message is an alert (kind), so no other message gets the logos.
+  assert.equal([...mainJs.matchAll(/gate\(MESSAGES\.(\w+)\)/g)].map((m) => m[1]).sort().join(), 'loading,loading,wakingUp,wakingUp');
 });

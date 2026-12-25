@@ -19,7 +19,8 @@ the checklist in section 10. The shared files are in
 - **Logos:** the official logo (`assets/brand/ppi-logo-main.svg`, unaltered,
   at least 40 px high, alt "PPI Irlandia") in every app header and on the
   Logto sign-in and register pages. The 8-bit set stays for app tiles, tree
-  avatars, placeholder tiles and favicons. No decoration (tape, stamps,
+  avatars, placeholder tiles, favicons and the loading animation (below).
+  No decoration (tape, stamps,
   patterns) until the board sends licensed SVGs.
 - **Light and dark mode:** a page follows the device's setting. The header
   button ("Mode gelap" / "Mode terang") lets the member choose; the choice is
@@ -55,6 +56,36 @@ script. They load `/ui/ppi.css` and set `data-theme="auto"` on `<html>`, so
 they follow the device's light or dark setting with CSS only. They have no
 theme button. The tree's public pages keep the member's 8-bit avatar and
 show a small official logo in the footer, linking to the platform.
+
+### Loading animation
+
+While an app loads ("Memuat…", and "Sedang dimulai…" when the QR app wakes
+up), the 10 coloured 8-bit logos (coral, tangerine, sunshine, lime, mint,
+teal, indigo, violet, magenta, pink; not sky-blue or transparent) take turns
+above the words, in the middle of the screen. It is used on the platform
+dashboard and account pages, the QR app, the link shortener, the tree editor
+and the IT panel. Button spinners ("Menyimpan…" and so on) stay as they are.
+
+- **CSS, not a GIF.** One `::before` box has the 10 original files from
+  `assets/brand` as background layers, and `@keyframes ppi-logos` shows one
+  layer at a time. The files stay unaltered (the guideline forbids redrawing
+  or re-exporting the logo), stay sharp at any screen density, and the
+  animation can stop for reduced motion, which a GIF cannot.
+- **128 px** (2 screen pixels per logo pixel), **400 ms per colour**, a full
+  round in 4 s: under 3 changes a second (WCAG 2.3.1).
+- **Reduced motion:** the rule in `ppi.css` stops every animation, so the
+  coral logo stays still.
+- **Middle of the screen:** the status line is a centred column at least
+  `100svh - 18rem` high (the visible screen, with a phone's address bar
+  shown, minus room for the header and footer), so nothing scrolls at 360 px.
+  The IT panel and tree editor hide their gate card while loading.
+- Each app serves the 10 files at `/brand/ppi-8bit-<colour>.svg` from its
+  fixed list (`img-src 'self'` already allows them). The IT panel and the link
+  shortener copy them since this change; their design tests check the CSS,
+  the files and the timing.
+
+Screenshots and a preview GIF (made from the CSS, for the PR only):
+[`docs/design/screenshots/pr4/loading/`](design/screenshots/pr4/loading/).
 
 ### 2FAuth
 

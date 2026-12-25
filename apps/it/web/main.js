@@ -150,7 +150,7 @@ function showGate(kind) {
   const gate = byId('gate');
   gate.hidden = false;
   const parts = [];
-  if (kind === 'loading') parts.push(h('p', { role: 'status' }, MESSAGES.loading));
+  if (kind === 'loading') parts.push(h('p', { role: 'status', 'data-kind': 'loading' }, MESSAGES.loading));
   if (kind === 'signedOut') parts.push(h('button', { type: 'button', class: 'btn', onclick: () => signIn().catch(() => showGate('error')) }, MESSAGES.signIn));
   if (kind === 'sessionEnded') {
     parts.push(h('p', { role: 'status' }, MESSAGES.sessionEnded));

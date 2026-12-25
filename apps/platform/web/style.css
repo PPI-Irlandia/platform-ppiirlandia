@@ -42,7 +42,7 @@ main.container {
   margin: 0 0 var(--space-4);
 }
 
-/* The status line (web/common.js statusKind): a spinner while loading, an
+/* The status line (web/common.js statusKind): the logo loader while loading, an
    alert with an icon and words for information and errors. */
 #status[data-kind] {
   display: flex;
@@ -58,12 +58,65 @@ main.container {
   margin-block-start: var(--space-1);
 }
 
+/* "Memuat…" and "Sedang dimulai…": the 10 PPI 8-bit logos (the original
+   files in assets/brand, unaltered) take turns above the words, in the
+   middle of the screen. 128 px: 2 screen pixels per logo pixel, so the pixel
+   art stays sharp. A new colour every 400 ms, under 3 changes a second
+   (WCAG 2.3.1). With reduced motion ppi.css stops the animation, and the
+   coral logo stays still. The height leaves room for the header and footer
+   (svh: the phone's screen with its address bar shown). */
+#status[data-kind="loading"] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  width: 100%;
+  min-height: calc(100vh - 18rem);
+  min-height: calc(100svh - 18rem);
+  margin: 0;
+  text-align: center;
+}
+
 #status[data-kind="loading"]::before {
-  box-sizing: border-box;
-  border: 2px solid var(--text);
-  border-inline-end-color: transparent;
-  border-radius: var(--radius-full);
-  animation: ppi-spin 800ms linear infinite;
+  content: "";
+  flex: none;
+  width: 8rem;
+  height: 8rem;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  -webkit-mask: none;
+  mask: none;
+  background-color: transparent;
+  background-image:
+    url("/brand/ppi-8bit-coral.svg"),
+    url("/brand/ppi-8bit-tangerine.svg"),
+    url("/brand/ppi-8bit-sunshine.svg"),
+    url("/brand/ppi-8bit-lime.svg"),
+    url("/brand/ppi-8bit-mint.svg"),
+    url("/brand/ppi-8bit-teal.svg"),
+    url("/brand/ppi-8bit-indigo.svg"),
+    url("/brand/ppi-8bit-violet.svg"),
+    url("/brand/ppi-8bit-magenta.svg"),
+    url("/brand/ppi-8bit-pink.svg");
+  background-repeat: no-repeat;
+  background-size: 8rem 8rem;
+  background-position: 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem;
+  animation: ppi-logos 4s step-end infinite;
+}
+
+/* One step per logo: the logo in turn at 0 0, the others out of the box. */
+@keyframes ppi-logos {
+  10% { background-position: 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  20% { background-position: 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  30% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  40% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  50% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  60% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem; }
+  70% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem; }
+  80% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem; }
+  90% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0; }
 }
 
 #status[data-kind="info"],

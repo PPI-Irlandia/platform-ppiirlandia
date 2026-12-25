@@ -6,6 +6,8 @@
 //   /ui/fonts/<name>.woff2           self-hosted fonts (FONT_FILES)
 //   /ui/icons/<name>.svg             interface icons, Lucide (ICON_FILES)
 //   /brand/ppi-logo-main.svg         the official logo, in the page header
+//   /brand/ppi-8bit-<colour>.svg     the 10 logos of the loading animation
+//                                    (LOADER_COLOURS, web/style.css)
 //
 // They come from assets/ui/ and assets/brand/ at the repo root: in the image
 // the Dockerfile copies them to /assets/ui/ and /assets/brand/, the same
@@ -29,6 +31,13 @@ export const ICON_FILES = Object.freeze([
   'sun', 'moon', 'info', 'circle-check', 'triangle-alert', 'circle-x', 'x',
 ]);
 
+/** The 10 PPI 8-bit logos that take turns while a page loads (web/style.css):
+ * the platform's tile colours, not sky-blue (the favicon) or transparent.
+ * The files stay unaltered; each must be a plain SVG (shapes only). */
+export const LOADER_COLOURS = Object.freeze([
+  'coral', 'tangerine', 'sunshine', 'lime', 'mint', 'teal', 'indigo', 'violet', 'magenta', 'pink',
+]);
+
 /** The official logo (context/brand/ppi-logo-main.svg), unaltered. */
 export const LOGO_FILE = 'ppi-logo-main.svg';
 export const LOGO_PATH = `/brand/${LOGO_FILE}`;
@@ -39,6 +48,7 @@ export const LOGO_SHA256 = 'e1dd0c715436922435a5dbc2583bcdbebb83369dd2236b590c73
 export const LOGO_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
 
 const MAX_ICON_BYTES = 4_000;
+const MAX_LOGO_BYTES = 40_000;
 const CSS = 'text/css; charset=utf-8';
 const JS = 'text/javascript; charset=utf-8';
 const SVG = 'image/svg+xml';
@@ -111,6 +121,16 @@ export function checkAssets(readUi, readBrand) {
       throw new Error(`icon ${name}.svg must be a plain SVG under ${MAX_ICON_BYTES} bytes without scripts or external references`);
     }
     add(`/ui/icons/${name}.svg`, SVG, body, LONG);
+  }
+
+  for (const colour of LOADER_COLOURS) {
+    const file = `ppi-8bit-${colour}.svg`;
+    const body = read(readBrand, 'assets/brand', file);
+    const text = body.toString('utf8');
+    if (body.length > MAX_LOGO_BYTES || !/^\s*<svg[\s>]/.test(text) || UNSAFE_SVG.test(text)) {
+      throw new Error(`${file} must be a plain SVG under ${MAX_LOGO_BYTES} bytes without scripts or external references`);
+    }
+    add(`/brand/${file}`, SVG, body, LONG);
   }
 
   const logo = read(readBrand, 'assets/brand', LOGO_FILE);

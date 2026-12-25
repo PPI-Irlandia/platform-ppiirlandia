@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
 
-import { FONT_FILES, ICON_FILES, LOGO_SHA256, checkAssets, checkCss, loadAssets, parseSums } from '../../server/assets.js';
+import { FONT_FILES, ICON_FILES, LOADER_COLOURS, LOGO_SHA256, checkAssets, checkCss, loadAssets, parseSums } from '../../server/assets.js';
 
 const UI = new URL('../../../../assets/ui/', import.meta.url);
 const BRAND = new URL('../../../../assets/brand/', import.meta.url);
@@ -50,7 +50,7 @@ test('ppi.css declares only the fonts in use, self-hosted, with font-display swa
 
 test('the server loads every foundation file and refuses changed or missing ones', () => {
   const assets = loadAssets(UI, BRAND);
-  assert.equal(assets.size, 2 + FONT_FILES.length + ICON_FILES.length + 1);
+  assert.equal(assets.size, 2 + FONT_FILES.length + ICON_FILES.length + LOADER_COLOURS.length + 1);
   const readUi = (path) => readFileSync(new URL(path, UI));
   const readBrand = (name) => readFileSync(new URL(name, BRAND));
   const changed = (target, body) => (path) => (path === target ? Buffer.from(body) : readUi(path));
@@ -59,6 +59,12 @@ test('the server loads every foundation file and refuses changed or missing ones
   assert.throws(() => checkAssets(changed('icons/sun.svg', '<svg onload="alert(1)"></svg>'), readBrand), /icon sun\.svg/);
   assert.throws(() => checkAssets(changed('ppi.css', '@import "https://fonts.example.com/x.css";'), readBrand), /@import/);
   assert.throws(() => checkAssets(readUi, (name) => Buffer.from(`${readBrand(name)}<!-- changed -->`)), /official logo/);
+  // The loading logos: plain SVG shapes only, and none may be missing.
+  const logo = (body) => (name) => (name === 'ppi-8bit-teal.svg' ? Buffer.from(body) : readBrand(name));
+  for (const bad of ['<svg><script>alert(1)</script></svg>', '<svg onload="alert(1)"></svg>', '<svg><image href="https://example.com/x.png"/></svg>', '<html></html>', `<svg>${'x'.repeat(40_000)}</svg>`]) {
+    assert.throws(() => checkAssets(readUi, logo(bad)), /ppi-8bit-teal\.svg must be a plain SVG/, bad.slice(0, 40));
+  }
+  assert.throws(() => checkAssets(readUi, (name) => { if (name === 'ppi-8bit-pink.svg') throw new Error('ENOENT'); return readBrand(name); }), /ppi-8bit-pink\.svg is missing/);
   assert.throws(() => checkAssets((path) => { if (path === 'theme.js') throw new Error('ENOENT'); return readUi(path); }, readBrand), /theme\.js is missing/);
 });
 
@@ -352,4 +358,52 @@ test('the status icons pass 3:1 on the message surface in both themes', () => {
       }
     }
   }
+});
+
+// ---------------------------------------------------- loading animation --
+// "Memuat…" and "Sedang dimulai…" (web/style.css): the 10 PPI 8-bit logos take
+// turns in the middle of the page, one every 400 ms, and stand still with
+// reduced motion. The same check in every app (platform, QR, IT, shortlink,
+// tree).
+const LOADER = ['coral', 'tangerine', 'sunshine', 'lime', 'mint', 'teal', 'indigo', 'violet', 'magenta', 'pink'];
+function checkLoader(css, selector, served) {
+  const rule = (sel) => {
+    const at = css.indexOf(`\n${sel} {`);
+    assert.ok(at >= 0, `${sel} has a rule`);
+    return css.slice(at, css.indexOf('\n}', at));
+  };
+  const box = rule(selector);
+  for (const line of ['flex-direction: column;', 'align-items: center;', 'justify-content: center;', 'min-height: calc(100svh - 18rem);', 'text-align: center;']) {
+    assert.ok(box.includes(line), `${selector}: ${line}`);
+  }
+  const logo = rule(`${selector}::before`);
+  const urls = [...logo.matchAll(/url\("\/brand\/ppi-8bit-([a-z-]+)\.svg"\)/g)].map((m) => m[1]);
+  assert.deepEqual(urls, LOADER, 'the 10 logos (not sky-blue or transparent), in rainbow order');
+  for (const colour of LOADER) assert.ok(served(colour), `the server serves ppi-8bit-${colour}.svg`);
+  assert.match(logo, /width: 8rem;\s*height: 8rem;\s/, '128 px: at least 40 px high, 2 screen pixels per logo pixel');
+  assert.match(logo, /background-size: 8rem 8rem;/);
+  // Exactly one logo at "0 0" (in the box); the others outside it.
+  const shown = (positions) => {
+    const list = positions.split(',').map((p) => p.trim());
+    assert.equal(list.length, LOADER.length);
+    assert.equal(list.filter((p) => p === '0 0').length, 1, positions);
+    return list.indexOf('0 0');
+  };
+  assert.equal(shown(logo.match(/background-position: ([^;]+);/)[1]), 0, 'without animation (reduced motion) the coral logo shows');
+  assert.match(logo, /animation: ppi-logos 4s step-end infinite;/);
+  const at = css.indexOf('@keyframes ppi-logos {');
+  assert.ok(at >= 0, '@keyframes ppi-logos');
+  const steps = [...css.slice(at, css.indexOf('\n}', at)).matchAll(/(\d+)% \{ background-position: ([^;]+); \}/g)];
+  assert.deepEqual(steps.map((m) => Number(m[1])), [10, 20, 30, 40, 50, 60, 70, 80, 90]);
+  steps.forEach((m, i) => assert.equal(shown(m[2]), i + 1, `${m[1]}% shows ${LOADER[i + 1]}`));
+  // 4 s for 10 logos: 400 ms each, under 3 changes a second (WCAG 2.3.1).
+  assert.ok(4000 / LOADER.length > 1000 / 3);
+  assert.match(ppiCss, /@media \(prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ animation: none !important;/);
+}
+
+test('loading: the 10 logos take turns in the middle of the page, without the gate card', () => {
+  checkLoader(appCss, '.gate > p[data-kind="loading"]', (colour) => LOADER_COLOURS.includes(colour));
+  assert.match(appCss, /\.gate:has\(> \[data-kind="loading"\]\) \{\s*margin-block: 0;\s*padding-block: 0;\s*border-color: transparent;\s*background: none;\s*\}/);
+  assert.ok(html.includes('<section id="gate" class="gate"><p role="status" data-kind="loading">Memuat…</p></section>'));
+  assert.ok(mainJs.includes("if (kind === 'loading') parts.push(h('p', { role: 'status', 'data-kind': 'loading' }, MESSAGES.loading));"));
 });

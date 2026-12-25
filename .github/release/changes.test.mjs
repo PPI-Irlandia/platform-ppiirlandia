@@ -87,7 +87,8 @@ test('shared files pick every app that copies them', () => {
   assert.deepEqual(picked(['apps/sso/docs/institutions.json']), ['it', 'platform']);
   assert.deepEqual(picked(['assets/brand/ppi-8bit-sky-blue.svg']), ['2fauth', 'it', 'platform', 'qr', 'shortlink', 'sso', 'tree']);
   assert.deepEqual(picked(['assets/brand/ppi-8bit-red.svg']), ['platform', 'qr']);
-  assert.deepEqual(picked(['assets/brand/ppi-8bit-coral.svg']), ['platform', 'qr', 'tree']);
+  assert.deepEqual(picked(['assets/brand/ppi-8bit-coral.svg']), ['it', 'platform', 'qr', 'shortlink', 'tree']);
+  assert.deepEqual(picked(['assets/brand/ppi-8bit-transparent.svg']), ['platform', 'qr']);
   assert.deepEqual(picked(['assets/brand/ppi-logo-main.svg']), ['2fauth', 'it', 'platform', 'qr', 'shortlink', 'sso', 'tree']);
   assert.deepEqual(picked(['assets/ui/ppi.css']), ['it', 'platform', 'qr', 'shortlink', 'tree']);
   assert.deepEqual(picked(['assets/ui/theme.js']), ['it', 'platform', 'qr', 'shortlink', 'tree']);
