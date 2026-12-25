@@ -52,8 +52,8 @@ favicons.
 ## Using it in an app
 
 1. The Dockerfile copies this folder in (build context `ui=assets/ui`), and
-   `.github/release/changes.mjs` lists `assets/ui/**` for the app, so a
-   change here redeploys it.
+   the app's entry in `.github/release/changes.mjs` lists the files it
+   copies, so a change here redeploys it.
 2. The server serves it at `/ui/…` from the app's own domain and adds
    `font-src 'self'` to its CSP. Nothing else in the CSP changes.
 3. Each page's `<head>`:
