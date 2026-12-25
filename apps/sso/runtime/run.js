@@ -16,7 +16,7 @@
 //    the admin console there, around IAP. It also keeps only the last
 //    X-Forwarded-For entry (the one Cloud Run adds). The core service also refuses
 //    requests addressed to the admin host, and serves the privacy notice page
-//    and the PPI logo of the sign-in page.
+//    and the sign-in page's logos and fonts.
 //    The admin service answers only requests addressed to the admin host.
 // 4. Filters Logto's output before it reaches Cloud Logging: drops the
 //    per-request lines (URLs can hold email addresses), masks email addresses
@@ -31,6 +31,7 @@
 'use strict';
 
 const http = require('node:http');
+const { createHash } = require('node:crypto');
 const querystring = require('node:querystring');
 const { spawn } = require('node:child_process');
 
@@ -202,6 +203,43 @@ const brandLogo = (env) => {
   return /^\s*<svg[\s>]/.test(svg) && !UNSAFE_SVG.test(svg) ? svg : '';
 };
 const logo = brandLogo(process.env);
+
+// The sign-in page's official logo (assets/brand/ppi-logo-main.svg) and fonts
+// (assets/ui/fonts). render_env.sh puts each file in settings as base64, in
+// parts of at most 30,000 characters: <NAME>_1, <NAME>_2 and so on (Cloud Run
+// allows 32 KiB per setting). Each is served only if its SHA-256 is the one
+// pinned here (assets/ui/fonts/SHA256SUMS), so no unchecked file is served.
+// The logo has its own <style> and gradients, which UNSAFE_SVG above would
+// refuse: the pinned hash stands in for that check.
+// Fail-safe: a file whose parts are missing, not base64 or not the pinned
+// file is left out (404; the page falls back to system fonts or shows no
+// logo) with one log line naming it. It never stops Logto from starting.
+const PINNED = {
+  '/ppi/brand/ppi-logo-main.svg': ['PPI_BRAND_LOGO_MAIN', 'image/svg+xml', 'e1dd0c715436922435a5dbc2583bcdbebb83369dd2236b590c731838debf7fca'],
+  '/ppi/fonts/dm-sans-700.woff2': ['PPI_FONT_DM_SANS_700', 'font/woff2', '35c5efa0e5daa52ee5c6500f5be354bf751fb65c4e49e1d6806c6eb5883e8fe9'],
+  '/ppi/fonts/dm-sans-800.woff2': ['PPI_FONT_DM_SANS_800', 'font/woff2', '094c859b70f10e1e010d293381f5cd032ef9929380e2dca97d12a574c2ef5c0a'],
+  '/ppi/fonts/inter-400.woff2': ['PPI_FONT_INTER_400', 'font/woff2', '8909904ab6c872eb994093482a88a28eca2cd95912d7b6fecd72103b0dc07edc'],
+  '/ppi/fonts/inter-600.woff2': ['PPI_FONT_INTER_600', 'font/woff2', 'f9a06e79cd3a2a20951c0f0e28f66dd0e6d3fda73911d640a2125c8fcb78f21a'],
+};
+const pinnedFiles = (env) => {
+  const files = new Map();
+  for (const [path, [name, type, sha]] of Object.entries(PINNED)) {
+    try {
+      let text = '';
+      for (let i = 1; env[`${name}_${i}`]; i += 1) text += env[`${name}_${i}`];
+      text = text.replace(/\s+/g, '');
+      if (!text) throw new Error('missing');
+      if (text.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(text)) throw new Error('not base64');
+      const body = Buffer.from(text, 'base64');
+      if (createHash('sha256').update(body).digest('hex') !== sha) throw new Error('not the pinned file');
+      files.set(path, { type, body });
+    } catch (error) {
+      process.stderr.write(`ppi-run: ${name} ${error.message}, ${path} not served\n`);
+    }
+  }
+  return files;
+};
+const pinned = role === 'core' ? pinnedFiles(process.env) : new Map();
 
 // Hop-by-hop headers belong to one connection, not the request.
 const HOP_BY_HOP = ['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'te', 'trailer', 'upgrade', 'proxy-authorization', 'proxy-authenticate'];
@@ -477,16 +515,18 @@ const sendPrivacy = (req, res, html) => {
   res.end(req.method === 'HEAD' ? undefined : html);
 };
 
-const sendLogo = (req, res) => {
+// Logos for an hour; fonts (which change only with a new pinned hash) for
+// 30 days.
+const sendFile = (req, res, type, body) => {
   res.writeHead(200, {
-    'content-type': 'image/svg+xml',
+    'content-type': type,
     'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     'strict-transport-security': 'max-age=31536000; includeSubDomains',
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
-    'cache-control': 'public, max-age=3600',
+    'cache-control': `public, max-age=${type === 'font/woff2' ? 2592000 : 3600}`,
   });
-  res.end(req.method === 'HEAD' ? undefined : logo);
+  res.end(req.method === 'HEAD' ? undefined : body);
 };
 
 const agent = new http.Agent({ keepAlive: true });
@@ -503,8 +543,10 @@ const handle = (req, res) => {
       if (req.method === 'GET' || req.method === 'HEAD') return sendPrivacy(req, res, html);
       return sendPlain(res, 405, 'Method not allowed');
     }
-    if (logo && path === BRAND_PATH) {
-      if (req.method === 'GET' || req.method === 'HEAD') return sendLogo(req, res);
+    const file = path === BRAND_PATH ? logo && { type: 'image/svg+xml', body: logo } : pinned.get(path);
+    if (!file && Object.hasOwn(PINNED, path)) return sendPlain(res, 404, 'Not found');
+    if (file) {
+      if (req.method === 'GET' || req.method === 'HEAD') return sendFile(req, res, file.type, file.body);
       return sendPlain(res, 405, 'Method not allowed');
     }
   }
@@ -588,7 +630,7 @@ const main = async () => {
 if (process.env.PPI_RUN_TEST === '1') {
   // Unit tests (tests/test_runjs.js) load the helpers without starting anything.
   module.exports = {
-    cleanLine, requestHeaders, responseHeaders, hostName, handle, newestVersion, privacyPages, PRIVACY_BANNER, brandLogo, BRAND_PATH,
+    cleanLine, requestHeaders, responseHeaders, hostName, handle, newestVersion, privacyPages, PRIVACY_BANNER, brandLogo, BRAND_PATH, pinnedFiles, PINNED,
     scanJson, bracketDepth, valueTooDeep, paramsTooDeep, headersTooDeep, bodyKind, plainBytes,
     MAX_DEPTH, JSON_LIMIT, FORM_LIMIT, LOGTO_PORT,
   };

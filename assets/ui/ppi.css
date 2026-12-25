@@ -1,0 +1,269 @@
+/*
+ * PPI Irlandia design foundation, shared by the apps (assets/ui/README.md).
+ *
+ * Source: the board's App and Website Design Guideline (2026-12-25).
+ * The tokens below are section 9.1, copied exactly. This is the ONLY file
+ * with colour values: app stylesheets use the var(--…) names
+ * (tests check it).
+ *
+ * Fonts are self-hosted (fonts/, OFL-1.1): never Google Fonts or a CDN.
+ * Each app serves this folder from its own domain at /ui/.
+ */
+
+/* ---------- fonts (only the weights in use) ---------- */
+@font-face { font-family: "DM Sans"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/dm-sans-700.woff2") format("woff2"); }
+@font-face { font-family: "DM Sans"; font-style: normal; font-weight: 800; font-display: swap; src: url("fonts/dm-sans-800.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/inter-400.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/inter-600.woff2") format("woff2"); }
+@font-face { font-family: "Courier Prime"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/courier-prime-400.woff2") format("woff2"); }
+@font-face { font-family: "Courier Prime"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/courier-prime-700.woff2") format("woff2"); }
+
+/* ---------- tokens: guideline section 9.1 ---------- */
+:root {
+  color-scheme: light;
+
+  /* colour roles */
+  --bg: #FFEFE0;
+  --surface: #FFFAF5;
+  --surface-alt: #F7E3CF;
+  --text: #453000;
+  --primary: #344A00;
+  --primary-hover: #263600;
+  --on-primary: #FFEFE0;
+  --accent: #C28700;
+  --border: #DBAA79;
+  --border-strong: #626D47;
+  --focus: #344A00;
+  --success: #1E7062;
+  --warning: #C28700;
+  --info: #397F8B;
+  --danger: #A9362D;
+  --on-danger: #FFEFE0;
+
+  /* content types: same in light and dark */
+  --event-bg: #344A00;   --event-text: #E8F0D7;   --event-badge: #CFD68D;
+  --info-bg: #1C3A42;    --info-text: #D9ECF2;    --info-badge: #B6C9D0;
+  --report-bg: #E5C160;  --report-text: #453000;  --report-badge: #E5C160;
+  --badge-text: #453000;
+
+  /* type */
+  --font-header: "DM Sans", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, sans-serif;
+  --font-label: "Courier Prime", ui-monospace, monospace;
+  --text-display: clamp(2.5rem, 1.75rem + 3.3vw, 4rem);
+  --text-h1: clamp(2rem, 1.5rem + 2.2vw, 3rem);
+  --text-h2: clamp(1.625rem, 1.3rem + 1.4vw, 2.25rem);
+  --text-h3: clamp(1.3125rem, 1.2rem + 0.4vw, 1.5rem);
+  --text-body-lg: clamp(1.125rem, 1.06rem + 0.28vw, 1.25rem);
+  --text-body: 1rem;
+  --text-small: 0.875rem;
+
+  /* space, shape, motion */
+  --space-1: 4px;   --space-2: 8px;   --space-3: 12px;
+  --space-4: 16px;  --space-5: 24px;  --space-6: 32px;
+  --space-7: 48px;  --space-8: 64px;  --space-9: 96px;
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-dialog: 16px;
+  --radius-full: 999px;
+  --shadow-float: 0 8px 24px rgb(69 48 0 / 0.16);
+  --motion-fast: 150ms ease-out;
+  --motion-base: 250ms ease-out;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1F1D15;
+  --surface: #2C2A1F;
+  --surface-alt: #3E3A2C;
+  --text: #FFEFE0;
+  --primary: #E5C160;
+  --primary-hover: #DEC24A;
+  --on-primary: #453000;
+  --border: #626D47;
+  --border-strong: #92A66D;
+  --focus: #E5C160;
+  --success: #92A66D;
+  --warning: #E5C160;
+  --info: #B6C9D0;
+  --danger: #E58A7F;
+  --on-danger: #1F1D15;
+  --shadow-float: 0 8px 24px rgb(0 0 0 / 0.5);
+}
+
+/* Pages without JavaScript (tree public pages) mark <html data-theme="auto">
+   and follow the device only. */
+@media (prefers-color-scheme: dark) {
+  [data-theme="auto"] {
+    color-scheme: dark;
+    --bg: #1F1D15;
+    --surface: #2C2A1F;
+    --surface-alt: #3E3A2C;
+    --text: #FFEFE0;
+    --primary: #E5C160;
+    --primary-hover: #DEC24A;
+    --on-primary: #453000;
+    --border: #626D47;
+    --border-strong: #92A66D;
+    --focus: #E5C160;
+    --success: #92A66D;
+    --warning: #E5C160;
+    --info: #B6C9D0;
+    --danger: #E58A7F;
+    --on-danger: #1F1D15;
+    --shadow-float: 0 8px 24px rgb(0 0 0 / 0.5);
+  }
+}
+
+/* ---------- base ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 var(--text-body)/1.6 var(--font-body);
+}
+h1, h2, h3 { font-family: var(--font-header); text-wrap: balance; margin: 0 0 var(--space-4); }
+h1 { font-size: var(--text-h1); font-weight: 800; line-height: 1.1; }
+h2 { font-size: var(--text-h2); font-weight: 700; line-height: 1.2; }
+h3 { font-size: var(--text-h3); font-weight: 700; line-height: 1.3; }
+a  { color: inherit; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+[hidden] { display: none !important; }
+small, .small { font-size: var(--text-small); line-height: 1.5; }
+.label { font: 700 var(--text-small)/1.4 var(--font-label); }
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* ---------- layout ---------- */
+.container { width: 100%; max-width: 1200px; margin: 0 auto; padding: 0 var(--space-4); }
+@media (min-width: 640px) { .container { padding: 0 var(--space-6); } }
+@media (min-width: 1024px) { .container { padding: 0 var(--space-8); } }
+
+/* App header: official logo on the left, at least 40 px high, linked home. */
+.site-header { background: var(--surface); border-block-end: 1px solid var(--border); }
+.site-header .container {
+  display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;
+  min-height: 64px; padding-block: var(--space-3);
+}
+.site-header .brand { display: inline-flex; align-items: center; gap: var(--space-3); text-decoration: none; min-height: 44px; }
+.site-header .brand img { display: block; height: 40px; width: auto; }
+.site-header .app-name { font: 700 var(--text-h3)/1.3 var(--font-header); margin: 0; }
+.site-header nav { display: flex; align-items: center; gap: var(--space-2); margin-inline-start: auto; flex-wrap: wrap; }
+
+/* ---------- icons (Lucide outline, icons/; drawn in currentColor) ---------- */
+.icon {
+  display: inline-block; flex: none; width: 20px; height: 20px;
+  background-color: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+.icon-sun { --icon: url("icons/sun.svg"); }
+.icon-moon { --icon: url("icons/moon.svg"); }
+.icon-info { --icon: url("icons/info.svg"); }
+.icon-success { --icon: url("icons/circle-check.svg"); }
+.icon-warning { --icon: url("icons/triangle-alert.svg"); }
+.icon-danger { --icon: url("icons/circle-x.svg"); }
+.icon-close { --icon: url("icons/x.svg"); }
+
+/* ---------- buttons ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  box-sizing: border-box; min-height: 48px; padding: 0 var(--space-5);
+  border: 2px solid var(--primary); border-radius: var(--radius-control);
+  background: var(--primary); color: var(--on-primary);
+  font: 600 1rem/1.25 var(--font-body); text-decoration: none; cursor: pointer;
+  transition: background-color var(--motion-fast), border-color var(--motion-fast);
+}
+.btn:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+.btn:active { transform: translateY(1px); }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.btn:disabled:hover { background: var(--primary); border-color: var(--primary); }
+.btn-secondary { background: transparent; color: var(--text); }
+.btn-secondary:hover { background: var(--surface-alt); border-color: var(--primary); }
+.btn-secondary:disabled:hover { background: transparent; }
+.btn-tertiary {
+  min-height: 44px; padding: 0 var(--space-2); border-color: transparent; background: transparent; color: var(--text);
+  text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px;
+}
+.btn-tertiary:hover { background: var(--surface-alt); border-color: transparent; }
+.btn-danger { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
+.btn-danger:hover { background: var(--danger); border-color: var(--text); }
+/* Loading: same width, a spinner, no second tap (the script sets disabled). */
+.btn[aria-busy="true"] { position: relative; color: transparent; pointer-events: none; }
+.btn[aria-busy="true"]::after {
+  content: ""; position: absolute; width: 20px; height: 20px;
+  border: 2px solid var(--on-primary); border-inline-end-color: transparent; border-radius: var(--radius-full);
+  animation: ppi-spin 800ms linear infinite;
+}
+.btn-secondary[aria-busy="true"]::after, .btn-tertiary[aria-busy="true"]::after { border-color: var(--text); border-inline-end-color: transparent; }
+@keyframes ppi-spin { to { transform: rotate(360deg); } }
+
+/* Theme button (theme.js fills in the label and icon). */
+.theme-toggle { min-width: 44px; padding: 0 var(--space-3); }
+@media (max-width: 639px) { .theme-toggle .theme-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
+
+/* ---------- inputs ---------- */
+.field { display: grid; gap: var(--space-2); margin-block-end: var(--space-4); }
+.field > label { font-weight: 600; }
+.input {
+  box-sizing: border-box; width: 100%; min-height: 48px; padding: 0 var(--space-4);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-control);
+  background: var(--surface); color: var(--text); font: 400 1rem/1.25 var(--font-body);
+}
+.input:disabled { opacity: 0.5; cursor: not-allowed; }
+.input[aria-invalid="true"] { border: 2px solid var(--danger); }
+.field-error { display: flex; gap: var(--space-2); align-items: flex-start; margin: 0; font-size: var(--text-small); }
+.field-error .icon { color: var(--danger); margin-block-start: 2px; }
+
+/* ---------- cards ---------- */
+.card {
+  padding: var(--space-4); border: 1px solid var(--border);
+  border-radius: var(--radius-card); background: var(--surface);
+}
+@media (min-width: 640px) { .card { padding: var(--space-5); } }
+.card-accent { border-block-start: 4px solid var(--accent); }
+
+/* ---------- alerts: surface, 4 px status border, icon and words ---------- */
+.alert {
+  display: flex; gap: var(--space-3); align-items: flex-start;
+  padding: var(--space-4); border: 1px solid var(--border); border-inline-start: 4px solid var(--info);
+  border-radius: var(--radius-control); background: var(--surface); color: var(--text);
+}
+.alert > .icon { color: var(--info); margin-block-start: 2px; }
+.alert-success { border-inline-start-color: var(--success); }
+.alert-success > .icon { color: var(--success); }
+.alert-warning { border-inline-start-color: var(--warning); }
+.alert-warning > .icon { color: var(--warning); }
+.alert-danger { border-inline-start-color: var(--danger); }
+.alert-danger > .icon { color: var(--danger); }
+.alert p { margin: 0; }
+.alert .alert-body { flex: 1; min-width: 0; }
+
+/* ---------- badges ---------- */
+.badge {
+  display: inline-block; padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-full); color: var(--badge-text);
+  font: 700 var(--text-small)/1.4 var(--font-label);
+}
+.badge-event { background: var(--event-badge); }
+.badge-info { background: var(--info-badge); }
+.badge-report { background: var(--report-badge); }
+
+/* Full-width coloured sections. Buttons and focus adapt automatically. */
+.banner-event, .banner-info {
+  --primary: #E5C160; --primary-hover: #DEC24A; --on-primary: #453000; --focus: #E5C160;
+}
+.banner-event  { --text: #E8F0D7; --surface-alt: #263600; background: var(--event-bg); color: var(--text); }
+.banner-info   { --text: #D9ECF2; --surface-alt: #122A30; background: var(--info-bg); color: var(--text); }
+.banner-report {
+  --text: #453000; --primary: #344A00; --primary-hover: #263600; --on-primary: #FFEFE0;
+  --focus: #344A00; --surface-alt: #DEC24A;
+  background: var(--report-bg); color: var(--text); border-block-end: 8px solid var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

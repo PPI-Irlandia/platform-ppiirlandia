@@ -13,7 +13,8 @@ const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), '
 const ASSETS = new URL('../../../../assets/brand/', import.meta.url);
 
 test('10 placeholder colours: every logo but sky-blue and transparent', () => {
-  const all = readdirSync(ASSETS).filter((f) => f.endsWith('.svg')).map((f) => /^ppi-8bit-(.+)\.svg$/.exec(f)[1]);
+  // The 8-bit set; the official logo (ppi-logo-main.svg) is the page header's.
+  const all = readdirSync(ASSETS).filter((f) => f.startsWith('ppi-8bit-')).map((f) => /^ppi-8bit-(.+)\.svg$/.exec(f)[1]);
   assert.equal(all.length, 12);
   assert.deepEqual([...PLACEHOLDER_COLOURS].sort(), all.filter((c) => c !== 'sky-blue' && c !== 'transparent').sort());
   assert.equal(FAVICON, 'ppi-8bit-sky-blue');
@@ -53,7 +54,8 @@ test('placeholders are not links and say they are disabled', () => {
   assert.match(body, /setAttribute\('aria-disabled', 'true'\)/);
   assert.doesNotMatch(body, /createElement\('a'\)|href|tabIndex|addEventListener|onclick/);
   const css = read('web/style.css');
-  assert.match(css, /#apps \.placeholder \{[^}]*opacity: 0\.45;/);
+  // Disabled look of the design guideline (section 6): 50% opacity.
+  assert.match(css, /#apps \.placeholder \{[^}]*opacity: 0\.5;/);
   assert.match(css, /#apps \.placeholder \.name \{[^}]*font-style: italic;/);
 });
 
@@ -76,9 +78,10 @@ test('account pages link back to the platform; the dashboard tiles follow E1 and
   assert.ok(index.indexOf('id="e2"') < index.indexOf('id="apps"'), 'the tiles come after the messages');
 });
 
-test('every logo file in assets/brand is a plain SVG the server accepts', () => {
+test('every 8-bit logo file in assets/brand is a plain SVG the server accepts', () => {
   assert.equal(loadBrand(ASSETS).size, BRAND_FILES.length);
-  for (const file of readdirSync(ASSETS)) {
+  // The official logo is pinned by its SHA-256 instead (server/assets.js).
+  for (const file of readdirSync(ASSETS).filter((f) => f.startsWith('ppi-8bit-'))) {
     const svg = readFileSync(new URL(file, ASSETS), 'utf8');
     assert.doesNotMatch(svg, /<script|<foreignObject|\son[a-z]+=|href=|url\(|@import|<image/i, file);
   }

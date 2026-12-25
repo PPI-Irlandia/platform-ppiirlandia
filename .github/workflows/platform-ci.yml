@@ -11,6 +11,7 @@ on:
       - "apps/platform/**"
       - "apps/sso/docs/institutions.json"
       - "assets/brand/**"
+      - "assets/ui/**"
       - ".github/workflows/platform-*.yml"
       - "apps/sso/deploy/**"
       - "apps/sso/scripts/render_env.sh"

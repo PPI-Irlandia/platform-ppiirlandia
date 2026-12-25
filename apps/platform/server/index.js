@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 
 import { loadApps } from './apps.js';
+import { loadAssets } from './assets.js';
 import { loadBrand } from './brand.js';
 import { createVerifier } from './auth.js';
 import { logEvent, startServer } from './server.js';
@@ -15,11 +16,14 @@ let settings;
 let apps;
 let files;
 let brand;
+let assets;
 try {
   settings = loadSettings();
   apps = loadApps(new URL('config/apps.json', root), new URL('web/icons/', root));
   // assets/brand/ at the repo root; /assets/brand/ in the image.
   brand = loadBrand(new URL('../../assets/brand/', root));
+  // assets/ui/ (design foundation) and the official logo; /assets/ui/ in the image.
+  assets = loadAssets(new URL('../../assets/ui/', root), new URL('../../assets/brand/', root));
   files = {
     html: readFileSync(new URL('web/index.html', root)),
     css: readFileSync(new URL('web/style.css', root)),
@@ -34,7 +38,7 @@ try {
   process.exit(1);
 }
 
-const server = startServer({ settings, apps, verify: createVerifier(settings), files, brand });
+const server = startServer({ settings, apps, verify: createVerifier(settings), files, brand, assets });
 server.listen(settings.port, () => {
   logEvent('ready', { port: settings.port, apps: apps.length });
 });

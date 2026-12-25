@@ -9,6 +9,10 @@
 //      of the dashboard ends the QR app and the IT panel too.
 //   D  An app that gets no refresh token goes to Logto once, then shows its
 //      sign-in button (no loop).
+//   E  The design (docs/design.md): the dashboard and
+//      account pages at 360, 768 and 1280 px in light and dark, following the
+//      device, then the theme button remembering the choice. Screenshots go
+//      to $SCREENSHOTS (the CI run keeps them).
 //
 // Needs docker, Chrome and yq (or Python with PyYAML). Run through
 // tests/signin/run.sh, which builds the three app images first.
@@ -21,7 +25,8 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -642,5 +647,136 @@ test('D: without a refresh token the app goes to Logto once, then shows its butt
   } finally {
     await person.close();
     await mgmt('PATCH', `/applications/${id}`, { customClientMetadata: { ...customClientMetadata, alwaysIssueRefreshToken: true } });
+  }
+});
+
+// ------------------------------------------------------------------ design --
+
+const WIDTHS = [360, 768, 1280];
+const THEMES = ['light', 'dark'];
+// Tokens from assets/ui/ppi.css (design guideline 9.1), as Chrome reports them.
+const BG = { light: 'rgb(255, 239, 224)', dark: 'rgb(31, 29, 21)' };
+const FOCUS = { light: 'rgb(52, 74, 0)', dark: 'rgb(229, 193, 96)' };
+const THEME_LABEL = { light: 'Mode gelap', dark: 'Mode terang' }; // names the theme the button switches to
+
+/** What the checklist (guideline section 10) can measure in the page. */
+const MEASURE = `(async () => {
+  await document.fonts.ready;
+  const html = document.documentElement;
+  const logo = document.querySelector('.site-header img');
+  const label = document.querySelector('[data-theme-toggle] .theme-label');
+  return {
+    theme: html.dataset.theme,
+    bg: getComputedStyle(document.body).backgroundColor,
+    sideways: html.scrollWidth - window.innerWidth,
+    logo: logo && { src: new URL(logo.src).pathname, alt: logo.alt, height: logo.getBoundingClientRect().height, loaded: logo.complete && logo.naturalWidth > 0 },
+    toggle: label && label.textContent.trim(),
+    fonts: [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/["']/g, '') + ' ' + f.weight),
+  };
+})()`;
+
+/** The first element the Tab key reaches, and how its focus shows. */
+const FOCUSED = `(() => {
+  const el = document.activeElement;
+  if (!el || el === document.body) return null;
+  const style = getComputedStyle(el);
+  return { tag: el.tagName, style: style.outlineStyle, width: parseFloat(style.outlineWidth), color: style.outlineColor, visible: el.matches(':focus-visible') };
+})()`;
+
+/** Each width and theme: screenshot, then the measurable checks. */
+async function checkScreen(t, tab, name, dir) {
+  await tab.front();
+  for (const theme of THEMES) {
+    for (const width of WIDTHS) {
+      const where = `${name} ${width}px ${theme}`;
+      await tab.view(width, theme);
+      await sleep(400);
+      await tab.eval('document.activeElement && document.activeElement.blur(), window.scrollTo(0, 0), true');
+      await tab.screenshot(path.join(dir, `${name}-${width}-${theme}.png`));
+      const m = await tab.eval(MEASURE);
+      assert.equal(m.theme, theme, `${where}: follows the device setting`);
+      assert.equal(m.bg, BG[theme], `${where}: page background token`);
+      assert.ok(m.sideways <= 0, `${where}: ${m.sideways}px sideways scrolling`);
+      assert.ok(m.logo, `${where}: the official logo in the header`);
+      assert.equal(m.logo.src, '/brand/ppi-logo-main.svg', where);
+      assert.equal(m.logo.alt, 'PPI Irlandia', where);
+      assert.ok(m.logo.loaded, `${where}: the logo loads (CSP, route)`);
+      assert.ok(m.logo.height >= 40, `${where}: logo ${m.logo.height}px high, at least 40`);
+      assert.equal(m.toggle, THEME_LABEL[theme], `${where}: theme button label`);
+      for (const font of ['Inter 400', 'DM Sans 700']) {
+        assert.ok(m.fonts.includes(font), `${where}: ${font} loaded from /ui/fonts (loaded: ${m.fonts.join(', ')})`);
+      }
+      await tab.pressTab();
+      const f = await tab.eval(FOCUSED);
+      assert.ok(f, `${where}: the Tab key reaches the page`);
+      assert.ok(f.visible && f.style !== 'none' && f.width >= 2, `${where}: visible focus on ${f.tag} (${f.style} ${f.width}px)`);
+      assert.equal(f.color, FOCUS[theme], `${where}: focus ring colour token`);
+    }
+  }
+  t.diagnostic(`${name}: ${WIDTHS.length * THEMES.length} screenshots`);
+}
+
+test('E: design: dashboard and account pages at 360/768/1280 px in both themes; the theme button remembers the choice', { timeout: 20 * 60_000 }, async (t) => {
+  await createQrPermission();
+  const dir = process.env.SCREENSHOTS || mkdtempSync(path.join(tmpdir(), 'ppi-design-'));
+  mkdirSync(dir, { recursive: true });
+
+  // Two more made-up people: one with no role yet (dashboard message e1) and
+  // one who has answered nothing (the B1 form on the account pages).
+  const extra = {};
+  for (const [key, name, customData] of [['norole', 'Fake Mahasiswa Baru', S.users.studentA && await mgmt('GET', `/users/${S.users.studentA.id}/custom-data`)], ['newbie', 'Fake Mahasiswa Kosong', {}]]) {
+    const user = { username: `fake_${key}_${randomBytes(3).toString('hex')}`, password: randomBytes(18).toString('base64url') };
+    user.id = (await mgmt('POST', '/users', { username: user.username, password: user.password, name })).id;
+    await mgmt('PATCH', `/users/${user.id}/custom-data`, { customData });
+    S.users[key] = user;
+    extra[key] = user;
+  }
+
+  const screens = [
+    ['dashboard', 'studentA', `${PLATFORM}/`, PLATFORM_APPS],
+    ['dashboard-e1', 'norole', `${PLATFORM}/`, `${at(PLATFORM, '/')} && ${visible('e1')}`],
+    ['akun-b1', 'newbie', `${PLATFORM}/akun/`, `${at(PLATFORM, '/akun/')} && ${visible('b1')}`],
+    ['akun-pengaturan', 'studentA', `${PLATFORM}/akun/pengaturan`, `${at(PLATFORM, '/akun/pengaturan')} && ${visible('pengaturan')}`],
+  ];
+  const people = {};
+  try {
+    for (const [name, key, url, ready] of screens) {
+      let person = people[key];
+      if (!person) {
+        person = await S.browser.person();
+        people[key] = person;
+        const tab = await person.open(url);
+        await signInOnLogto(tab, key);
+        await tab.waitFor(ready, name);
+        await checkScreen(t, tab, name, dir);
+        await tab.close();
+        continue;
+      }
+      const tab = await person.open(url);
+      await tab.waitFor(ready, name);
+      await checkScreen(t, tab, name, dir);
+      await tab.close();
+    }
+
+    // The theme button: the device is light, the member picks dark; the
+    // choice stays after a reload (localStorage "ppi:theme", this device only).
+    const tab = await people.studentA.open(`${PLATFORM}/`);
+    await tab.waitFor(PLATFORM_APPS, 'dashboard');
+    await tab.view(1280, 'light');
+    await sleep(300);
+    assert.equal(await tab.eval('document.documentElement.dataset.theme'), 'light');
+    await tab.eval("document.querySelector('[data-theme-toggle]').click(), true");
+    assert.equal(await tab.eval('document.documentElement.dataset.theme'), 'dark', 'the button switches to dark');
+    assert.equal(await tab.eval("localStorage.getItem('ppi:theme')"), 'dark', 'the choice is kept on the device');
+    await tab.eval('location.reload(), true');
+    await sleep(500);
+    await tab.waitFor(PLATFORM_APPS, 'dashboard after reload');
+    assert.equal(await tab.eval('document.documentElement.dataset.theme'), 'dark', 'the choice wins over the light device after a reload');
+    assert.equal(await tab.eval("document.querySelector('[data-theme-toggle] .theme-label').textContent.trim()"), 'Mode terang');
+    await tab.screenshot(path.join(dir, 'dashboard-chosen-dark-1280.png'));
+    t.diagnostic(`screenshots: ${dir}`);
+  } finally {
+    for (const person of Object.values(people)) await person.close();
+    for (const user of Object.values(extra)) await mgmt('DELETE', `/users/${user.id}`).catch(() => {});
   }
 });

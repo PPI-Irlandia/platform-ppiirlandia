@@ -12,7 +12,7 @@
     "build": "esbuild app=web/main.js akun=web/akun.js --bundle --minify --format=esm --target=es2022 --legal-comments=none --outdir=dist",
     "start": "node server/index.js",
     "test": "node --test tests/unit/",
-    "check": "node --check server/index.js && node --check server/server.js && node --check server/settings.js && node --check server/apps.js && node --check server/auth.js && node --check server/brand.js && node --check web/main.js && node --check web/akun.js && node --check web/common.js && node --check web/notice.js && node --check web/campus.js && node --check web/empty.js && node --check web/tiles.js && node --check web/signin.js"
+    "check": "node --check server/index.js && node --check server/server.js && node --check server/settings.js && node --check server/apps.js && node --check server/auth.js && node --check server/brand.js && node --check server/assets.js && node --check web/main.js && node --check web/akun.js && node --check web/common.js && node --check web/notice.js && node --check web/campus.js && node --check web/empty.js && node --check web/tiles.js && node --check web/signin.js"
   },
   "dependencies": {
     "jose": "6.3.1"

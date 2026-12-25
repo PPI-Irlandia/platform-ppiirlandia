@@ -8,15 +8,19 @@
 # The institution list for the university field (one list for the whole
 # repo: apps/sso/docs/institutions.json). The build gets that folder as the
 # named build context "lists", which replaces this empty stage:
-#   docker build --build-context lists=apps/sso/docs --build-context brand=assets/brand apps/platform
+#   docker build --build-context lists=apps/sso/docs --build-context brand=assets/brand --build-context ui=assets/ui apps/platform
 # Without the flag the COPY below finds nothing and the build stops; nothing
 # is ever pulled for it.
 FROM scratch AS lists
 
 # The PPI logo files (one folder for the whole repo: assets/brand), as the
-# named build context "brand", the same way:
-#   docker build --build-context lists=apps/sso/docs --build-context brand=assets/brand apps/platform
+# named build context "brand", the same way.
 FROM scratch AS brand
+
+# The design foundation (one folder for the whole repo: assets/ui): shared
+# styles, the theme script, self-hosted fonts and interface icons, as the
+# named build context "ui", the same way.
+FROM scratch AS ui
 
 # Build stage: bundle the page script (Logto browser SDK) with esbuild, then
 # drop the build tools so only the server's runtime package (jose) is left.
@@ -53,8 +57,12 @@ COPY --from=build --chmod=0555 /build/dist ./dist
 COPY --chmod=0555 server ./server
 COPY --chmod=0555 config ./config
 COPY --chmod=0555 web/index.html web/akun.html web/style.css web/tiles.js ./web/
-# server/index.js reads ../../assets/brand/ from /app/, which is /assets/brand/.
-COPY --from=brand --chmod=0444 ppi-8bit-*.svg /assets/brand/
+# server/index.js reads ../../assets/brand/ and ../../assets/ui/ from /app/,
+# which are /assets/brand/ and /assets/ui/ (server/assets.js checks them).
+COPY --from=brand --chmod=0444 ppi-8bit-*.svg ppi-logo-main.svg /assets/brand/
+COPY --from=ui --chmod=0444 ppi.css theme.js /assets/ui/
+COPY --from=ui --chmod=0444 fonts/*.woff2 fonts/SHA256SUMS fonts/OFL-*.txt /assets/ui/fonts/
+COPY --from=ui --chmod=0444 icons/*.svg icons/LICENSE-lucide.txt /assets/ui/icons/
 COPY --chmod=0555 web/icons ./web/icons
 
 USER node

@@ -56,6 +56,12 @@ to the pinned digest and scans the image for known vulnerabilities.
      logo size and the register hint depend on them
      ([branding.md](branding.md#logo-size)). `test_79` fails if they break;
      look at the screenshots of the `sso-ci` run too;
+   - changes to Logto's colour and font settings (`--color-*` and `--font-*`
+     in `shared/scss/_colors.scss` and `_fonts.scss`, the colours Logto
+     writes on the page from `color`, the button's `--color-static-white`):
+     the guideline's colours and fonts depend on them
+     ([branding.md](branding.md#colours)). `test_79` checks the page
+     background, the main button and the fonts in both themes;
    - the size limits of Logto's body parsers (koa-body 1 MB JSON, 56 KB form
      and `/oidc` bodies). `run.js` refuses bodies over its own lower limits,
      so a new Logto request that needs more would fail there first;

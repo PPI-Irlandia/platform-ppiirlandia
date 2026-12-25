@@ -88,6 +88,15 @@ test('shared files pick every app that copies them', () => {
   assert.deepEqual(picked(['assets/brand/ppi-8bit-sky-blue.svg']), ['it', 'platform', 'qr', 'shortlink', 'sso', 'tree']);
   assert.deepEqual(picked(['assets/brand/ppi-8bit-red.svg']), ['platform', 'qr']);
   assert.deepEqual(picked(['assets/brand/ppi-8bit-coral.svg']), ['platform', 'qr', 'tree']);
+  assert.deepEqual(picked(['assets/brand/ppi-logo-main.svg']), ['platform', 'sso']);
+  assert.deepEqual(picked(['assets/ui/ppi.css']), ['platform']);
+  assert.deepEqual(picked(['assets/ui/theme.js']), ['platform']);
+  assert.deepEqual(picked(['assets/ui/fonts/inter-400.woff2']), ['platform', 'sso']);
+  assert.deepEqual(picked(['assets/ui/fonts/dm-sans-800.woff2']), ['platform', 'sso']);
+  assert.deepEqual(picked(['assets/ui/fonts/courier-prime-400.woff2']), ['platform']);
+  assert.deepEqual(picked(['assets/ui/icons/sun.svg']), ['platform']);
+  assert.deepEqual(picked(['assets/ui/README.md']), []);
+  assert.deepEqual(picked(['assets/ui/fonts/OFL-inter.txt']), []);
 });
 
 test('a deploy workflow picks its app; the release workflow picks everything', () => {

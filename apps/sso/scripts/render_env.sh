@@ -41,6 +41,23 @@ block() {
   fi
 }
 
+# A binary file as base64, in settings of at most 30,000 characters each:
+# NAME_1, NAME_2 and so on. run.js joins the parts and serves the file only
+# if its SHA-256 is the one pinned there.
+parts() {
+  local name="$1" file="$2" encoded n=1 at=0
+  encoded="$(base64 -w 0 < "$file")"
+  if [[ -z "$encoded" ]]; then
+    echo "$file is empty" >&2
+    exit 1
+  fi
+  while ((at < ${#encoded})); do
+    echo "${name}_$n: \"${encoded:at:30000}\""
+    n=$((n + 1))
+    at=$((at + 30000))
+  done
+}
+
 cat "$app_dir/deploy/env.yaml"
 echo
 echo "# Added by scripts/render_env.sh"
@@ -66,8 +83,16 @@ if [[ "$role" == core ]]; then
     echo "runtime/privacy/ has no privacy notice" >&2
     exit 1
   fi
-  # The sign-in page's logo and favicon (one folder for the whole repo:
-  # assets/brand). run.js serves it at /ppi/brand/ppi-8bit-sky-blue.svg.
+  # The sign-in page's favicon (one folder for the whole repo: assets/brand).
+  # run.js serves it at /ppi/brand/ppi-8bit-sky-blue.svg.
   echo "PPI_BRAND_LOGO: |"
   block "$app_dir/../../assets/brand/ppi-8bit-sky-blue.svg"
+  # The sign-in page's official logo and its fonts (docs/branding.md). The
+  # Logto image is the stock one, so these travel as settings too; run.js
+  # serves them at /ppi/brand/ppi-logo-main.svg and /ppi/fonts/<name>.woff2.
+  parts PPI_BRAND_LOGO_MAIN "$app_dir/../../assets/brand/ppi-logo-main.svg"
+  parts PPI_FONT_DM_SANS_700 "$app_dir/../../assets/ui/fonts/dm-sans-700.woff2"
+  parts PPI_FONT_DM_SANS_800 "$app_dir/../../assets/ui/fonts/dm-sans-800.woff2"
+  parts PPI_FONT_INTER_400 "$app_dir/../../assets/ui/fonts/inter-400.woff2"
+  parts PPI_FONT_INTER_600 "$app_dir/../../assets/ui/fonts/inter-600.woff2"
 fi

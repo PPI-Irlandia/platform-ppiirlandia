@@ -1,5 +1,6 @@
 # Sign-in across the member apps (platform, account pages, QR app, IT panel)
-# in headless Chrome against the pinned Logto: tests/signin. Runs when one of
+# in headless Chrome against the pinned Logto, and the design check of the
+# dashboard and account pages (test E, screenshots kept): tests/signin. Runs when one of
 # the apps, the Logto settings or runtime they sign in with, or the test
 # changes, and weekly on main. Made-up data only; deploys nothing.
 name: signin-ci
@@ -19,6 +20,7 @@ on:
       - "apps/sso/sql/shortlink.sql"
       - "apps/sso/sql/tree.sql"
       - "assets/brand/**"
+      - "assets/ui/**"
       - "tests/signin/**"
       - ".github/workflows/signin-ci.yml"
   schedule:
@@ -55,5 +57,17 @@ jobs:
           node --check tests/signin/browser.mjs
           node --check tests/signin/signin.e2e.mjs
           shellcheck tests/signin/run.sh
-      - name: Sign-in end to end (headless Chrome, Logto, fake data only)
+      - name: Sign-in and design end to end (headless Chrome, Logto, fake data only)
+        env:
+          # Test E saves the dashboard and account pages here at 360, 768 and
+          # 1280 px in both themes (made-up people only).
+          SCREENSHOTS: ${{ runner.temp }}/design-screenshots
         run: sh tests/signin/run.sh
+      - name: Keep the design screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: design-screenshots
+          path: ${{ runner.temp }}/design-screenshots
+          if-no-files-found: warn
+          retention-days: 14

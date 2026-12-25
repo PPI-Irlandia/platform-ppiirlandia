@@ -50,6 +50,17 @@ browser ──sign in (PKCE, scopes custom_data email roles)──> sso.ppiirlan
   and the IT panel), served at `/brand/<name>.svg`. The server refuses to
   start if one is missing or is not a plain SVG. The account pages link back
   to the dashboard ("Kembali ke platform").
+- **Design.** The pages follow the board's design guideline through the
+  shared foundation in [`assets/ui/`](../../assets/ui) (tokens, self-hosted
+  fonts, components, light and dark mode), served at `/ui/ppi.css`,
+  `/ui/theme.js`, `/ui/fonts/<name>.woff2` and `/ui/icons/<name>.svg`.
+  `web/style.css` uses only its tokens and spacing scale
+  (`tests/unit/design.test.js`). The header shows the official logo
+  (`assets/brand/ppi-logo-main.svg`, at `/brand/ppi-logo-main.svg`, 40 px
+  high). The server reads these files from fixed lists at start and refuses
+  to start if a font differs from `assets/ui/fonts/SHA256SUMS` or the logo
+  from the board's file (`server/assets.js`). The theme button keeps the
+  choice in this browser only (`ppi:theme`, [docs/data-map.md](docs/data-map.md)).
 - **Cold starts.** The SSO scales to zero and takes about 30 s to wake up.
   The server waits up to 45 s for Logto's signing keys (`KEY_WAIT_MS` in
   `server/auth.js`; Cloud Run's request timeout is 60 s), and the pages show
@@ -59,7 +70,7 @@ browser ──sign in (PKCE, scopes custom_data email roles)──> sso.ppiirlan
 
 | Path | What |
 | --- | --- |
-| `server/` | Node server (no framework): settings, app list, token check, routes and security headers |
+| `server/` | Node server (no framework): settings, app list, logo and design files, token check, routes and security headers |
 | `web/` | The dashboard (`index.html`, `main.js` → `dist/app.js`), the account pages (`akun.html`, `akun.js` → `dist/akun.js`), shared `common.js` and `notice.js` (the member's choices), `style.css`, icons. Bundled with the Logto browser SDK by `npm run build` |
 | `config/apps.json` | The apps the dashboard knows |
 | `deploy/env.yaml` | Plain Cloud Run settings (the deploy adds `LOGTO_APP_ID` and `ACCOUNT_APP_ID`) |
@@ -86,7 +97,7 @@ tests set them up in Docker.
 
 `platform-deploy` runs in the release run ([docs/release.md](../../docs/release.md))
 after a human merges a change that the image holds (`apps/platform` server,
-pages, settings, `assets/brand`, the institution list; not tests or docs),
+pages, settings, `assets/brand`, the served files of `assets/ui`, the institution list; not tests or docs),
 and waits for approval in the `production` environment. It builds the
 image (base image through the Docker Hub mirror, same digest), pushes it to
 `ppi-ie-apps` and deploys the existing service `ppi-ie-platform` as the

@@ -386,11 +386,32 @@ class SsoTests(unittest.TestCase):
         self.assertEqual((status, body), (200, b""))
         status, _, _ = request(CORE_PORT, "/ppi/brand/ppi-8bit-sky-blue.svg", CORE_HOST, method="POST", body=b"x")
         self.assertEqual(status, 405)
-        # Logto's own sign-in page allows images from its own host.
+        # The official logo and the four fonts of the sign-in page, joined from
+        # their base64 parts (PPI_BRAND_LOGO_MAIN_n, PPI_FONT_*_n) and checked
+        # against the SHA-256 pinned in run.js: byte for byte the repo files.
+        repo = APP_DIR.parent.parent / "assets"
+        files = {"/ppi/brand/ppi-logo-main.svg": (repo / "brand" / "ppi-logo-main.svg", "image/svg+xml", "max-age=3600")}
+        for font in ("dm-sans-700", "dm-sans-800", "inter-400", "inter-600"):
+            files[f"/ppi/fonts/{font}.woff2"] = (repo / "ui" / "fonts" / f"{font}.woff2", "font/woff2", "max-age=2592000")
+        for path, (file, content_type, cache) in files.items():
+            with self.subTest(path=path):
+                status, headers, body = request(CORE_PORT, path, CORE_HOST)
+                self.assertEqual(status, 200)
+                self.assertEqual(body, file.read_bytes())
+                self.assertEqual(headers["content-type"], content_type)
+                self.assertIn(cache, headers["cache-control"])
+                self.assertEqual(headers["x-content-type-options"], "nosniff")
+                self.assertIn("default-src 'none'", headers["content-security-policy"])
+                status, _, body = request(CORE_PORT, path, CORE_HOST, method="HEAD")
+                self.assertEqual((status, body), (200, b""))
+                status, _, _ = request(CORE_PORT, path, CORE_HOST, method="POST", body=b"x")
+                self.assertEqual(status, 405)
+        # Logto's own sign-in page allows images and fonts from its own host.
         _, headers, _ = request(CORE_PORT, "/sign-in", CORE_HOST)
-        img_src = re.search(r"(?:^|;)\s*img-src ([^;]*)", headers.get("content-security-policy", ""))
-        self.assertIsNotNone(img_src, headers.get("content-security-policy"))
-        self.assertIn("'self'", img_src.group(1).split())
+        for directive in ("img-src", "font-src"):
+            found = re.search(rf"(?:^|;)\s*{directive} ([^;]*)", headers.get("content-security-policy", ""))
+            self.assertIsNotNone(found, headers.get("content-security-policy"))
+            self.assertIn("'self'", found.group(1).split(), directive)
 
     # -------------------------------------------------------------- setup --
     def test_30_setup_sql_needs_a_valid_address(self) -> None:
@@ -1933,22 +1954,29 @@ class SsoTests(unittest.TestCase):
     # ------------------------------------------ KPU import tool (tools/import) --
     # ------------------------------------------- the sign-in page in Chrome --
     def test_79_sign_in_pages_render(self) -> None:
-        """The real logto.yaml CSS and register hint in a real Logto 1.47,
-        measured in headless Chrome (render_check.mjs), on desktop and mobile,
-        against Logto's own look: the logo is a 96x96 square from our own
-        host, centred, rounded, sharp; the form keeps its width and place
-        sideways and nothing overlaps it; the hint shows under the register
-        title in both languages and never on the sign-in page. For this test
-        only, sign-up and sign-in are by email code as in production, with an
-        SMTP connector that points nowhere (no form is filled in, no email is
-        sent). Everything is put back afterwards. Screenshots go to
-        $SSO_SCREENSHOTS (the CI run keeps them, docs/branding.md)."""
+        """The real logto.yaml branding, colours, CSS and register hint in a
+        real Logto 1.47, measured in headless Chrome (render_check.mjs) at the
+        guideline's 360, 768 and 1280 px, in the light and the dark theme,
+        against Logto's own look: the official logo comes from our own host,
+        96 px high in its own shape, centred and unaltered; the fonts come from
+        /ppi/fonts; the page background and the main button have the
+        guideline's colours; the form keeps its width and place sideways and
+        nothing overlaps it; the hint shows under the register title in both
+        languages and never on the sign-in page. For this test only, sign-up
+        and sign-in are by email code as in production, with an SMTP connector
+        that points nowhere (no form is filled in, no email is sent).
+        Everything is put back afterwards. Screenshots go to $SSO_SCREENSHOTS
+        (the CI run keeps them, docs/branding.md)."""
         found = subprocess.run(["node", str(RENDER_TOOL), "--chrome"], capture_output=True, text=True, timeout=60)
         if found.returncode == 3 and os.environ.get("CI") != "true":
             self.skipTest("no Chrome on this computer (CI has one)")
         self.assertEqual(found.returncode, 0, found.stderr)
 
         real = real_sign_in_texts()
+        # The same files as https://sso.ppiirlandia.com/ppi/brand/..., from run.js on the test host.
+        branding = {k: v.replace("https://sso.ppiirlandia.com", ENDPOINT) for k, v in real["branding"].items()}
+        svg = (APP_DIR.parent.parent / "assets" / "brand" / "ppi-logo-main.svg").read_text()
+        _, _, vb_width, vb_height = map(float, re.search(r'viewBox="([^"]+)"', svg).group(1).split())
         token = management_token()
         before_sie = management(token, "GET", "/api/sign-in-exp")
         before_phrases = management(token, "GET", "/api/custom-phrases")
@@ -1959,18 +1987,18 @@ class SsoTests(unittest.TestCase):
                 "signInMode": "SignInAndRegister",
                 "signUp": {"identifiers": ["email"], "password": False, "verify": True},
                 "signIn": {"methods": [{"identifier": "email", "password": False, "verificationCode": True, "isPasswordPrimary": False}]},
-                # Same file as https://sso.ppiirlandia.com/ppi/brand/..., from run.js on the test host.
-                "branding": {**before_sie["branding"], "logoUrl": f"{ENDPOINT}/ppi/brand/ppi-8bit-sky-blue.svg"},
+                "branding": {**before_sie["branding"], **branding},
                 "customCss": None,
             })
-            base = render_pages(shots / "logto-default")
-            management(token, "PATCH", "/api/sign-in-exp", {"customCss": real["customCss"]})
+            # Logto's own look, light only: the base for the layout checks.
+            base = render_pages(shots / "logto-default", [p for p in RENDER_PAGES if p["theme"] == "light"])
+            management(token, "PATCH", "/api/sign-in-exp", {"customCss": real["customCss"], "color": real["color"]})
             for tag, translation in real["customPhrases"].items():
                 management(token, "PUT", f"/api/custom-phrases/{urllib.parse.quote(tag)}", translation)
             self.assertEqual(get_json(CORE_PORT, "/api/.well-known/sign-in-exp", CORE_HOST)["customCss"], real["customCss"])
-            ours = render_pages(shots)
+            ours = render_pages(shots, RENDER_PAGES)
         finally:
-            management(token, "PATCH", "/api/sign-in-exp", {k: before_sie[k] for k in ("signInMode", "signUp", "signIn", "branding", "customCss")})
+            management(token, "PATCH", "/api/sign-in-exp", {k: before_sie[k] for k in ("signInMode", "signUp", "signIn", "branding", "color", "customCss")})
             for p in before_phrases:
                 management(token, "PUT", f"/api/custom-phrases/{urllib.parse.quote(p['languageTag'])}", p["translation"])
             for tag in set(real["customPhrases"]) - {p["languageTag"] for p in before_phrases}:
@@ -1982,20 +2010,38 @@ class SsoTests(unittest.TestCase):
         register_titles = {"en": "Create your account", "id-ID": "Buat akun"}
         centre = lambda r: r["x"] + r["width"] / 2
         for page in RENDER_PAGES:
-            name, o, b = page["name"], ours[page["name"]], base[page["name"]]
-            print(f"  {name}: logo {o['logo']['width']:.0f}x{o['logo']['height']:.0f} (Logto's own {b['logo']['width']:.0f}x{b['logo']['height']:.0f}),"
-                  f" form at x={o['input']['x']:.0f} w={o['input']['width']:.0f}, {o['input']['y'] - b['input']['y']:+.0f}px down", file=sys.stderr)
+            name, o = page["name"], ours[page["name"]]
+            b = base[name.replace(f"-{page['theme']}", "-light")]
+            colours = THEME_COLOURS[page["theme"]]
+            print(f"  {name}: logo {o['logo']['width']:.1f}x{o['logo']['height']:.0f} (Logto's own {b['logo']['width']:.1f}x{b['logo']['height']:.0f}),"
+                  f" form at x={o['input']['x']:.0f} w={o['input']['width']:.0f}, {o['input']['y'] - b['input']['y']:+.0f}px down,"
+                  f" body {o['bodyBackground']}, button {o['button']['background']} / {o['button']['color']}", file=sys.stderr)
             with self.subTest(page=name):
                 for m in (o, b):
                     self.assertEqual(m["path"], page["path"])
                     self.assertEqual(m["platform"], page["device"])
+                    self.assertEqual(m["width"], page["width"])
                     self.assertTrue(m["logoLoaded"], "the logo loads from our own host (CSP img-src 'self')")
+                # The official logo, unaltered: its own shape, 96 px high, no rounding or pixel look.
                 self.assertAlmostEqual(b["logo"]["height"], 40, delta=0.5, msg="Logto's own logo height, as the CSS assumes")
-                self.assertAlmostEqual(o["logo"]["width"], 96, delta=0.5)
                 self.assertAlmostEqual(o["logo"]["height"], 96, delta=0.5)
-                self.assertEqual(o["logoRadius"], "12px")
-                self.assertEqual(o["logoRendering"], "pixelated")
+                # Its natural shape is the file's viewBox (the SVG has no width
+                # or height of its own, so Chrome's naturalWidth is no measure).
+                self.assertAlmostEqual(o["logo"]["width"] / o["logo"]["height"], vb_width / vb_height, delta=0.01, msg="the logo keeps its shape")
+                self.assertEqual(o["logoRadius"], "0px")
+                self.assertEqual(o["logoRendering"], "auto")
                 self.assertAlmostEqual(centre(o["logo"]), centre(o["input"]), delta=1, msg="the logo is centred over the form")
+                # Theme, colours and fonts (context/design-guideline.md 3.2 and 4).
+                self.assertEqual(o["theme"], page["theme"], "Logto follows the device's theme")
+                self.assertEqual(o["bodyBackground"], colours["bg"])
+                self.assertEqual(o["button"]["background"], colours["primary"])
+                self.assertEqual(o["button"]["color"], colours["on_primary"])
+                self.assertEqual(o["fontsLoaded"], {"dmSans700": True, "dmSans800": True, "inter400": True, "inter600": True}, "the fonts load from /ppi/fonts")
+                for used in ("DM Sans 700", "Inter 400", "Inter 600"):
+                    self.assertIn(used, o["usedFonts"], "the title, text and button use the guideline's fonts")
+                self.assertEqual(o["inputFont"], "Inter")
+                self.assertEqual(o["button"]["font"], "Inter")
+                # Layout against Logto's own.
                 self.assertAlmostEqual(o["input"]["x"], b["input"]["x"], delta=0.5, msg="the form keeps its place sideways")
                 self.assertAlmostEqual(o["input"]["width"], b["input"]["width"], delta=0.5, msg="the form keeps its width")
                 self.assertGreaterEqual(o["input"]["y"], o["header"]["bottom"] - 0.5, "nothing overlaps the form")
@@ -2007,7 +2053,7 @@ class SsoTests(unittest.TestCase):
                     self.assertNotIn(hint, b["bodyText"])
                 if page["path"] == "/sign-in":
                     self.assertEqual(o["headlineText"], "Sign in to your account")
-                    self.assertAlmostEqual(o["headline"]["height"], b["headline"]["height"], delta=1, msg="the sign-in title looks as before")
+                    self.assertAlmostEqual(o["headline"]["height"], b["headline"]["height"], delta=1, msg="the sign-in title takes as many lines as before")
                     for hint in hints.values():
                         self.assertNotIn(hint, o["bodyText"], "no hint on the sign-in page")
                 else:
@@ -2422,12 +2468,22 @@ SMTP_NOWHERE = {
         for usage in ("Register", "SignIn", "ForgotPassword", "Generic")
     ],
 }
+# The section 10 widths of the board's design guideline, in both themes. Logto
+# picks its mobile layout from the device, not the width: 360 is a phone,
+# 768 and 1280 get the desktop layout.
 RENDER_PAGES = [
-    {"name": f"{path}-{device}-{language}", "path": f"/{path}", "device": device, "language": language}
-    for device in ("desktop", "mobile")
+    {"name": f"{path}-{width}-{language}-{theme}", "path": f"/{path}", "width": width,
+     "device": "mobile" if width < 600 else "desktop", "language": language, "theme": theme}
+    for theme in ("light", "dark")
+    for width in (360, 768, 1280)
     for path, languages in (("sign-in", ("en",)), ("register", ("en", "id-ID")))
     for language in languages
 ]
+# The guideline's colours (context/design-guideline.md 3.2) as Chrome reports them.
+THEME_COLOURS = {
+    "light": {"bg": "rgb(255, 239, 224)", "primary": "rgb(52, 74, 0)", "on_primary": "rgb(255, 239, 224)"},
+    "dark": {"bg": "rgb(31, 29, 21)", "primary": "rgb(229, 193, 96)", "on_primary": "rgb(69, 48, 0)"},
+}
 
 
 def real_sign_in_texts() -> dict:
@@ -2436,18 +2492,19 @@ def real_sign_in_texts() -> dict:
         "import { loadConfig, DEFAULT_FILE } from './sync.mjs';"
         "import { readFile } from 'node:fs/promises';"
         "const c = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));"
-        "process.stdout.write(JSON.stringify({ customCss: c.signInExperience.customCss, customPhrases: c.customPhrases }));"
+        "const { customCss, color, branding } = c.signInExperience;"
+        "process.stdout.write(JSON.stringify({ customCss, color, branding, customPhrases: c.customPhrases }));"
     )
     res = subprocess.run(["node", "--input-type=module", "-e", script], cwd=APP_DIR / "config", capture_output=True, text=True, timeout=60, check=True)
     return json.loads(res.stdout)
 
 
-def render_pages(out_dir: Path) -> dict:
-    """Opens each RENDER_PAGES page through a real sign-in request of the E2E
-    dashboard app (as a member's browser would) and returns the measurements."""
+def render_pages(out_dir: Path, wanted: list[dict]) -> dict:
+    """Opens each page through a real sign-in request of the E2E dashboard app
+    (as a member's browser would) and returns the measurements."""
     client_id = query("select id from applications where tenant_id = 'default' and name = 'E2E dashboard'")
     pages = []
-    for page in RENDER_PAGES:
+    for page in wanted:
         params = {
             "client_id": client_id, "redirect_uri": "https://dash.sso.test/callback", "response_type": "code",
             "scope": "openid profile", "state": secrets.token_hex(8), "prompt": "login",
