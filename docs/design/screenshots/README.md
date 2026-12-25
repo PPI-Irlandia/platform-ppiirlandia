@@ -17,7 +17,10 @@ Copied from the CI artifacts of each design PR, so the PR can show them:
 - `pr2/tree/`: tree-ci test_66 (`design-screenshots-tree`), the editor, the
   public pages and the "not found" page.
 
-PR 2 images are stored as 256-colour PNGs (same size in pixels, about a third
+- `pr3/platform/`, `pr3/tree/`: the account pages and the tree editor after
+  centring the content column (signin-ci test E, tree-ci test_66).
+
+PR 2 and later images are stored as 256-colour PNGs (same size in pixels, about a third
 of the bytes) to keep the repository small.
 
 Made-up accounts only ("Fake Mahasiswa ..."). File names:
