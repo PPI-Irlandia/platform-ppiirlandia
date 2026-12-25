@@ -230,6 +230,13 @@ body > footer {
 }
 
 /* ---------- account pages (/akun/): pendataan form and settings ---------- */
+/* One centred column, as in the QR and shortlink apps; the footer lines up
+   with it. The dashboard keeps the full width for its app tiles. */
+.page-narrow main.container,
+.page-narrow > footer {
+  max-width: 45rem;
+}
+
 .card {
   max-width: 45rem;
 }
