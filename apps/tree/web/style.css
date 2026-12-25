@@ -12,8 +12,12 @@ body {
   flex-direction: column;
 }
 
+/* One centred column, as in the QR and shortlink apps. The content stays
+   45rem wide (plus the side padding of .container), so the ten logos fit
+   on one row. */
 main.container {
   flex: 1;
+  max-width: calc(45rem + 2 * var(--space-8));
   padding-block: var(--space-6) var(--space-7);
 }
 
