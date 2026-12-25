@@ -338,7 +338,10 @@ class PdfTests(unittest.TestCase):
         self.assertEqual(wanted["type"], "SPA")
         self.assertEqual(wanted["redirectUris"], ["https://pdf.ppiirlandia.com/callback"])
         self.assertEqual(wanted["postLogoutRedirectUris"], ["https://pdf.ppiirlandia.com/"])
-        self.assertFalse(wanted["customClientMetadata"]["allowTokenExchange"])
+        # logto.yaml keeps these two at the top of the entry (sync.mjs moves
+        # them into Logto's customClientMetadata).
+        self.assertIs(wanted["allowTokenExchange"], False)
+        self.assertIs(wanted["alwaysIssueRefreshToken"], True)
 
         def spa(name: str) -> str:
             app = mgmt("POST", "/applications", {
