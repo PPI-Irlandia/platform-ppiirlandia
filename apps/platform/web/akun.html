@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Akun PPI Irlandia</title>
+  <!-- Light or dark before the first paint (assets/ui/theme.js), then the
+       shared design foundation and this site's styles. -->
+  <script src="/ui/theme.js"></script>
+  <link rel="stylesheet" href="/ui/ppi.css">
   <link rel="stylesheet" href="/style.css">
   <link rel="icon" type="image/svg+xml" href="/brand/ppi-8bit-sky-blue.svg">
   <script type="module" src="/akun.js"></script>
@@ -16,13 +20,17 @@
        and messages around it; data-part marks notice text shown in more than
        one place. data-detail marks the B1 fields hidden from a member who
        read v1.2 to v1.4: they are asked only the programme length (MEM-01). -->
-  <header>
-    <h1>Platform PPI Irlandia</h1>
-    <nav>
-      <a href="https://platform.ppiirlandia.com">Kembali ke platform</a>
-    </nav>
+  <header class="site-header">
+    <div class="container">
+      <a class="brand" href="/"><img src="/brand/ppi-logo-main.svg" alt="PPI Irlandia" width="27" height="40"></a>
+      <h1 class="app-name">Platform PPI Irlandia</h1>
+      <nav>
+        <a href="https://platform.ppiirlandia.com">Kembali ke platform</a>
+        <button type="button" class="btn btn-secondary theme-toggle" data-theme-toggle><span class="icon icon-moon" aria-hidden="true"></span><span class="theme-label">Mode gelap</span></button>
+      </nav>
+    </div>
   </header>
-  <main>
+  <main class="container">
     <p id="status" role="status">Memuat…</p>
 
     <section id="b1" class="card" aria-labelledby="b1-title" hidden>
@@ -226,7 +234,7 @@
     <a href="https://sso.ppiirlandia.com/ppi/privacy">Pemberitahuan Privasi</a>
   </footer>
   <div id="infobar" role="region" aria-label="Cookie" hidden>
-    <p>🍪 Situs PPI Irlandia hanya memakai cookie dan penyimpanan browser yang diperlukan agar Anda tetap masuk dan agar aplikasi PPI yang Anda pakai berjalan. Beberapa aplikasi menyimpan data, misalnya riwayat, hanya di perangkat Anda. Tidak ada iklan, analitik, atau pelacakan. <a href="https://sso.ppiirlandia.com/ppi/privacy">Pemberitahuan Privasi</a> <button type="button" id="infobar-ok">Mengerti</button></p>
+    <p>🍪 Situs PPI Irlandia hanya memakai cookie dan penyimpanan browser yang diperlukan agar Anda tetap masuk dan agar aplikasi PPI yang Anda pakai berjalan. Beberapa aplikasi menyimpan data, misalnya riwayat, hanya di perangkat Anda. Tidak ada iklan, analitik, atau pelacakan. <a href="https://sso.ppiirlandia.com/ppi/privacy">Pemberitahuan Privasi</a> <button type="button" id="infobar-ok" class="btn btn-secondary">Mengerti</button></p>
   </div>
   <noscript><p>Halaman ini memerlukan JavaScript untuk proses masuk.</p></noscript>
 </body>

@@ -111,10 +111,11 @@ jobs:
           mirror="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-dockerhub"
           f=apps/platform/Dockerfile
           # Every FROM line that pulls an image must be pinned by digest, move
-          # to the mirror, and keep the same digest. "FROM scratch AS lists"
-          # and "FROM scratch AS brand" pull nothing: the build step fills them
-          # with the institution list and the PPI logo files (assets/brand).
-          images() { grep '^FROM ' "$f" | grep -v -x -e 'FROM scratch AS lists' -e 'FROM scratch AS brand' || true; }
+          # to the mirror, and keep the same digest. "FROM scratch AS lists",
+          # "FROM scratch AS brand" and "FROM scratch AS ui" pull nothing: the
+          # build step fills them with the institution list, the PPI logo
+          # files (assets/brand) and the design foundation (assets/ui).
+          images() { grep '^FROM ' "$f" | grep -v -x -e 'FROM scratch AS lists' -e 'FROM scratch AS brand' -e 'FROM scratch AS ui' || true; }
           [ -n "$(images)" ] || { echo "$f: no base image"; exit 1; }
           before="$(images | sed 's/.*@//')"
           if images | grep -qv '@sha256:'; then echo "$f: base image is not pinned by digest"; exit 1; fi
@@ -129,7 +130,7 @@ jobs:
           set -eu
           ref="${REGION}-docker.pkg.dev/${PROJECT}/ppi-ie-apps/platform:${GITHUB_SHA}"
           # The university field's list comes from apps/sso/docs (Dockerfile).
-          docker build --build-context lists=apps/sso/docs --build-context brand=assets/brand -t "$ref" apps/platform
+          docker build --build-context lists=apps/sso/docs --build-context brand=assets/brand --build-context ui=assets/ui -t "$ref" apps/platform
           docker push "$ref"
           echo "digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$ref")" >> "$GITHUB_OUTPUT"
 

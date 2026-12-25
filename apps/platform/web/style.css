@@ -1,65 +1,106 @@
-:root {
-  --red: #c8102e;
-  --ink: #1f2328;
-  --muted: #57606a;
-  --line: #d0d7de;
-  --bg: #f6f8fa;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  color: var(--ink);
-  background: var(--bg);
-}
+/*
+ * Dashboard and account pages. Built on the shared design foundation
+ * (/ui/ppi.css, assets/ui/README.md), which loads first and holds every
+ * colour, font and size. This file uses only its var(--…) names and the
+ * spacing scale (tests/unit/design.test.js checks it): no colour values.
+ */
 
 body {
-  margin: 0;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
 }
 
-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem 1.5rem;
-  background: #fff;
-  border-bottom: 4px solid var(--red);
-}
-
-h1 {
-  margin: 0;
-  font-size: 1.25rem;
-}
-
-main {
+main.container {
   flex: 1;
-  width: 100%;
-  max-width: 56rem;
-  margin: 0 auto;
-  /* Room at the bottom so the information bar never covers the buttons. */
-  padding: 2rem 1.5rem 6rem;
-  box-sizing: border-box;
+  padding-block: var(--space-6) var(--space-7);
 }
 
-button {
-  font: inherit;
-  padding: 0.5rem 1rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: #fff;
+/* Header links next to the buttons: underlined text, 44 px to tap. */
+.site-header nav a:not(.btn) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+}
+
+/* ---------- buttons without a .btn class (account pages) ----------
+   The same shapes as .btn: secondary by default, primary for the main
+   action, and a text button for links that do something on the page. */
+button:not(.btn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 48px;
+  padding: 0 var(--space-5);
+  border: 2px solid var(--primary);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text);
+  font: 600 var(--text-body)/1.25 var(--font-body);
   cursor: pointer;
+  transition: background-color var(--motion-fast), border-color var(--motion-fast);
 }
 
-#sign-in {
-  background: var(--red);
-  border-color: var(--red);
-  color: #fff;
+button:not(.btn):hover {
+  background: var(--surface-alt);
 }
 
-button:focus-visible,
-a:focus-visible {
-  outline: 3px solid #0969da;
-  outline-offset: 2px;
+button:not(.btn):active {
+  transform: translateY(1px);
+}
+
+button.primary {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+button.primary:hover {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+button:disabled:hover {
+  background: transparent;
+  border-color: var(--primary);
+}
+
+button.primary:disabled:hover {
+  background: var(--primary);
+}
+
+button.link {
+  min-height: 44px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  font-size: var(--text-small);
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+button.link:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+/* ---------- dashboard: status line, app tiles, messages E1 and E2 ---------- */
+#status {
+  margin: 0 0 var(--space-4);
 }
 
 #apps {
@@ -67,8 +108,9 @@ a:focus-visible {
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
-  gap: 1rem;
+  /* Two tiles side by side from 360 px wide. */
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: var(--space-4);
 }
 
 #apps a,
@@ -76,31 +118,31 @@ a:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
   height: 100%;
-  box-sizing: border-box;
-  padding: 1.25rem 0.75rem;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  padding: var(--space-5) var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
   color: inherit;
   text-decoration: none;
   text-align: center;
+  overflow-wrap: anywhere;
+}
+
+#apps a {
+  transition: border-color var(--motion-fast);
 }
 
 #apps a:hover {
-  border-color: var(--red);
+  border-color: var(--primary);
 }
 
-/* Placeholder tiles (web/tiles.js): faded like an inactive button. */
+/* Placeholder tiles (web/tiles.js): inactive, like a disabled button. */
 #apps .placeholder {
-  opacity: 0.45;
+  opacity: 0.5;
   cursor: not-allowed;
   user-select: none;
-}
-
-#apps .placeholder .name {
-  font-style: italic;
 }
 
 #apps img {
@@ -112,121 +154,119 @@ a:focus-visible {
   font-weight: 600;
 }
 
-#apps .description {
-  font-size: 0.85rem;
-  color: var(--muted);
+#apps .placeholder .name {
+  font-style: italic;
 }
 
-/* "No apps" messages E1 and E2 (privacy notice v1.1, part E). */
+#apps .description {
+  font-size: var(--text-small);
+  line-height: 1.5;
+}
+
+/* "No apps" messages E1 and E2 (privacy notice part E): cards, as .card
+   in /ui/ppi.css. */
 .empty {
-  max-width: 40rem;
-  margin-bottom: 1.5rem;
-  padding: 1.25rem 1.5rem;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  max-width: 45rem;
+  margin-block-end: var(--space-5);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+@media (min-width: 640px) {
+  .empty {
+    padding: var(--space-5);
+  }
 }
 
 .empty h2 {
-  margin: 0 0 0.75rem;
-  font-size: 1.1rem;
+  font-size: var(--text-h3);
+  line-height: 1.3;
+  margin-block-end: var(--space-3);
 }
 
 .empty p {
-  margin: 0.5rem 0 0;
+  margin: var(--space-2) 0 0;
 }
 
-footer {
-  padding: 1rem 1.5rem;
-  font-size: 0.85rem;
-  color: var(--muted);
+/* ---------- footer and information bar ---------- */
+/* The same side margins as .container in /ui/ppi.css. */
+body > footer {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: var(--space-4);
+  font-size: var(--text-small);
 }
 
-footer a {
-  color: inherit;
+@media (min-width: 640px) {
+  body > footer {
+    padding-inline: var(--space-6);
+  }
 }
 
-[hidden] {
-  display: none !important;
+@media (min-width: 1024px) {
+  body > footer {
+    padding-inline: var(--space-8);
+  }
 }
 
-/* Header navigation (dashboard) */
-nav {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
+/* Information bar (privacy notice part C). Sticky, not fixed: it stays in
+   view at the bottom but never covers the end of the page. */
+#infobar {
+  position: sticky;
+  bottom: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface);
+  border-block-start: 1px solid var(--border);
+  box-shadow: var(--shadow-float);
+  font-size: var(--text-small);
 }
 
-nav a {
-  color: inherit;
+#infobar p {
+  max-width: 1200px;
+  margin: 0 auto;
 }
 
-/* Account pages (/akun/): consent screen and settings */
+#infobar button {
+  margin-inline-start: var(--space-2);
+}
+
+@media (min-width: 640px) {
+  #infobar {
+    padding-inline: var(--space-6);
+  }
+}
+
+/* ---------- account pages (/akun/): pendataan form and settings ---------- */
 .card {
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 1.25rem 1.5rem;
-  max-width: 40rem;
-}
-
-.card h2 {
-  margin-top: 0;
-  font-size: 1.2rem;
+  max-width: 45rem;
 }
 
 .card h3 {
-  margin-bottom: 0.25rem;
-  font-size: 1rem;
-}
-
-.card a {
-  color: var(--red);
+  margin: var(--space-5) 0 var(--space-1);
 }
 
 fieldset {
-  margin: 1rem 0;
+  margin: var(--space-4) 0;
   padding: 0;
   border: 0;
+  min-width: 0;
 }
 
 legend {
   padding: 0;
-  margin-bottom: 0.5rem;
+  margin-block-end: var(--space-2);
 }
 
-.choice {
-  margin: 0.75rem 0;
+.field {
+  margin: var(--space-3) 0;
 }
 
-/* Checkbox on the left, the label text wrapping next to it. */
-.choice > label,
-.ack label {
-  display: block;
-  position: relative;
-  padding-left: 1.7rem;
-}
-
-.choice > label > input[type="checkbox"],
-.ack label > input[type="checkbox"] {
-  position: absolute;
-  left: 0;
-  top: 0.15rem;
-}
-
-input[type="checkbox"] {
-  width: 1.1rem;
-  height: 1.1rem;
-  margin: 0;
-  accent-color: var(--red);
-}
-
-.value {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  margin: 0.5rem 0 0 1.7rem;
-  font-size: 0.9rem;
+.field > input,
+.field > select {
+  width: 100%;
 }
 
 input[type="tel"],
@@ -234,68 +274,61 @@ input[type="text"],
 input[type="email"],
 input[type="month"],
 select {
-  font: inherit;
-  max-width: 20rem;
-  padding: 0.4rem 0.5rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: #fff;
+  width: 100%;
+  max-width: 28rem;
+  min-height: 48px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font: 400 var(--text-body)/1.25 var(--font-body);
 }
 
-input:focus-visible,
-select:focus-visible {
-  outline: 3px solid #0969da;
-  outline-offset: 2px;
+input[type="checkbox"],
+input[type="radio"] {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--primary);
 }
 
-.buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
+.choice {
+  margin: var(--space-3) 0;
 }
 
-button.primary {
-  background: var(--red);
-  border-color: var(--red);
-  color: #fff;
+/* Checkbox on the left, the label text wrapping next to it. */
+.choice > label,
+.ack label {
+  display: block;
+  position: relative;
+  padding-inline-start: var(--space-6);
 }
 
-button:disabled {
-  opacity: 0.6;
-  cursor: wait;
+.choice > label > input[type="checkbox"],
+.ack label > input[type="checkbox"] {
+  position: absolute;
+  inset-inline-start: 0;
+  top: var(--space-1);
 }
 
-.muted,
-.note {
-  color: var(--muted);
-}
-
-.note {
-  font-size: 0.9rem;
-}
-
-.error {
-  color: var(--red);
-  font-weight: 600;
-}
-
-.saved {
-  color: #1a7f37;
-  font-weight: 600;
-}
-
-/* Pendataan form (B1) and Pengaturan: data fields, codes, switcher D */
-.field {
+.value {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
-  margin: 0.75rem 0;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0 var(--space-6);
 }
 
-.field > input,
-.field > select {
-  width: 100%;
-  box-sizing: border-box;
+.radio label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+}
+
+.radio {
+  margin: 0;
 }
 
 .email {
@@ -303,22 +336,16 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-.verified,
-.status-line {
-  color: #1a7f37;
-}
-
-.status-line[data-status="waiting"] {
-  color: #9a6700;
+/* Hierarchy by size, not by fading the text (guideline 3.2). */
+.note,
+.b3 {
+  font-size: var(--text-small);
+  line-height: 1.5;
 }
 
 /* University field: a combobox (searchable list), no free text */
 .campus {
   position: relative;
-}
-
-.campus > input {
-  max-width: 28rem;
 }
 
 .campus .options {
@@ -330,34 +357,31 @@ button:disabled {
   max-width: 28rem;
   max-height: 16rem;
   overflow-y: auto;
-  margin: -0.15rem 0 0;
-  padding: 0.25rem 0;
-  box-sizing: border-box;
+  margin: 0;
+  padding: var(--space-1) 0;
   list-style: none;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: #fff;
-  box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
 }
 
 .campus [role="option"] {
   /* At least 44px high: easy to tap on a phone. */
-  min-height: 2.75rem;
+  min-height: 44px;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  padding: 0.35rem 0.75rem;
-  box-sizing: border-box;
+  padding: var(--space-1) var(--space-3);
   cursor: pointer;
 }
 
 .campus [role="option"][aria-selected="true"],
 .campus [role="option"]:hover {
-  background: #ddf4ff;
+  background: var(--surface-alt);
 }
 
 .campus .short {
-  color: var(--muted);
   white-space: pre;
 }
 
@@ -369,31 +393,16 @@ button:disabled {
   margin: 0;
 }
 
-button.link {
-  padding: 0.25rem 0;
-  border: 0;
-  background: none;
-  color: #0969da;
-  text-decoration: underline;
-  font-size: 0.9rem;
-}
-
-.pending,
-.hint {
-  margin: 0;
-  font-size: 0.9rem;
-  color: #9a6700;
-}
-
+/* Verification code box */
 .code {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  margin: 0.75rem 0;
-  padding: 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--bg);
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-alt);
 }
 
 .code p {
@@ -405,68 +414,93 @@ button.link {
   letter-spacing: 0.2em;
 }
 
-.b3 {
-  font-size: 0.9rem;
-  color: var(--muted);
-}
-
-.radio label {
+/* ---------- status messages: text colour, status colour on the icon and
+   the left edge, and words (guideline 3.2 and 6) ---------- */
+.error,
+.saved,
+.pending,
+.hint,
+.reminder,
+.status-line {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.35rem;
+  gap: var(--space-2);
+  align-items: flex-start;
+  padding-inline-start: var(--space-3);
+  border-inline-start: 4px solid var(--info);
 }
 
-input[type="radio"] {
-  accent-color: var(--red);
+.error,
+.saved,
+.pending,
+.hint {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-small);
+  line-height: 1.5;
+}
+
+.error {
+  border-inline-start-color: var(--danger);
+  font-weight: 600;
+}
+
+.saved {
+  border-inline-start-color: var(--success);
+  font-weight: 600;
+}
+
+.pending,
+.reminder {
+  border-inline-start-color: var(--warning);
+}
+
+.status-line[data-status="verified"] {
+  border-inline-start-color: var(--success);
+}
+
+.status-line[data-status="waiting"] {
+  border-inline-start-color: var(--warning);
+}
+
+/* Icons for messages that carry no symbol in their approved wording. */
+.error::before,
+.saved::before,
+.pending::before,
+.reminder::before {
+  content: "";
+  flex: none;
+  width: 20px;
+  height: 20px;
+  background-color: var(--info);
+  -webkit-mask: var(--status-icon) center / contain no-repeat;
+  mask: var(--status-icon) center / contain no-repeat;
+}
+
+.error::before {
+  --status-icon: url("/ui/icons/circle-x.svg");
+  background-color: var(--danger);
+}
+
+.saved::before {
+  --status-icon: url("/ui/icons/circle-check.svg");
+  background-color: var(--success);
+}
+
+.pending::before,
+.reminder::before {
+  --status-icon: url("/ui/icons/triangle-alert.svg");
+  background-color: var(--warning);
 }
 
 .reminder {
-  padding: 0.75rem;
-  border-left: 4px solid #9a6700;
-  background: #fff8c5;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--warning);
+  border-radius: var(--radius-control);
+  background: var(--surface);
 }
 
-/* Information bar (privacy notice part C), fixed at the bottom */
-#infobar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: 0.75rem 1.5rem;
-  background: var(--ink);
-  color: #fff;
-  font-size: 0.9rem;
-}
-
-#infobar p {
-  max-width: 56rem;
-  margin: 0 auto;
-}
-
-#infobar a {
-  color: #fff;
-}
-
-#infobar button {
-  margin-left: 0.5rem;
-  padding: 0.25rem 0.75rem;
-}
-
-@media (max-width: 30rem) {
-  header {
-    padding: 0.75rem 1rem;
-  }
-
-  main {
-    padding: 1.25rem 1rem 8rem;
-  }
-
-  .card {
-    padding: 1rem;
-  }
-
+@media (max-width: 639px) {
   .value {
-    margin-left: 0;
+    margin-inline-start: 0;
   }
 }

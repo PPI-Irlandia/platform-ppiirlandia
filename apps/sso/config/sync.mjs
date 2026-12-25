@@ -200,7 +200,7 @@ function isLogtoApi(indicator) {
  * Things in custom CSS that could load a file from another host, run code or
  * break out of Logto's <style> tag. The sign-in page loads nothing from
  * other hosts, so none of these is needed; a backslash is refused because
- * CSS escapes could spell any of them (u\72l).
+ * CSS escapes could spell any of them (u\72l). Exception: FONT_FILES below.
  */
 const UNSAFE_CSS = [
   [/url\s*\(|(?:image|image-set|cross-fade|element|src)\s*\(/i, 'must not load files (url(), image-set() and similar)'],
@@ -209,13 +209,40 @@ const UNSAFE_CSS = [
   [/expression\s*\(|javascript:|behavior\s*:|-moz-binding/i, 'must not run code'],
   [/[\\<]/, 'must not contain \\ or <'],
 ];
-const MAX_CSS = 4000;
+const MAX_CSS = 8000;
+
+/**
+ * The one exception: the sign-in page's own fonts. An @font-face block may
+ * load one of these files from our own Logto service (runtime/run.js serves
+ * them at /ppi/fonts/, pinned by SHA-256), and nothing else: each line inside
+ * the block must be one of FONT_FACE_LINES, with exactly one src. Such blocks
+ * are taken out before the checks above, so a url() anywhere else, another
+ * path or another host is still refused.
+ */
+export const FONT_FILES = ['dm-sans-700', 'dm-sans-800', 'inter-400', 'inter-600'];
+const FONT_FACE = /@font-face\s*\{([^{}]*)\}/gi;
+const FONT_FACE_LINES = [
+  /^font-family:\s*"[A-Za-z ]{1,40}"$/,
+  /^font-style:\s*normal$/,
+  /^font-weight:\s*[1-9]00$/,
+  /^font-display:\s*swap$/,
+  new RegExp(`^src:\\s*url\\(/ppi/fonts/(?:${FONT_FILES.join('|')})\\.woff2\\)(?:\\s+format\\("woff2"\\))?$`),
+];
+
+function withoutFontFaces(v) {
+  return v.replace(FONT_FACE, (block, inside) => {
+    const lines = inside.split(';').map((l) => l.trim()).filter(Boolean);
+    const ok = lines.every((l) => FONT_FACE_LINES.some((re) => re.test(l))) && lines.filter((l) => l.startsWith('src')).length === 1;
+    return ok ? '' : block;
+  });
+}
 
 function checkCss(c, v, path) {
   if (typeof v !== 'string') return c.fail(path, 'must be text');
   if (v.length > MAX_CSS) return c.fail(path, `must be at most ${MAX_CSS} characters`);
   if (/[\u0000-\u0008\u000b-\u001f\u007f]/.test(v)) return c.fail(path, 'must not contain control characters');
-  for (const [re, message] of UNSAFE_CSS) if (re.test(v)) return c.fail(path, message);
+  const rest = withoutFontFaces(v);
+  for (const [re, message] of UNSAFE_CSS) if (re.test(rest)) return c.fail(path, message);
   return v;
 }
 

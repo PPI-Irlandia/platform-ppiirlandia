@@ -11,6 +11,10 @@
 //   GET /icons/<id>.svg  icon of an app in config/apps.json
 //   GET /brand/<name>.svg  PPI logo files: favicon and placeholder tiles
 //                        (BRAND_FILES in web/tiles.js, server/brand.js)
+//   GET /brand/ppi-logo-main.svg  the official logo in the page header
+//   GET /ui/ppi.css, /ui/theme.js, /ui/fonts/<name>.woff2, /ui/icons/<name>.svg
+//                        the shared design foundation (assets/ui,
+//                        server/assets.js)
 //   GET /config.json     Logto settings for the page (no secrets)
 //   GET /api/apps        the apps the member's access token allows
 //
@@ -32,13 +36,14 @@ const MAX_URL_LENGTH = 2048;
 
 export function securityHeaders(settings) {
   return {
-    // Scripts, styles and images only from this site. The page talks to
-    // Logto for tokens (connect-src). No inline code, no frames, no forms.
+    // Scripts, styles, fonts and images only from this site. The page talks
+    // to Logto for tokens (connect-src). No inline code, no frames, no forms.
     'Content-Security-Policy': [
       "default-src 'none'",
       "script-src 'self'",
       "style-src 'self'",
       "img-src 'self'",
+      "font-src 'self'",
       `connect-src 'self' ${settings.logtoEndpoint}`,
       "base-uri 'none'",
       "form-action 'none'",
@@ -68,9 +73,10 @@ export function logEvent(event, fields = {}) {
  * @param {(token: string) => Promise<object>} options.verify from createVerifier()
  * @param {{ html: Buffer, css: Buffer, js: Buffer, accountHtml: Buffer, accountJs: Buffer }} options.files
  * @param {Map<string, Buffer>} options.brand from loadBrand()
+ * @param {Map<string, { type: string, body: Buffer, cache: string, headers: object }>} options.assets from loadAssets()
  * @param {(event: string, fields?: object) => void} [options.log]
  */
-export function createApp({ settings, apps, verify, files, brand = new Map(), log = logEvent }) {
+export function createApp({ settings, apps, verify, files, brand = new Map(), assets = new Map(), log = logEvent }) {
   const headers = securityHeaders(settings);
   const icons = new Map(apps.map((app) => [app.id, app.icon]));
   const pageConfig = Buffer.from(JSON.stringify({
@@ -161,6 +167,11 @@ export function createApp({ settings, apps, verify, files, brand = new Map(), lo
     const icon = ICON_ROUTE.exec(path);
     if (icon && icons.has(icon[1])) {
       return send(req, res, 200, 'image/svg+xml', icons.get(icon[1]), 'public, max-age=3600');
+    }
+    // Exact paths only (server/assets.js); the logo response has its own CSP.
+    const asset = assets.get(path);
+    if (asset) {
+      return send(req, res, 200, asset.type, asset.body, asset.cache, asset.headers);
     }
     const logo = BRAND_ROUTE.exec(path);
     if (logo && brand.has(logo[1])) {

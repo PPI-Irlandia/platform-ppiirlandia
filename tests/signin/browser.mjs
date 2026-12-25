@@ -7,7 +7,7 @@
 // browser. A Tab records every page it showed and every sign-in request
 // (/oidc/auth) it sent, so a test can tell a silent sign-in from a form.
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -130,6 +130,31 @@ export class Tab {
 
   async front() {
     await this.send('Page.bringToFront');
+  }
+
+  /** Window `width` (CSS px, 800 high) and the device's light or dark
+   * setting (prefers-color-scheme), as a phone, tablet or laptop shows it. */
+  async view(width, theme) {
+    await this.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: width < 768 });
+    await this.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
+  }
+
+  /** The whole page (not only the window) as a PNG file. */
+  async screenshot(file) {
+    const { cssContentSize } = await this.send('Page.getLayoutMetrics');
+    const { data } = await this.send('Page.captureScreenshot', {
+      format: 'png',
+      captureBeyondViewport: true,
+      clip: { x: 0, y: 0, width: Math.ceil(cssContentSize.width), height: Math.ceil(cssContentSize.height), scale: 1 },
+    });
+    await writeFile(file, Buffer.from(data, 'base64'));
+  }
+
+  /** One press of the Tab key, as a keyboard user moves the focus. */
+  async pressTab() {
+    for (const type of ['keyDown', 'keyUp']) {
+      await this.send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    }
   }
 
   async close() {

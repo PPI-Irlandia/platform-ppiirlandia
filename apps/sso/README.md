@@ -48,9 +48,12 @@ admin ──IAP──────> ppi-ie-sso-admin (super-sso.ppiirlandia.com) 
   - refuse requests for the admin host on the public service, and anything
     else on the admin service.
   - keep only the visitor address Cloud Run adds to `X-Forwarded-For`.
-  - serve the privacy notice page, and the sign-in page logo at
-    `/ppi/brand/ppi-8bit-sky-blue.svg` (from `assets/brand/`, setting
-    `PPI_BRAND_LOGO`; [docs/branding.md](docs/branding.md)).
+  - serve the privacy notice page, and the sign-in page's files: the
+    favicon at `/ppi/brand/ppi-8bit-sky-blue.svg` (setting
+    `PPI_BRAND_LOGO`), the official logo at `/ppi/brand/ppi-logo-main.svg`
+    and four fonts at `/ppi/fonts/` (base64 parts in `PPI_BRAND_LOGO_MAIN_n`
+    and `PPI_FONT_*_n`, checked by SHA-256; from `assets/brand/` and
+    `assets/ui/fonts/`; [docs/branding.md](docs/branding.md)).
   - refuse JSON nested deeper than 32 or larger than 512 KB (and form bodies
     over 56 KB) before Logto parses it, without parsing it itself (SEC-15
     exception for the image's Node, see GUARDRAIL-EXCEPTIONS.md).

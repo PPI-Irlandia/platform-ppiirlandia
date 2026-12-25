@@ -26,44 +26,84 @@ signInExperience:
     password: false
     verify: true
   privacyPolicyUrl: https://sso.ppiirlandia.com/ppi/privacy
-  # The PPI logo (assets/brand/ppi-8bit-sky-blue.svg), served by our own
-  # Logto service (runtime/run.js), so the sign-in page loads nothing from
-  # logto.io or any other host. sso-deploy must have shipped the logo before
-  # this is applied (docs/branding.md).
+  # The official PPI logo (assets/brand/ppi-logo-main.svg, unaltered) in
+  # light and dark mode, and the 8-bit sky-blue logo as the favicon (the
+  # 8-bit set stays for favicons). Both are served by our own Logto service
+  # (runtime/run.js), so the sign-in page loads nothing from logto.io or any
+  # other host. sso-deploy must have shipped them before this is applied
+  # (docs/branding.md).
   branding:
-    logoUrl: https://sso.ppiirlandia.com/ppi/brand/ppi-8bit-sky-blue.svg
-    darkLogoUrl: https://sso.ppiirlandia.com/ppi/brand/ppi-8bit-sky-blue.svg
+    logoUrl: https://sso.ppiirlandia.com/ppi/brand/ppi-logo-main.svg
+    darkLogoUrl: https://sso.ppiirlandia.com/ppi/brand/ppi-logo-main.svg
     favicon: https://sso.ppiirlandia.com/ppi/brand/ppi-8bit-sky-blue.svg
     darkFavicon: https://sso.ppiirlandia.com/ppi/brand/ppi-8bit-sky-blue.svg
-  # Hides Logto's "Powered by Logto" link and shows our plain text instead
-  # (no link). Logto 1.47 keeps its mark visible with its own !important
-  # rules (two attribute selectors); the first rule here is more specific, so
-  # it wins. A Logto update can change that: re-check the sign-in page after
-  # every update (docs/updates.md). logto_signature is Logto's stable class
-  # for the box at the bottom of the page.
+  # The board's design guideline, section 3.2 (docs/branding.md). Logto
+  # follows the device's light or dark setting and colours its buttons,
+  # links and focus with these two; customCss below does the rest.
+  color:
+    primaryColor: "#344A00"
+    darkPrimaryColor: "#E5C160"
+    isDarkModeEnabled: true
+  # customCss, rule by rule (docs/branding.md):
   #
-  # The logo: Logto 1.47 makes it 40px high. Here a 96x96 square, centred,
-  # rounded corners, sharp pixels, on desktop and mobile. On mobile Logto
-  # gives the logo and title a fixed height (at most 148px); "height: auto"
-  # lets the bigger logo and the register hint fit without overlapping the
-  # form. logto_branding-header is Logto's stable class for the logo and
+  # Fonts: DM Sans 700/800 for titles, Inter 400/600 for everything else,
+  # self-hosted (assets/ui/fonts, OFL-1.1) and served by run.js at
+  # /ppi/fonts/. The only url() config/sync.mjs accepts is one of these four
+  # files inside @font-face. Logto's own font settings (--font-*) are
+  # repointed; their sizes stay Logto's, except that nothing is under 14px.
+  #
+  # Colours: the guideline's roles mapped onto Logto 1.47's own colour
+  # settings, for light (html[data-theme="light"]) and dark mode. body[class]
+  # makes these rules beat Logto's own. Logto writes its button and focus
+  # colours on the page itself, so the two that differ from Logto's
+  # calculation (button hover, focus) need !important. Logto's buttons use
+  # white text; inside the form that becomes the guideline's on-primary
+  # (cream on dark green, brown on soft gold). Links use the text colour
+  # with an ochre underline. Focus: a 3px ring with a 2px gap (inputs keep
+  # Logto's own 3px ring, now in the focus colour). On desktop the form is a
+  # card with a 1px border and no shadow.
+  #
+  # "Powered by": hides Logto's "Powered by Logto" link and shows our plain
+  # text instead (no link). Logto 1.47 keeps its mark visible with its own
+  # !important rules (two attribute selectors); the rule here is more
+  # specific, so it wins. A Logto update can change that: re-check the
+  # sign-in page after every update (docs/updates.md). logto_signature is
+  # Logto's stable class for the box at the bottom of the page.
+  #
+  # The logo: Logto 1.47 makes it 40px high. Here 96px high, width to match
+  # (the logo is portrait, about 64px wide), on desktop and mobile. On mobile
+  # Logto gives the logo and title a fixed height (at most 148px); "height:
+  # auto" lets the bigger logo and the register hint fit without overlapping
+  # the form. logto_branding-header is Logto's stable class for the logo and
   # title; the logo is the image with alt "app logo".
   #
   # The title under the logo: only the register page has two lines there
   # (customPhrases description.create_your_account below: the title, a line
   # break, the hint). The first line keeps Logto's title look; the rest is
-  # the hint, in Logto's small grey text. Logto's 2-line limit is lifted so
-  # the hint is never cut. One-line titles (sign-in page) look as before.
-  # The title's class name has a random prefix, so it is matched by its end
+  # the hint, in Logto's small text. Logto's 2-line limit is lifted so the
+  # hint is never cut. One-line titles (sign-in page) look as before. The
+  # title's class name has a random prefix, so it is matched by its end
   # (_headline).
   #
   # test_79 in tests/test_sso.py checks all of this in Chrome against a real
-  # Logto 1.47 (docs/branding.md).
+  # Logto 1.47, in both modes (docs/branding.md).
   customCss: |-
+    @font-face { font-family: "DM Sans"; font-style: normal; font-weight: 700; font-display: swap; src: url(/ppi/fonts/dm-sans-700.woff2) format("woff2"); }
+    @font-face { font-family: "DM Sans"; font-style: normal; font-weight: 800; font-display: swap; src: url(/ppi/fonts/dm-sans-800.woff2) format("woff2"); }
+    @font-face { font-family: "Inter"; font-style: normal; font-weight: 400; font-display: swap; src: url(/ppi/fonts/inter-400.woff2) format("woff2"); }
+    @font-face { font-family: "Inter"; font-style: normal; font-weight: 600; font-display: swap; src: url(/ppi/fonts/inter-600.woff2) format("woff2"); }
+    html[data-theme] body[class] { --font-headline-1: 800 28px/32px "DM Sans", system-ui, sans-serif; --font-headline-2: 800 24px/32px "DM Sans", system-ui, sans-serif; --font-title-1: 700 20px/28px "DM Sans", system-ui, sans-serif; --font-title-2: 700 18px/26px "DM Sans", system-ui, sans-serif; --font-title-3: 700 16px/24px "DM Sans", system-ui, sans-serif; --font-label-1: 600 16px/24px "Inter", system-ui, sans-serif; --font-label-2: 600 14px/20px "Inter", system-ui, sans-serif; --font-label-3: 600 14px/20px "Inter", system-ui, sans-serif; --font-body-1: 400 16px/24px "Inter", system-ui, sans-serif; --font-body-2: 400 14px/20px "Inter", system-ui, sans-serif; --font-body-3: 400 14px/20px "Inter", system-ui, sans-serif; --font-subhead-cap: 600 14px/20px "Inter", system-ui, sans-serif; }
+    html[data-theme="light"] body[class] { --color-bg-body-base: #FFEFE0; --color-bg-body: #FFEFE0; --color-bg-float-base: #FFEFE0; --color-bg-float: #FFFAF5; --color-bg-layer-1: #FFFAF5; --color-bg-layer-2: #F7E3CF; --color-bg-body-overlay: #F7E3CF; --color-bg-float-overlay: #F7E3CF; --color-type-primary: #453000; --color-type-secondary: #453000; --color-type-link: #453000; --color-line-border: #626D47; --color-line-divider: #DBAA79; --color-danger-default: #A9362D; --color-brand-hover: #263600 !important; --color-overlay-brand-focused: #344A00 !important; }
+    html[data-theme="dark"] body[class] { --color-bg-body-base: #1F1D15; --color-bg-body: #1F1D15; --color-bg-float-base: #1F1D15; --color-bg-float: #2C2A1F; --color-bg-layer-1: #2C2A1F; --color-bg-layer-2: #3E3A2C; --color-bg-body-overlay: #3E3A2C; --color-bg-float-overlay: #3E3A2C; --color-type-primary: #FFEFE0; --color-type-secondary: #FFEFE0; --color-type-link: #FFEFE0; --color-line-border: #92A66D; --color-line-divider: #626D47; --color-danger-default: #E58A7F; --color-brand-hover: #DEC24A !important; --color-overlay-brand-focused: #E5C160 !important; }
+    html[data-theme="light"] .logto_main-content button { --color-static-white: #FFEFE0; }
+    html[data-theme="dark"] .logto_main-content button { --color-static-white: #453000; }
+    .logto_main-content a { color: var(--color-type-link); text-decoration: underline; text-decoration-color: #C28700; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+    html[data-theme] body[class] :focus-visible:not(input) { outline: 3px solid var(--color-overlay-brand-focused) !important; outline-offset: 2px !important; }
+    html body.desktop .logto_main-content { border: 1px solid var(--color-line-divider); box-shadow: none; }
     .logto_signature[data-logto-signature-container] a[data-logto-signature][data-logto-signature] { display: none !important; }
-    .logto_signature[data-logto-signature-container]::after { content: "Powered by IT PPI Irlandia"; display: block; padding: 4px 8px; font: var(--font-label-2); color: var(--color-neutral-variant-60); }
+    .logto_signature[data-logto-signature-container]::after { content: "Powered by IT PPI Irlandia"; display: block; padding: 4px 8px; font: var(--font-label-2); color: var(--color-type-secondary); }
     .logto_branding-header { height: auto !important; max-height: none !important; }
-    .logto_branding-header img[alt="app logo"] { width: 96px !important; height: 96px !important; border-radius: 12px; object-fit: contain; image-rendering: pixelated; }
+    .logto_branding-header img[alt="app logo"] { height: 96px !important; width: auto !important; max-width: 100%; }
     .logto_branding-header [class$="_headline"] { display: block !important; -webkit-line-clamp: none !important; overflow: visible !important; white-space: pre-line; font: var(--font-body-2) !important; color: var(--color-type-secondary); }
     body.desktop .logto_branding-header [class$="_headline"]::first-line { font: var(--font-title-2); color: var(--color-type-primary); }
     body.mobile .logto_branding-header [class$="_headline"]::first-line { font: var(--font-title-1); color: var(--color-type-primary); }

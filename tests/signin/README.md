@@ -22,6 +22,16 @@ What it checks:
   view, goes to Logto; a new IT panel tab goes to Logto.
 - **D. No loop.** An app that gets no refresh token goes to Logto once,
   then shows "Sesi Anda telah berakhir" with its sign-in button.
+- **E. Design.** The dashboard (with apps, and message e1 for an account
+  with no role), the B1 form and the settings page, at 360, 768 and 1280 px
+  in light and dark: each follows the device's setting, uses the page
+  background token, has no sideways scrolling, shows the official logo at
+  least 40 px high, loads Inter and DM Sans from `/ui/fonts`, and the Tab key
+  shows the focus ring in the focus token colour. Then the theme button: the
+  choice wins over the device and stays after a reload. Screenshots of every
+  screen go to `$SCREENSHOTS` (a new temporary folder if unset); CI keeps
+  them as the `design-screenshots` artifact for 14 days. Rules:
+  [docs/design.md](../../docs/design.md).
 
 Run it (needs docker, Node 26, Chrome and `yq` or Python with PyYAML):
 

@@ -640,13 +640,30 @@ class PlatformTests(unittest.TestCase):
             self.assertEqual(status, 200, name)
             self.assertEqual(headers["content-type"], "image/svg+xml", name)
             self.assertTrue(body.startswith(b"<svg"), name)
-        status, _, body = web("/")
+        status, headers, body = web("/")
         self.assertIn(b'<link rel="icon" type="image/svg+xml" href="/brand/ppi-8bit-sky-blue.svg">', body)
+        # The design foundation and the official logo reach the image through
+        # the "ui" and "brand" build contexts (server/assets.js checks them).
+        self.assertIn(b'<script src="/ui/theme.js"></script>', body)
+        self.assertIn(b'<img src="/brand/ppi-logo-main.svg" alt="PPI Irlandia" width="27" height="40">', body)
+        self.assertIn("font-src 'self'", headers["content-security-policy"])
+        for path, kind in (("/ui/ppi.css", "text/css; charset=utf-8"), ("/ui/theme.js", "text/javascript; charset=utf-8"),
+                           ("/ui/fonts/inter-400.woff2", "font/woff2"), ("/ui/fonts/courier-prime-700.woff2", "font/woff2"),
+                           ("/ui/icons/sun.svg", "image/svg+xml"), ("/brand/ppi-logo-main.svg", "image/svg+xml")):
+            status, ui_headers, ui_body = web(path)
+            self.assertEqual(status, 200, path)
+            self.assertEqual(ui_headers["content-type"], kind, path)
+            self.assertGreater(len(ui_body), 300, path)
+        status, ui_headers, _ = web("/brand/ppi-logo-main.svg")
+        self.assertEqual(ui_headers["content-security-policy"], "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+        for path in ("/ui/README.md", "/ui/fonts/SHA256SUMS", "/assets/ui/ppi.css"):
+            self.assertEqual(web(path)[0], 404, path)
 
     def test_41_runs_as_non_root_with_read_only_code(self) -> None:
         self.assertNotEqual(docker("exec", WEB, "id", "-u").stdout.strip(), "0")
         for path in ("/app/server/index.js", "/app/config/apps.json", "/app/dist/app.js", "/app/dist/akun.js", "/app/web/akun.html",
-                     "/app/web/tiles.js", "/assets/brand/ppi-8bit-sky-blue.svg"):
+                     "/app/web/tiles.js", "/assets/brand/ppi-8bit-sky-blue.svg", "/assets/brand/ppi-logo-main.svg",
+                     "/assets/ui/ppi.css", "/assets/ui/fonts/inter-400.woff2"):
             self.assertNotEqual(docker("exec", WEB, "test", "-w", path, check=False).returncode, 0, path)
         self.assertNotEqual(docker("exec", WEB, "sh", "-c", "command -v npm", check=False).returncode, 0, "npm is in the image")
 

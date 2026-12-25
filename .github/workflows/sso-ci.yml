@@ -7,7 +7,10 @@ on:
   pull_request:
     paths:
       - "apps/sso/**"
-      - "assets/brand/ppi-8bit-sky-blue.svg" # the sign-in page logo (render_env.sh)
+      - "assets/brand/ppi-8bit-sky-blue.svg" # the sign-in page favicon (render_env.sh)
+      - "assets/brand/ppi-logo-main.svg" # the sign-in page logo (render_env.sh)
+      - "assets/ui/fonts/dm-sans-*.woff2" # the sign-in page fonts (render_env.sh)
+      - "assets/ui/fonts/inter-*.woff2"
       - ".github/workflows/sso-*.yml"
       - "GUARDRAIL-EXCEPTIONS.md"
       - "apps/2fauth/scripts/check_scan_ignores.sh"
@@ -87,6 +90,21 @@ jobs:
           done
           [ "$(jq '[keys[] | select(startswith("PPI_PRIVACY"))] | length' "$RUNNER_TEMP/core.json")" = "$pages" ]
           [ "$(jq '[keys[] | select(startswith("PPI_PRIVACY"))] | length' "$RUNNER_TEMP/admin.json")" = 0 ]
+          # The sign-in page logo and fonts: base64 parts of at most 30000
+          # characters, core only, that join and decode to the repo files
+          # exactly (run.js checks the same files by SHA-256).
+          parts=0
+          for asset in PPI_BRAND_LOGO_MAIN=assets/brand/ppi-logo-main.svg \
+            PPI_FONT_DM_SANS_700=assets/ui/fonts/dm-sans-700.woff2 PPI_FONT_DM_SANS_800=assets/ui/fonts/dm-sans-800.woff2 \
+            PPI_FONT_INTER_400=assets/ui/fonts/inter-400.woff2 PPI_FONT_INTER_600=assets/ui/fonts/inter-600.woff2; do
+            name="${asset%%=*}"
+            jq -j --arg n "${name}_" '[to_entries[] | select(.key | startswith($n)) | {i: (.key | ltrimstr($n) | tonumber), v: .value}] | sort_by(.i) | map(.v) | add' \
+              "$RUNNER_TEMP/core.json" | base64 -d | cmp - "${asset#*=}"
+            [ "$(jq --arg n "${name}_" '[to_entries[] | select(.key | startswith($n)) | .value | length] | max' "$RUNNER_TEMP/core.json")" -le 30000 ]
+            parts=$((parts + $(jq --arg n "${name}_" '[keys[] | select(startswith($n))] | length' "$RUNNER_TEMP/core.json")))
+          done
+          [ "$(jq '[keys[] | select(startswith("PPI_FONT_") or startswith("PPI_BRAND_LOGO_MAIN"))] | length' "$RUNNER_TEMP/core.json")" = "$parts" ]
+          [ "$(jq '[keys[] | select(startswith("PPI_FONT_") or startswith("PPI_BRAND_LOGO_MAIN"))] | length' "$RUNNER_TEMP/admin.json")" = 0 ]
           [ "$(jq -r '.ADMIN_DISABLE_LOCALHOST' "$RUNNER_TEMP/core.json")" = 1 ]
           [ "$(jq -r '.LOGTO_OSS_SURVEY_ENDPOINT' "$RUNNER_TEMP/core.json")" = "" ]
       - name: Published privacy notice versions never change (MEM-01)

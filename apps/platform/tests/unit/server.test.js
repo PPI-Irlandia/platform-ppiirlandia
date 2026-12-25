@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import { SignJWT, createLocalJWKSet, errors, exportJWK, generateKeyPair } from 'jose';
 
 import { checkApps } from '../../server/apps.js';
+import { FONT_FILES, ICON_FILES, LOGO_CSP, LOGO_PATH, loadAssets } from '../../server/assets.js';
 import { loadBrand } from '../../server/brand.js';
 import { KEY_WAIT_MS, createVerifier, remoteKeySet, waitForKeys } from '../../server/auth.js';
 import { startServer } from '../../server/server.js';
@@ -35,6 +36,8 @@ const files = {
 
 // The real logo files from assets/brand/ (no member data in them).
 const brand = loadBrand(new URL('../../../../assets/brand/', import.meta.url));
+// The real design foundation files from assets/ui/ and the official logo.
+const assets = loadAssets(new URL('../../../../assets/ui/', import.meta.url), new URL('../../../../assets/brand/', import.meta.url));
 
 const keys = {};
 const logged = [];
@@ -89,6 +92,7 @@ before(async () => {
     verify: createVerifier(settings, keySet),
     files,
     brand,
+    assets,
     log: (event, fields) => logged.push(JSON.stringify({ event, ...fields })),
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -302,8 +306,48 @@ test('page, callback, script, styles, config and icons', async () => {
   });
 });
 
+test('design foundation: styles, theme script, fonts and icons from fixed lists', async () => {
+  const expect = [
+    ['/ui/ppi.css', 'text/css; charset=utf-8', 'no-cache'],
+    ['/ui/theme.js', 'text/javascript; charset=utf-8', 'no-cache'],
+    ...FONT_FILES.map((name) => [`/ui/fonts/${name}.woff2`, 'font/woff2', 'public, max-age=3600']),
+    ...ICON_FILES.map((name) => [`/ui/icons/${name}.svg`, 'image/svg+xml', 'public, max-age=3600']),
+  ];
+  for (const [path, type, cache] of expect) {
+    const res = await fetch(`${base}${path}`);
+    const body = Buffer.from(await res.arrayBuffer());
+    assert.equal(res.status, 200, path);
+    assert.equal(res.headers.get('content-type'), type, path);
+    assert.equal(res.headers.get('cache-control'), cache, path);
+    assert.ok(body.equals(assets.get(path).body), path);
+    assert.match(res.headers.get('content-security-policy'), /font-src 'self'/, path);
+  }
+});
+
+test('the official logo has its own policy: inline styles only, nothing else', async () => {
+  const res = await get(LOGO_PATH);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'image/svg+xml');
+  assert.equal(res.headers.get('cache-control'), 'public, max-age=3600');
+  assert.equal(res.headers.get('content-security-policy'), LOGO_CSP);
+  assert.equal(LOGO_CSP, "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(res.body, assets.get(LOGO_PATH).body.toString());
+  const head = await get(LOGO_PATH, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.body, '');
+});
+
+test('pages allow fonts from this site only', async () => {
+  for (const path of ['/', '/akun/']) {
+    const csp = (await get(path)).headers.get('content-security-policy');
+    assert.match(csp, /font-src 'self'(;|$)/, path);
+    assert.doesNotMatch(csp, /https:\/\/fonts|data:/, path);
+  }
+});
+
 test('security headers on every response', async () => {
-  for (const path of ['/', '/akun/', '/akun.js', '/api/apps', '/nope', '/icons/fake-a.svg', '/brand/ppi-8bit-sky-blue.svg', '/config.json']) {
+  for (const path of ['/', '/akun/', '/akun.js', '/api/apps', '/nope', '/icons/fake-a.svg', '/brand/ppi-8bit-sky-blue.svg', '/config.json', '/ui/ppi.css', '/ui/theme.js', '/ui/fonts/inter-400.woff2', '/ui/icons/sun.svg']) {
     const { headers } = await get(path);
     const csp = headers.get('content-security-policy');
     assert.match(csp, /default-src 'none'/, path);
@@ -329,6 +373,9 @@ test('anything else is 404; no path reaches a file', async () => {
     '/akun.html', '/web/akun.html', '/dist/akun.js', '/akun/pengaturan/', '/akun/index.html', '/akun//', '/akun/akun.js',
     '/brand/ppi-8bit-transparent.svg', '/brand/nope.svg', '/brand/../server/index.js', '/brand/%2e%2e/web/tiles.js',
     '/brand/ppi-8bit-sky-blue.svg/', '/brand/PPI-8BIT-SKY-BLUE.svg', '/assets/brand/ppi-8bit-sky-blue.svg', '/web/tiles.js',
+    '/ui/', '/ui', '/ui/README.md', '/ui/fonts/SHA256SUMS', '/ui/fonts/OFL-inter.txt', '/ui/fonts/inter-500.woff2',
+    '/ui/fonts/..%2fppi.css', '/ui/fonts%2finter-400.woff2', '/ui/%2e%2e/ppi.css', '/ui/icons/nope.svg', '/ui/icons/LICENSE-lucide.txt', '/ui/PPI.CSS',
+    '/ui/ppi.css/', '/assets/ui/ppi.css', '/brand/ppi-logo-main.svg/', '/ui/ppi-logo-main.svg',
   ]) {
     assert.equal((await get(path)).status, 404, path);
   }

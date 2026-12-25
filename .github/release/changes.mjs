@@ -50,7 +50,10 @@ export const TARGETS = [
       'apps/sso/deploy/**',
       'apps/sso/runtime/**',
       'apps/sso/scripts/render_env.sh',
-      'assets/brand/ppi-8bit-sky-blue.svg', // sign-in page logo (render_env.sh)
+      'assets/brand/ppi-8bit-sky-blue.svg', // sign-in page favicon (render_env.sh)
+      'assets/brand/ppi-logo-main.svg', // sign-in page logo (render_env.sh)
+      'assets/ui/fonts/dm-sans-*.woff2', // sign-in page fonts (render_env.sh)
+      'assets/ui/fonts/inter-*.woff2',
       '.github/workflows/sso-deploy.yml',
     ],
   },
@@ -69,6 +72,11 @@ export const TARGETS = [
       'apps/platform/deploy/**',
       'apps/sso/docs/institutions.json', // university list, built into the account pages
       'assets/brand/ppi-8bit-*.svg', // favicon and placeholder tiles
+      'assets/brand/ppi-logo-main.svg', // header logo
+      'assets/ui/ppi.css', // design foundation (assets/ui/README.md)
+      'assets/ui/theme.js',
+      'assets/ui/fonts/*.woff2',
+      'assets/ui/icons/*.svg',
       '.github/workflows/platform-deploy.yml',
     ],
   },

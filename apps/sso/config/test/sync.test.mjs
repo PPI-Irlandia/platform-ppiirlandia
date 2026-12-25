@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { ACCOUNT_FIELDS, ConfigError, IT_ONLY_PERMISSIONS, IT_PANEL_API, IT_ROLE, DEFAULT_FILE, LogtoApi, checkEndpoint, loadConfig, main, merge, same, sync } from '../sync.mjs';
+import { ACCOUNT_FIELDS, ConfigError, FONT_FILES, IT_ONLY_PERMISSIONS, IT_PANEL_API, IT_ROLE, DEFAULT_FILE, LogtoApi, checkEndpoint, loadConfig, main, merge, same, sync } from '../sync.mjs';
 import { APP_ID, APP_SECRET, FakeLogto, HOOK_KEY, TOKEN } from './fake-logto.mjs';
 
 const ENDPOINT = 'https://sso.example.test';
@@ -189,22 +189,68 @@ describe('the repo file', () => {
     assert.deepEqual(sie.signUp, { identifiers: ['email'], password: false, verify: true });
   });
 
-  test('the sign-in page shows the PPI logo from our own host and our own "Powered by" text', async () => {
+  test('the sign-in page shows the official PPI logo and the 8-bit favicon from our own host, and our own "Powered by" text', async () => {
     const { signInExperience: sie } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
-    const logo = 'https://sso.ppiirlandia.com/ppi/brand/ppi-8bit-sky-blue.svg';
-    assert.deepEqual(sie.branding, { logoUrl: logo, darkLogoUrl: logo, favicon: logo, darkFavicon: logo });
-    // The same file run.js serves (render_env.sh puts it in PPI_BRAND_LOGO).
+    const logo = 'https://sso.ppiirlandia.com/ppi/brand/ppi-logo-main.svg';
+    const favicon = 'https://sso.ppiirlandia.com/ppi/brand/ppi-8bit-sky-blue.svg';
+    assert.deepEqual(sie.branding, { logoUrl: logo, darkLogoUrl: logo, favicon, darkFavicon: favicon });
+    // The same files run.js serves (render_env.sh puts them in settings).
+    await readFile(new URL('../../../../assets/brand/ppi-logo-main.svg', import.meta.url));
     await readFile(new URL('../../../../assets/brand/ppi-8bit-sky-blue.svg', import.meta.url));
     assert.match(sie.customCss, /a\[data-logto-signature\]\[data-logto-signature\] \{ display: none !important; \}/);
     assert.match(sie.customCss, /::after \{ content: "Powered by IT PPI Irlandia";/);
     assert.doesNotMatch(sie.customCss, /logto\.io|https?:/);
   });
 
-  test('the sign-in page logo is a 96x96 square and the title can carry a second, smaller line', async () => {
+  test('the sign-in page uses the guideline colours in light and dark mode, following the device', async () => {
+    const { signInExperience: sie } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    assert.deepEqual(sie.color, { primaryColor: '#344A00', darkPrimaryColor: '#E5C160', isDarkModeEnabled: true });
+    const rule = (selector) => sie.customCss.split('\n').find((r) => r.startsWith(`${selector} {`)) || '';
+    const light = rule('html[data-theme="light"] body[class]');
+    const dark = rule('html[data-theme="dark"] body[class]');
+    // Guideline section 3.2: bg, surface, text, border-strong, danger, primary-hover, focus.
+    for (const v of ['--color-bg-float-base: #FFEFE0', '--color-bg-body: #FFEFE0', '--color-bg-float: #FFFAF5', '--color-type-primary: #453000', '--color-line-border: #626D47', '--color-danger-default: #A9362D', '--color-brand-hover: #263600 !important', '--color-overlay-brand-focused: #344A00 !important']) assert.ok(light.includes(v), v);
+    for (const v of ['--color-bg-float-base: #1F1D15', '--color-bg-body: #1F1D15', '--color-bg-float: #2C2A1F', '--color-type-primary: #FFEFE0', '--color-line-border: #92A66D', '--color-danger-default: #E58A7F', '--color-brand-hover: #DEC24A !important', '--color-overlay-brand-focused: #E5C160 !important']) assert.ok(dark.includes(v), v);
+    // No grey text: hierarchy by size and weight (section 3.2 rules).
+    assert.ok(light.includes('--color-type-secondary: #453000') && dark.includes('--color-type-secondary: #FFEFE0'));
+    // Button text on-primary: cream on dark green, brown on soft gold.
+    assert.ok(rule('html[data-theme="light"] .logto_main-content button').includes('--color-static-white: #FFEFE0'));
+    assert.ok(rule('html[data-theme="dark"] .logto_main-content button').includes('--color-static-white: #453000'));
+    assert.match(rule('html[data-theme] body[class] :focus-visible:not(input)'), /outline: 3px solid [^;]+; outline-offset: 2px !important/);
+  });
+
+  test('the sign-in page loads only our own four fonts, from /ppi/fonts/', async () => {
+    const { signInExperience: sie } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    const urls = [...sie.customCss.matchAll(/url\(([^)]*)\)/g)].map((m) => m[1]);
+    assert.deepEqual(urls, FONT_FILES.map((f) => `/ppi/fonts/${f}.woff2`));
+    // The same names run.js serves and render_env.sh ships.
+    const run = await readFile(new URL('../../runtime/run.js', import.meta.url), 'utf8');
+    const env = await readFile(new URL('../../scripts/render_env.sh', import.meta.url), 'utf8');
+    for (const f of FONT_FILES) {
+      assert.ok(run.includes(`'/ppi/fonts/${f}.woff2'`), `run.js serves ${f}`);
+      assert.ok(env.includes(`assets/ui/fonts/${f}.woff2"`), `render_env.sh ships ${f}`);
+    }
+    assert.match(sie.customCss, /--font-title-2: 700 18px\/26px "DM Sans"/);
+    assert.match(sie.customCss, /--font-body-1: 400 16px\/24px "Inter"/);
+    // Nothing under 14px (guideline 4.2).
+    for (const m of sie.customCss.matchAll(/--font-[a-z0-9-]+: \d00 (\d+)px/g)) assert.ok(Number(m[1]) >= 14, m[0]);
+  });
+
+  test('custom CSS: an @font-face for one of our own fonts is accepted, written the usual ways', () => {
+    for (const block of [
+      '@font-face { font-family: "Inter"; font-style: normal; font-weight: 400; font-display: swap; src: url(/ppi/fonts/inter-400.woff2) format("woff2"); }',
+      '@font-face{src:url(/ppi/fonts/dm-sans-800.woff2)}',
+    ]) {
+      const { signInExperience } = loadConfig(`signInExperience:\n  customCss: ${JSON.stringify(`${block}\nbody { color: #453000; }`)}\n`);
+      assert.ok(signInExperience.customCss.startsWith(block));
+    }
+  });
+
+  test('the sign-in page logo is 96px high, width to match, and the title can carry a second, smaller line', async () => {
     const { signInExperience: sie } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
     const rules = sie.customCss.split('\n');
     // Logto's stable class and the logo's alt text, not Logto's hashed class names.
-    assert.ok(rules.includes('.logto_branding-header img[alt="app logo"] { width: 96px !important; height: 96px !important; border-radius: 12px; object-fit: contain; image-rendering: pixelated; }'));
+    assert.ok(rules.includes('.logto_branding-header img[alt="app logo"] { height: 96px !important; width: auto !important; max-width: 100%; }'));
     assert.ok(rules.includes('.logto_branding-header { height: auto !important; max-height: none !important; }'), 'room for the logo on mobile');
     assert.match(sie.customCss, /\.logto_branding-header \[class\$="_headline"\] \{[^}]*white-space: pre-line;/);
     assert.match(sie.customCss, /body\.desktop \.logto_branding-header \[class\$="_headline"\]::first-line \{ font: var\(--font-title-2\);/);
@@ -286,12 +332,21 @@ describe('loadConfig refuses bad files', () => {
     'unknown sign-in key': ['signInExperience:\n  hideLogtoBranding: true\n', /hideLogtoBranding: unknown setting/],
     'branding over http': ['signInExperience:\n  branding: {logoUrl: "http://sso.example.test/logo.svg"}\n', /logoUrl: must start with https/],
     'css not text': ['signInExperience:\n  customCss: 5\n', /customCss: must be text/],
-    'css too long': [`signInExperience:\n  customCss: "${'a{}'.repeat(1400)}"\n`, /customCss: must be at most 4000 characters/],
+    'css too long': [`signInExperience:\n  customCss: "${'a{}'.repeat(2700)}"\n`, /customCss: must be at most 8000 characters/],
     'css url()': ['signInExperience:\n  customCss: "body { background: url(x.png) }"\n', /customCss: must not load files/],
     'css URL() with spaces': ['signInExperience:\n  customCss: "body { background: URL  (x.png) }"\n', /customCss: must not load files/],
     'css image-set()': ['signInExperience:\n  customCss: "body { background: image-set(\'x.png\' 1x) }"\n', /customCss: must not load files/],
     'css @import': ['signInExperience:\n  customCss: "@import \'x.css\';"\n', /customCss: must not use @import/],
     'css @font-face': ['signInExperience:\n  customCss: "@font-face { font-family: x }"\n', /customCss: must not use @import, @font-face/],
+    'font from another path': ['signInExperience:\n  customCss: "@font-face { font-family: \\"Inter\\"; src: url(/ppi/brand/inter-400.woff2) }"\n', /customCss: must not load files/],
+    'font not on the list': ['signInExperience:\n  customCss: "@font-face { font-family: \\"Inter\\"; src: url(/ppi/fonts/inter-700.woff2) }"\n', /customCss: must not load files/],
+    'font from another host': ['signInExperience:\n  customCss: "@font-face { font-family: \\"Inter\\"; src: url(https://fonts.example.test/ppi/fonts/inter-400.woff2) }"\n', /customCss: must not load files/],
+    'font with a second url': ['signInExperience:\n  customCss: "@font-face { src: url(/ppi/fonts/inter-400.woff2); src: url(/ppi/fonts/inter-600.woff2) }"\n', /customCss: must not load files/],
+    'font with local()': ['signInExperience:\n  customCss: "@font-face { src: local(Inter), url(/ppi/fonts/inter-400.woff2) }"\n', /customCss: must not load files/],
+    'font with an extra setting': ['signInExperience:\n  customCss: "@font-face { src: url(/ppi/fonts/inter-400.woff2); unicode-range: U+0-7F }"\n', /customCss: must not load files/],
+    'font url outside @font-face': ['signInExperience:\n  customCss: "body { background: url(/ppi/fonts/inter-400.woff2) }"\n', /customCss: must not load files/],
+    'font block plus @import': ['signInExperience:\n  customCss: "@font-face { src: url(/ppi/fonts/inter-400.woff2) } @import \'x.css\';"\n', /customCss: must not use @import/],
+    'font block with a comment': ['signInExperience:\n  customCss: "@font-face { /* x */ src: url(/ppi/fonts/inter-400.woff2) }"\n', /customCss: must not load files/],
     'css web address': ['signInExperience:\n  customCss: "a::after { content: \'https:x.example.test\' } b { c: d } //"\n', /customCss: must not contain a web address/],
     'css expression': ['signInExperience:\n  customCss: "a { width: expression(1) }"\n', /customCss: must not run code/],
     'css escape': ['signInExperience:\n  customCss: "a { background: u\\\\72l(x) }"\n', /customCss: must not contain \\ or </],
@@ -599,7 +654,7 @@ remove:
     const config = loadConfig(`signInExperience:\n${['branding', 'customCss'].map((k) => `  ${k}: ${JSON.stringify(signInExperience[k])}\n`).join('')}`);
     const result = await run(fake, config, { apply: true });
     assert.match(result.lines.join('\n'), /~ sign-in experience: branding, customCss/);
-    assert.equal(fake.sie.branding.logoUrl, 'https://sso.ppiirlandia.com/ppi/brand/ppi-8bit-sky-blue.svg');
+    assert.equal(fake.sie.branding.logoUrl, 'https://sso.ppiirlandia.com/ppi/brand/ppi-logo-main.svg');
     assert.equal(fake.sie.branding.darkFavicon, 'https://sso.ppiirlandia.com/ppi/brand/ppi-8bit-sky-blue.svg');
     assert.equal(fake.sie.customCss, signInExperience.customCss);
     assert.equal((await run(fake, config)).changes, 0);

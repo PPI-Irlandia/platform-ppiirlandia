@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Opens pages of the end-to-end Logto in headless Chrome and measures them,
-// for test_79 in test_sso.py (the sign-in page logo and the register hint,
-// docs/branding.md). No packages: Chrome's DevTools protocol over Node's own
+// for test_79 in test_sso.py (the sign-in page logo, fonts, colours and the
+// register hint, docs/branding.md). No packages: Chrome's DevTools protocol over Node's own
 // WebSocket (Node 22+). Made-up pages only, nothing is typed into a form.
 //
 //   node render_check.mjs plan.json > result.json
@@ -10,8 +10,12 @@
 // plan.json:
 //   { "hostRules": "MAP sso.test 127.0.0.1",       // Chrome resolves the test host
 //     "outDir": "/tmp/shots",                       // PNG screenshots go here
-//     "pages": [{ "name": "sign-in-desktop-en", "url": "http://sso.test:18080/oidc/auth?...",
-//                 "path": "/sign-in", "device": "desktop" | "mobile", "language": "en" }] }
+//     "pages": [{ "name": "sign-in-1280-en-light", "url": "http://sso.test:18080/oidc/auth?...",
+//                 "path": "/sign-in", "device": "desktop" | "mobile", "width": 1280,
+//                 "language": "en", "theme": "light" | "dark" }] }
+//
+// "width" is the window width in CSS pixels; "theme" is the device setting
+// (prefers-color-scheme) that Logto follows when dark mode is on.
 //
 // Prints { "<name>": { measurements } } as JSON. Chrome comes from $CHROME, or
 // google-chrome / chromium on the PATH (GitHub's ubuntu-24.04 runner has
@@ -22,8 +26,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const PAGE_TIMEOUT_MS = 45_000;
-const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false };
-const MOBILE = { width: 390, height: 844, deviceScaleFactor: 2, mobile: true };
+const DESKTOP = { height: 900, deviceScaleFactor: 1, mobile: false };
+const MOBILE = { height: 800, deviceScaleFactor: 2, mobile: true };
+// The fonts of the sign-in page (config/logto.yaml customCss, /ppi/fonts).
+const FONTS = { dmSans700: "700 1em 'DM Sans'", dmSans800: "800 1em 'DM Sans'", inter400: '400 1em Inter', inter600: '600 1em Inter' };
 const MOBILE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
 
 function findChrome() {
@@ -71,8 +77,9 @@ class Cdp {
   }
 }
 
-/** Runs in the page: sizes and places of the logo, the title and the first field. */
-function measure() {
+/** Runs in the page: sizes and places of the logo, the title and the first
+ * field; the theme, colours and fonts. */
+async function measure(fonts) {
   const box = (el) => {
     if (!el) return null;
     const r = el.getBoundingClientRect();
@@ -82,12 +89,39 @@ function measure() {
   const logo = header && header.querySelector('img[alt="app logo"]');
   const headline = header && header.querySelector('[class$="_headline"]');
   const input = document.querySelector('.logto_main-content form input:not([type=hidden]):not([type=checkbox])');
+  const button = document.querySelector('.logto_main-content form button[type=submit]');
   const style = logo && getComputedStyle(logo);
+  // A font counts as loaded when its file came from /ppi/fonts and decoded:
+  // load() asks for it (the page may not use every weight yet), check() then
+  // says it is ready, and a face of that family and weight is 'loaded'.
+  // check() alone also says true when no face of that name exists at all.
+  // The faces the page itself has loaded so far: those its text uses (the
+  // title's first line is DM Sans 700 through ::first-line, which
+  // getComputedStyle does not show).
+  const face = (f) => `${f.family.replace(/["']/g, '')} ${f.weight}`;
+  const usedFonts = [...document.fonts].filter((f) => f.status === 'loaded').map(face).sort();
+  const fontsLoaded = {};
+  for (const [key, font] of Object.entries(fonts)) {
+    const [weight, , ...family] = font.split(' ');
+    const name = family.join(' ').replace(/'/g, '');
+    await document.fonts.load(font).catch(() => []);
+    fontsLoaded[key] = document.fonts.check(font)
+      && [...document.fonts].some((f) => f.family.replace(/["']/g, '') === name && f.weight === weight && f.status === 'loaded');
+  }
+  const first = (el) => el && getComputedStyle(el).fontFamily.split(',')[0].trim().replace(/["']/g, '');
   return {
     path: location.pathname,
     platform: document.body.classList.contains('mobile') ? 'mobile' : 'desktop',
+    width: window.innerWidth,
+    theme: document.documentElement.dataset.theme || null,
+    bodyBackground: getComputedStyle(document.body).backgroundColor,
+    button: button && { background: getComputedStyle(button).backgroundColor, color: getComputedStyle(button).color, font: first(button) },
+    fontsLoaded,
+    usedFonts,
+    inputFont: first(input),
     logo: box(logo),
     logoLoaded: Boolean(logo && logo.complete && logo.naturalWidth > 0),
+    logoNatural: logo && { width: logo.naturalWidth, height: logo.naturalHeight },
     logoRadius: style && style.borderTopLeftRadius,
     logoRendering: style && style.imageRendering,
     header: box(header),
@@ -115,7 +149,8 @@ async function render(cdp, page, outDir) {
     const s = (method, params) => cdp.send(method, params, sessionId);
     const device = page.device === 'mobile' ? MOBILE : DESKTOP;
     await s('Page.enable');
-    await s('Emulation.setDeviceMetricsOverride', device);
+    await s('Emulation.setDeviceMetricsOverride', { ...device, width: page.width });
+    await s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: page.theme }] });
     const { userAgent } = await cdp.send('Browser.getVersion');
     await s('Emulation.setUserAgentOverride', {
       userAgent: page.device === 'mobile' ? MOBILE_UA : userAgent.replace('HeadlessChrome', 'Chrome'),
@@ -138,7 +173,10 @@ async function render(cdp, page, outDir) {
       await sleep(250);
     }
     await sleep(500); // let the layout settle after the last font or image
-    const { result } = await s('Runtime.evaluate', { expression: `(${measure})()`, returnByValue: true });
+    const { result, exceptionDetails } = await s('Runtime.evaluate', {
+      expression: `(${measure})(${JSON.stringify(FONTS)})`, returnByValue: true, awaitPromise: true,
+    });
+    if (exceptionDetails) throw new Error(`${page.name}: ${exceptionDetails.exception?.description || exceptionDetails.text}`);
     const { data } = await s('Page.captureScreenshot', { format: 'png' });
     await writeFile(path.join(outDir, `${page.name}.png`), Buffer.from(data, 'base64'));
     return result.value;

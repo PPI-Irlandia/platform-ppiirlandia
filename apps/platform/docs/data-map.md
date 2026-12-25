@@ -128,6 +128,7 @@ pages' Content-Security-Policy allows only this site and
 | `localStorage` `ppi-akun:scopes` | The scope names the account pages asked for at sign-in (no personal data) | Sign-out or "Tidak sekarang" |
 | `localStorage` `ppi-akun:notice` | `<member ID>:<notice version>` once the member has read this version, so the dashboard skips the pendataan form on later visits | Sign-out or "Tidak sekarang" |
 | `localStorage` `ppi:infobar` | `1` after "Mengerti" on the information bar (no personal data) | The member clears browser data |
+| `localStorage` `ppi:theme` | `light` or `dark` after the member presses the theme button ("Mode gelap" / "Mode terang", `assets/ui/theme.js`). Not personal data; stays on the device, never sent (MEM-04, privacy notice section 9). Without it the pages follow the device setting | The member clears browser data |
 
 The member's data itself (`customData`, name, sign-in email, role names,
 codes and verification IDs) is only held in the page's memory while the
