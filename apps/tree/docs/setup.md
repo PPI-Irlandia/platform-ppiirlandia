@@ -209,7 +209,7 @@ Check step 2 again first: the request-log exclusion must be on.
 
 1. The release run deploys the SSO (**`sso-deploy`**) first. It publishes
    privacy notice v1.8 at `https://sso.ppiirlandia.com/ppi/privacy`.
-2. Then **`platform-deploy`** adds the "Halaman Link" tile and the
+2. Then **`platform-deploy`** adds the "Pohon Link" tile and the
    "(versi 1.8)" acknowledgement, so members confirm the new notice once.
 3. Try it with **fake or IT test accounts only**:
    - Any of the five roles: the tile opens the editor; saving without

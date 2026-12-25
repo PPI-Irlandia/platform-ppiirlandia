@@ -39,7 +39,7 @@ test('the consent text names the handle the member typed', () => {
 
 test('the wording, word for word (draft until approved in the PR)', () => {
   assert.deepEqual({ ...TEXTS }, {
-    title: 'Halaman Link',
+    title: 'Pohon Link',
     which: 'Halaman yang diedit',
     personal: 'Halaman pribadi',
     handle: 'Handle',
