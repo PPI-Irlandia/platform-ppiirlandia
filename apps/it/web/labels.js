@@ -17,6 +17,11 @@ export const MESSAGES = Object.freeze({
   error: 'Terjadi kesalahan. Muat ulang halaman untuk mencoba lagi.',
   signIn: 'Masuk',
   loading: 'Memuat…',
+  // Logto sleeps and starts on demand (signin.js onWait, SignInUnavailable).
+  wakingUp: 'Sedang dimulai, mohon tunggu sebentar…',
+  wakingUpLong: 'Ini bisa memakan waktu sampai 1 menit.',
+  unavailable: 'Layanan masuk sedang tidak tersedia. Coba lagi nanti.',
+  tryAgain: 'Coba lagi',
   saved: 'Tersimpan.',
   tooMany: `Maksimal ${MAX_CHANGES} perubahan sekaligus.`,
   stale: 'Data sudah berubah sejak halaman dimuat. Muat ulang dan coba lagi.',

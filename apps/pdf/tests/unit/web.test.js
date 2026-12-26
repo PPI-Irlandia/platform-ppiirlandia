@@ -47,7 +47,15 @@ test('no text changes without approval', () => {
   assert.doesNotMatch(all, /[<>]/, 'no HTML in any text');
   assert.equal(createHash('sha256').update(all).digest('hex').slice(0, 16), FINGERPRINT);
 });
-const FINGERPRINT = '141ddf63bf406bd9';
+// Changed in #fixing: the sign-in waiting line and "Coba lagi", worded by
+// the requester (MESSAGES.wakingUpLong and MESSAGES.tryAgain).
+const FINGERPRINT = 'f417ce2d374bd23d';
+
+test('the sign-in waiting texts, as the requester worded them', () => {
+  assert.equal(MESSAGES.wakingUp, 'Sedang dimulai, mohon tunggu sebentar…');
+  assert.equal(MESSAGES.wakingUpLong, 'Ini bisa memakan waktu sampai 1 menit.');
+  assert.equal(MESSAGES.tryAgain, 'Coba lagi');
+});
 
 test('the page shows the same words as labels.js', () => {
   const html = web('index.html');

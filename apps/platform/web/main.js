@@ -34,10 +34,10 @@
 
 import LogtoClient from '@logto/browser';
 
-import { clientConfig, createSignIn } from './signin.js';
+import { clientConfig, createSignIn, signInUnavailable } from './signin.js';
 
 import {
-  MESSAGES, byId, fetchWhileWaking, loadConfig, setStatus, showInfoBar, wakingUpWhile,
+  MESSAGES, byId, fetchWhileWaking, loadConfig, setStatus, showInfoBar, showUnavailable, showWaiting, wakingUpWhile,
 } from './common.js';
 import { emptyMessage } from './empty.js';
 import {
@@ -127,9 +127,21 @@ async function goSignIn(signIn, message = '') {
   try {
     if (await signIn.auto()) return;
     showSignedOut(message);
-  } catch {
-    showSignedOut(MESSAGES.unreachable);
+  } catch (error) {
+    signInError(error);
   }
+}
+
+/** Logto still not ready after 90 s (SignInUnavailable): "tidak tersedia"
+ * with "Coba lagi" instead of the sign-in button. Another error: as before. */
+function signInError(error) {
+  if (!signInUnavailable(error)) {
+    showSignedOut(MESSAGES.unreachable);
+    return;
+  }
+  showSignedOut('');
+  byId('sign-in').hidden = true;
+  showUnavailable();
 }
 
 async function main() {
@@ -148,11 +160,18 @@ async function main() {
   // (no prompt while the Logto session is active).
   const signIn = createSignIn({
     client, key: PLATFORM_SIGNIN_KEY, scopesKey: PLATFORM_SCOPES_KEY, scopes, callbackPath: '/callback',
+    onWait: (stage) => {
+      byId('sign-in').hidden = true;
+      showWaiting(stage);
+    },
   });
   const home = `${window.location.origin}/`;
 
   byId('sign-in').addEventListener('click', () => {
-    signIn.start().catch(() => setStatus(MESSAGES.unreachable));
+    signIn.start().catch(signInError);
+  });
+  byId('retry').addEventListener('click', () => {
+    signIn.start().catch(signInError);
   });
   byId('sign-out').addEventListener('click', () => {
     // Also forget the account pages' sign-in in this browser.
@@ -170,10 +189,11 @@ async function main() {
   if (window.location.pathname === '/callback') {
     try {
       await signIn.callback();
-    } catch {
+    } catch (error) {
       // Remove the one-time code from the address bar and history.
       window.history.replaceState(null, '', '/');
-      showSignedOut(MESSAGES.signInFailed);
+      if (signInUnavailable(error)) signInError(error);
+      else showSignedOut(MESSAGES.signInFailed);
     }
     return;
   }

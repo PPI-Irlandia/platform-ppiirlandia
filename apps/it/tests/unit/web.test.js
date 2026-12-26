@@ -204,3 +204,10 @@ test('tree: names, display names and reasons are text, never a link the panel op
   // System names get no button.
   assert.ok(tabs.includes("n.system ? '—' : ["));
 });
+
+test('the sign-in waiting texts are the approved texts of the other apps', () => {
+  assert.equal(MESSAGES.wakingUp, 'Sedang dimulai, mohon tunggu sebentar…');
+  assert.equal(MESSAGES.wakingUpLong, 'Ini bisa memakan waktu sampai 1 menit.');
+  assert.equal(MESSAGES.unavailable, 'Layanan masuk sedang tidak tersedia. Coba lagi nanti.');
+  assert.equal(MESSAGES.tryAgain, 'Coba lagi');
+});

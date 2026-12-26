@@ -38,6 +38,8 @@ test('the approved wording, word for word', () => {
   });
   assert.equal(MESSAGES.denied, 'Aplikasi ini belum tersedia untuk akun Anda.');
   assert.equal(MESSAGES.wakingUp, 'Sedang dimulai, mohon tunggu sebentar…');
+  assert.equal(MESSAGES.wakingUpLong, 'Ini bisa memakan waktu sampai 1 menit.');
+  assert.equal(MESSAGES.tryAgain, 'Coba lagi');
 });
 
 test('the page shows the same words as labels.js', () => {

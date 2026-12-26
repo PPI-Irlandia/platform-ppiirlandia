@@ -38,7 +38,7 @@ test('"sent" means accepted by the SMTP server, and the page says so', () => {
 test('sign-in messages are the approved texts of the other apps', () => {
   const other = (path) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
   const platform = other('platform/web/common.js') + other('platform/web/index.html');
-  for (const key of ['wakingUp', 'loading', 'signIn', 'sessionEnded', 'signInFailed', 'unavailable', 'error']) {
+  for (const key of ['wakingUp', 'wakingUpLong', 'loading', 'signIn', 'sessionEnded', 'signInFailed', 'unavailable', 'tryAgain', 'error']) {
     assert.ok(platform.includes(MESSAGES[key]), `${key} as in apps/platform`);
   }
   assert.ok(other('qr/web/labels.js').includes(`denied: '${MESSAGES.denied}'`), 'denied as in apps/qr');

@@ -10,6 +10,8 @@ export const byId = (id) => document.getElementById(id);
 // after SLOW_MS show WAKING_UP, and retry a "not ready" answer (502, 503,
 // 504, or no answer) every RETRY_MS for up to GIVE_UP_MS.
 export const WAKING_UP = 'Sedang dimulai, mohon tunggu sebentar…';
+// Sign-in (web/signin.js onWait): from 10 s a second line under WAKING_UP.
+export const WAKING_UP_LONG = 'Ini bisa memakan waktu sampai 1 menit.';
 const SLOW_MS = 2_000;
 const RETRY_MS = 3_000;
 const GIVE_UP_MS = 90_000;
@@ -34,11 +36,35 @@ export function statusKind(message) {
   return Object.values(MESSAGES).includes(message) ? 'error' : 'info';
 }
 
-export function setStatus(message) {
+/** `more`: a second line under the message (WAKING_UP_LONG). Hides the
+ * "Coba lagi" button; showUnavailable() shows it. */
+export function setStatus(message, more = '') {
   const status = byId('status');
   status.textContent = message;
+  if (more) {
+    const line = document.createElement('span');
+    line.className = 'wait-more';
+    line.textContent = more;
+    status.append(line);
+  }
   status.dataset.kind = statusKind(message);
   status.hidden = message === '';
+  const retry = byId('retry');
+  if (retry) retry.hidden = true;
+}
+
+/** Logto is slow to answer (it sleeps and starts on demand, about 48 s):
+ * the logo loader from 2 s, the second line from 10 s. The signs stay until
+ * the browser has left for Logto's page (web/signin.js onWait). */
+export function showWaiting(stage) {
+  setStatus(WAKING_UP, stage === 'long' ? WAKING_UP_LONG : '');
+}
+
+/** Logto did not answer within 90 s (SignInUnavailable): "tidak tersedia"
+ * and the "Coba lagi" button, which signs in again. */
+export function showUnavailable() {
+  setStatus(MESSAGES.unavailable);
+  byId('retry').hidden = false;
 }
 
 export const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });

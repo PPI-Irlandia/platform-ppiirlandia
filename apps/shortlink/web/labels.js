@@ -62,11 +62,13 @@ export const ERRORS = Object.freeze({
 export const MESSAGES = Object.freeze({
   denied: 'Aplikasi ini belum tersedia untuk akun Anda.',
   wakingUp: 'Sedang dimulai, mohon tunggu sebentar…',
+  wakingUpLong: 'Ini bisa memakan waktu sampai 1 menit.',
   loading: 'Memuat…',
   signIn: 'Masuk dengan akun PPI',
   sessionEnded: 'Sesi Anda telah berakhir. Silakan masuk kembali.',
   signInFailed: 'Proses masuk tidak selesai. Silakan coba lagi.',
   unavailable: 'Layanan masuk sedang tidak tersedia. Coba lagi nanti.',
+  tryAgain: 'Coba lagi',
   error: 'Terjadi kesalahan. Muat ulang halaman untuk mencoba lagi.',
   cancel: 'Batal',
   // Draft (PR): before the admin has set SHORTLINK_APP_ID.

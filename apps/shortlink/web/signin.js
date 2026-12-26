@@ -1,9 +1,9 @@
 // Sign-in for PPI's member apps: the platform dashboard and account pages,
 // the QR app, the IT panel, the link shortener, the link pages and the PDF
 // Tool. The same file is in apps/platform/web, apps/qr/web, apps/it/web,
-// apps/shortlink/web, apps/tree/web and apps/pdf/web; each app's
-// tests/unit/signin.test.js checks that the copies are identical, so change
-// all six together.
+// apps/shortlink/web, apps/tree/web, apps/pdf/web and apps/blast/web; each
+// app's tests/unit/signin.test.js checks that the copies are identical, so
+// change all seven together.
 // How it works and why: apps/platform/docs/sign-in.md.
 //
 //  - No offline_access. The apps ask for openid, profile and their own
@@ -20,6 +20,14 @@
 //    be reached, nothing is deleted.
 //  - A token without the app's permission: one more sign-in, with prompt
 //    consent, before the page says the app is not available.
+//  - The SSO scales to zero, so going to Logto (and finishing the sign-in on
+//    the callback page) can wait about a minute while it starts. The page
+//    hears onWait('slow') after WAIT_SLOW_MS and onWait('long') after
+//    WAIT_LONG_MS, and "not ready" answers (502, 503, 504, or none) are
+//    tried again every RETRY_MS for up to GIVE_UP_MS; then the error is
+//    SignInUnavailable. The signs stay on screen when the SDK is done:
+//    it only asks the browser to leave, and the old page shows until
+//    Logto's page arrives.
 //
 // Browser storage (privacy notice v1.6, section 9: needed for sign-in):
 //   sessionStorage <key>        {page, at, consentAt}: the page to open
@@ -34,6 +42,15 @@
 export const GUARD_MS = 60_000;
 /** A tab coming back into view checks the session at most this often. */
 export const CHECK_EVERY_MS = 60_000;
+/** Sign-in still busy after this: the page says the service is starting. */
+export const WAIT_SLOW_MS = 2_000;
+/** And after this: it adds that it can take up to a minute. */
+export const WAIT_LONG_MS = 10_000;
+/** A "not ready" answer from Logto is tried again after this... */
+export const RETRY_MS = 3_000;
+/** ...until this much time has passed since the first try. */
+export const GIVE_UP_MS = 90_000;
+const NOT_READY = new Set([502, 503, 504]);
 
 /** The scopes an app asks for: openid and profile (the ID token and the
  * member's name), then its own. Never offline_access. */
@@ -70,6 +87,31 @@ export function sessionEnded(error) {
     return code === 'invalid_grant' || code === 'invalid_token';
   }
   return false;
+}
+
+/**
+ * True when Logto is not ready yet: no answer (fetch throws a TypeError, or
+ * a request was cut off), or 502, 503 or 504 (Cloud Run while the SSO
+ * starts). Worth trying again; any other error is final.
+ */
+export function notReady(error) {
+  if (error instanceof TypeError) return true;
+  if (!error || typeof error !== 'object') return false;
+  if (error.name === 'AbortError' || error.name === 'TimeoutError') return true;
+  return error.name === 'LogtoRequestError' && NOT_READY.has(error.cause?.status);
+}
+
+/** Thrown by start() and callback() when Logto was not ready for
+ * GIVE_UP_MS: the page says the sign-in service is not available, with a
+ * button to try again. */
+export function signInUnavailable(error) {
+  return error instanceof Error && error.name === 'SignInUnavailable';
+}
+
+function unavailableError(cause) {
+  const error = new Error('Logto is not available', cause === undefined ? undefined : { cause });
+  error.name = 'SignInUnavailable';
+  return error;
 }
 
 /** The page to open after the sign-in: a path on this site, or `fallback`. */
@@ -128,9 +170,15 @@ const recent = (time, now) => typeof time === 'number' && now >= time && now - t
  *   callbackPath  like "/callback"
  *   extraParams   extra sign-in parameters (the IT panel's acr_values);
  *                 the page's theme is added as `theme` (themeParam)
+ *   onWait        called with 'slow' (WAIT_SLOW_MS) and 'long'
+ *                 (WAIT_LONG_MS) while going to Logto or finishing the
+ *                 sign-in; not called again once that has failed
+ *   timers        { set, clear }: setTimeout and clearTimeout (tests)
  */
 export function createSignIn({
-  client, key, scopesKey, scopes, callbackPath, extraParams, win = globalThis.window, now = () => Date.now(),
+  client, key, scopesKey, scopes, callbackPath, extraParams, onWait,
+  win = globalThis.window, now = () => Date.now(),
+  timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id) },
 }) {
   const wanted = scopesFor(scopes).join(' ');
   const session = () => readState(win.sessionStorage, key);
@@ -140,6 +188,56 @@ export function createSignIn({
     writeState(win.sessionStorage, key, next);
   };
   let lastCheck = now();
+
+  /** Starts the onWait signs; returns the function that stops them. Only
+   * called when the sign-in failed: after success the browser is leaving,
+   * and the signs must stay until it has. */
+  function waitSigns() {
+    if (typeof onWait !== 'function') return () => {};
+    const ids = [
+      timers.set(() => onWait('slow'), WAIT_SLOW_MS),
+      timers.set(() => onWait('long'), WAIT_LONG_MS),
+    ];
+    return () => { for (const id of ids) timers.clear(id); };
+  }
+
+  /** `run()`, tried again while Logto is not ready, for up to GIVE_UP_MS
+   * in all (a try that never answers counts too). */
+  async function patiently(run) {
+    const started = now();
+    for (;;) {
+      const left = GIVE_UP_MS - (now() - started);
+      let error;
+      try {
+        return await within(Promise.resolve().then(run), left);
+      } catch (caught) {
+        error = caught;
+      }
+      if (!notReady(error)) throw error;
+      if (now() - started + RETRY_MS >= GIVE_UP_MS) throw unavailableError(error);
+      await new Promise((resolve) => { timers.set(resolve, RETRY_MS); });
+    }
+  }
+
+  /** `promise`, or SignInUnavailable after `ms`. A late answer is still
+   * used by the SDK (it then goes to Logto), never reported as an error. */
+  function within(promise, ms) {
+    promise.catch(() => {});
+    let id;
+    const late = new Promise((resolve, reject) => { id = timers.set(() => reject(unavailableError()), Math.max(ms, 0)); });
+    return Promise.race([promise, late]).finally(() => timers.clear(id));
+  }
+
+  /** Back to this page from Logto with the Back button: the browser may
+   * show the page as it was left (the waiting signs). Load it again. */
+  let backWatched = false;
+  function reloadWhenBack() {
+    if (backWatched || typeof win.addEventListener !== 'function') return;
+    backWatched = true;
+    win.addEventListener('pageshow', (event) => {
+      if (event.persisted) win.location.reload();
+    });
+  }
 
   /** Goes to Logto. `prompt`: Logto's prompt (the SDK's default is consent). */
   async function start({ prompt, consent = false } = {}) {
@@ -155,11 +253,18 @@ export function createSignIn({
       // storage blocked: the next visit signs in again
     }
     const params = { ...extraParams, ...themeParam(win) };
-    await client.signIn({
-      redirectUri: `${win.location.origin}${callbackPath}`,
-      ...(prompt ? { prompt } : {}),
-      ...(Object.keys(params).length ? { extraParams: params } : {}),
-    });
+    const stop = waitSigns();
+    try {
+      await patiently(() => client.signIn({
+        redirectUri: `${win.location.origin}${callbackPath}`,
+        ...(prompt ? { prompt } : {}),
+        ...(Object.keys(params).length ? { extraParams: params } : {}),
+      }));
+    } catch (error) {
+      stop();
+      throw error;
+    }
+    reloadWhenBack();
   }
 
   /** Asks Logto for a new access token, so a session ended in another app
@@ -190,12 +295,21 @@ export function createSignIn({
       return true;
     },
 
-    /** On the callback page: finishes the sign-in (throws if it failed) and
-     * opens the page the member came from (`allowed` pages only). */
+    /** On the callback page: finishes the sign-in (throws if it failed;
+     * SignInUnavailable when Logto was not ready for GIVE_UP_MS) and opens
+     * the page the member came from (`allowed` pages only). The SDK keeps
+     * its sign-in session until the tokens are saved, so a try that Logto
+     * did not answer can be made again. */
     async callback({ fallback = '/', allowed } = {}) {
       const { page } = session();
       update({ page: undefined });
-      await client.handleSignInCallback(win.location.href);
+      const stop = waitSigns();
+      try {
+        await patiently(() => client.handleSignInCallback(win.location.href));
+      } catch (error) {
+        stop();
+        throw error;
+      }
       win.location.replace(safePage(page, { origin: win.location.origin, fallback, callbackPath, allowed }));
     },
 

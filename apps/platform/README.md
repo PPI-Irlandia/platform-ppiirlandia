@@ -66,6 +66,8 @@ browser ──sign in (PKCE, scopes custom_data email roles)──> sso.ppiirlan
   The server waits up to 45 s for Logto's signing keys (`KEY_WAIT_MS` in
   `server/auth.js`; Cloud Run's request timeout is 60 s), and the pages show
   "Sedang dimulai, mohon tunggu sebentar…" and retry instead of an error.
+  The same during sign-in, with a second line after 10 s and "Coba lagi"
+  after 90 s ([docs/sign-in.md](docs/sign-in.md#a-sleeping-logto)).
 
 ## Folders
 

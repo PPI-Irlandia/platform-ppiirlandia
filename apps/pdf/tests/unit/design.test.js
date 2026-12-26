@@ -395,4 +395,7 @@ test('loading: the 10 logos take turns in the middle of the page', () => {
   // Only "Memuat…" and "Sedang dimulai…" are plain status lines; every other
   // gate message is an alert (kind), so no other message gets the logos.
   assert.equal([...mainJs.matchAll(/gate\(MESSAGES\.(\w+)\)/g)].map((m) => m[1]).sort().join(), 'loading,loading,wakingUp,wakingUp');
+  // A slow sign-in (signin.js onWait): the same loader, and from 10 s a second line in it.
+  assert.ok(mainJs.includes("gate(MESSAGES.wakingUp, { more: stage === 'long' ? MESSAGES.wakingUpLong : '' });"));
+  assert.ok(mainJs.includes("} else if (message) parts.push(h('p', { role }, message, more ? h('span', { class: 'wait-more' }, more) : null));"));
 });

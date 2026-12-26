@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
 import {
-  CHECK_EVERY_MS, GUARD_MS, clientConfig, createSignIn, safePage, scopesFor, sessionEnded, themeParam,
+  CHECK_EVERY_MS, GIVE_UP_MS, GUARD_MS, RETRY_MS, WAIT_LONG_MS, WAIT_SLOW_MS,
+  clientConfig, createSignIn, notReady, safePage, scopesFor, sessionEnded, signInUnavailable, themeParam,
 } from '../../web/signin.js';
 
 const repo = new URL('../../../../', import.meta.url);
@@ -323,5 +324,229 @@ describe('createSignIn', () => {
     assert.equal(await signIn.needsSignIn(), true);
     signIn.done();
     signIn.forget();
+  });
+});
+
+/** A fake clock with its own timers: advance(ms) runs every timer that is
+ * due, in order, and lets the promises settle in between. */
+function fakeTime() {
+  let time = 0;
+  let next = 1;
+  const pending = new Map();
+  const settle = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
+  return {
+    now: () => time,
+    timers: {
+      set: (fn, ms) => { const id = next; next += 1; pending.set(id, { at: time + ms, fn }); return id; },
+      clear: (id) => { pending.delete(id); },
+    },
+    async advance(ms) {
+      const end = time + ms;
+      await settle();
+      for (;;) {
+        const due = [...pending.entries()].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
+        if (!due) break;
+        pending.delete(due[0]);
+        time = due[1].at;
+        due[1].fn();
+        await settle();
+      }
+      time = end;
+      await settle();
+    },
+  };
+}
+
+/** createSignIn() with a fake Logto whose sign-in (discovery) answers as
+ * `answer(n)` says for try n: { ms, error } (error: thrown after ms) or
+ * { never: true }. */
+function slowSetUp(answer, { path = '/' } = {}) {
+  const clock = fakeTime();
+  const waits = [];
+  const tries = [];
+  const events = [];
+  const answerAfter = (n) => {
+    const a = answer(n);
+    tries.push(clock.now());
+    if (a.never) return new Promise(() => {});
+    return new Promise((resolve, reject) => {
+      clock.timers.set(() => (a.error ? reject(a.error) : resolve()), a.ms ?? 0);
+    });
+  };
+  const win = {
+    location: {
+      origin: 'https://app.example.test',
+      pathname: path,
+      search: '',
+      href: `https://app.example.test${path}?code=c&state=s`,
+      replace: (to) => events.push(['replace', to]),
+      reload: () => events.push(['reload']),
+    },
+    localStorage: new FakeStorage(),
+    sessionStorage: new FakeStorage(),
+    listeners: [],
+    addEventListener(type, fn) { this.listeners.push([type, fn]); },
+  };
+  const client = {
+    async signIn() { await answerAfter(tries.length); },
+    async handleSignInCallback() { await answerAfter(tries.length); },
+  };
+  const signIn = createSignIn({
+    client, key: 'app:signin', scopesKey: 'app:scopes', scopes: ['app:x'], callbackPath: '/callback',
+    win, now: clock.now, timers: clock.timers, onWait: (stage) => waits.push([stage, clock.now()]),
+  });
+  return { signIn, clock, waits, tries, events, win };
+}
+
+/** A promise's outcome so far, without waiting for it. */
+function watch(promise) {
+  const seen = { state: 'pending' };
+  promise.then((value) => { seen.state = 'done'; seen.value = value; }, (error) => { seen.state = 'failed'; seen.error = error; });
+  return seen;
+}
+
+const http = (status) => logtoError('LogtoRequestError', `http_error_${status}`, { cause: { status } });
+
+describe('a sleeping sign-in service (cold start)', () => {
+  test('timings: signs at 2 s and 10 s, a retry every 3 s, give up at 90 s', () => {
+    assert.equal(WAIT_SLOW_MS, 2_000);
+    assert.equal(WAIT_LONG_MS, 10_000);
+    assert.equal(RETRY_MS, 3_000);
+    assert.equal(GIVE_UP_MS, 90_000);
+  });
+
+  test('notReady(): no answer, 502, 503 and 504 only', () => {
+    assert.equal(notReady(new TypeError('Failed to fetch')), true);
+    for (const name of ['AbortError', 'TimeoutError']) assert.equal(notReady(logtoError(name, 'x')), true);
+    for (const status of [502, 503, 504]) assert.equal(notReady(http(status)), true);
+    for (const status of [400, 401, 404, 429, 500]) assert.equal(notReady(http(status)), false, String(status));
+    assert.equal(notReady(logtoError('LogtoError', 'unexpected_response_error', { data: { error: 'server_error' } })), false);
+    assert.equal(notReady(new Error('state mismatch')), false);
+    assert.equal(notReady(null), false);
+    assert.equal(notReady('503'), false);
+  });
+
+  test('a quick sign-in shows no sign', async () => {
+    const { signIn, clock, waits } = slowSetUp(() => ({ ms: 500 }));
+    const started = watch(signIn.start());
+    await clock.advance(1_000);
+    assert.equal(started.state, 'done');
+    assert.deepEqual(waits, []);
+  });
+
+  test('Logto takes 5 s: the "starting" sign at 2 s, and it stays while the browser leaves', async () => {
+    const { signIn, clock, waits, tries } = slowSetUp(() => ({ ms: 5_000 }));
+    const started = watch(signIn.auto());
+    await clock.advance(4_999);
+    assert.equal(started.state, 'pending');
+    assert.deepEqual(waits, [['slow', 2_000]]);
+    await clock.advance(1);
+    assert.equal(started.state, 'done');
+    // The SDK is done but the old page is still on screen until Logto's
+    // page arrives: the signs go on.
+    await clock.advance(10_000);
+    assert.deepEqual(waits, [['slow', 2_000], ['long', 10_000]]);
+    assert.equal(tries.length, 1);
+  });
+
+  test('Logto takes 15 s: both signs, then the browser leaves', async () => {
+    const { signIn, clock, waits } = slowSetUp(() => ({ ms: 15_000 }));
+    const started = watch(signIn.start());
+    await clock.advance(14_000);
+    assert.deepEqual(waits, [['slow', 2_000], ['long', 10_000]]);
+    assert.equal(started.state, 'pending');
+    await clock.advance(1_000);
+    assert.equal(started.state, 'done');
+  });
+
+  test('no answer, then 503, then Logto works: tried again every 3 s', async () => {
+    const answers = [{ ms: 1_000, error: new TypeError('Failed to fetch') }, { ms: 1_000, error: http(503) }, { ms: 1_000 }];
+    const { signIn, clock, waits, tries } = slowSetUp((n) => answers[n]);
+    const started = watch(signIn.start());
+    await clock.advance(20_000);
+    assert.equal(started.state, 'done');
+    assert.deepEqual(tries, [0, 4_000, 8_000]);
+    assert.deepEqual(waits.map(([stage]) => stage), ['slow', 'long']);
+  });
+
+  test('never ready: SignInUnavailable after 90 s, and the signs stop', async () => {
+    const { signIn, clock, tries } = slowSetUp(() => ({ ms: 0, error: http(502) }));
+    const started = watch(signIn.start());
+    await clock.advance(GIVE_UP_MS - RETRY_MS - 1);
+    assert.equal(started.state, 'pending');
+    await clock.advance(RETRY_MS + 1);
+    assert.equal(started.state, 'failed');
+    assert.equal(signInUnavailable(started.error), true);
+    assert.equal(started.error.cause.cause.status, 502);
+    assert.ok(tries.length >= 29 && tries.length <= 31, `${tries.length} tries`);
+    assert.ok(tries.at(-1) < GIVE_UP_MS);
+  });
+
+  test('no answer at all (a request that hangs): SignInUnavailable at 90 s', async () => {
+    const { signIn, clock, waits } = slowSetUp(() => ({ never: true }));
+    const started = watch(signIn.start());
+    await clock.advance(GIVE_UP_MS - 1);
+    assert.equal(started.state, 'pending');
+    await clock.advance(1);
+    assert.equal(signInUnavailable(started.error), true);
+    await clock.advance(60_000);
+    assert.deepEqual(waits.map(([stage]) => stage), ['slow', 'long']);
+  });
+
+  test('another error is final at once: no retry, and no sign after it', async () => {
+    const { signIn, clock, waits, tries } = slowSetUp(() => ({ ms: 0, error: http(500) }));
+    const started = watch(signIn.start());
+    await clock.advance(20_000);
+    assert.equal(started.state, 'failed');
+    assert.equal(signInUnavailable(started.error), false);
+    assert.equal(started.error.cause.status, 500);
+    assert.equal(tries.length, 1);
+    assert.deepEqual(waits, []);
+  });
+
+  test('no onWait: no timers are left behind', async () => {
+    const clock = fakeTime();
+    const set = clock.timers.set;
+    let made = 0;
+    clock.timers.set = (fn, ms) => { made += 1; return set(fn, ms); };
+    const signIn = createSignIn({
+      client: { signIn: async () => {} }, key: 'k', scopesKey: 's', scopes: [], callbackPath: '/callback',
+      win: { location: { origin: 'https://a.example.test', pathname: '/', search: '' }, localStorage: new FakeStorage(), sessionStorage: new FakeStorage() },
+      now: clock.now, timers: clock.timers,
+    });
+    await signIn.start();
+    assert.equal(made, 1, 'only the 90 s limit, cleared when Logto answered');
+  });
+
+  test('callback page: 504 first, then the sign-in finishes and opens the page', async () => {
+    const answers = [{ ms: 12_000, error: http(504) }, { ms: 1_000 }];
+    const { signIn, clock, waits, events, win } = slowSetUp((n) => answers[n], { path: '/callback' });
+    win.sessionStorage.setItem('app:signin', JSON.stringify({ page: '/x' }));
+    const done = watch(signIn.callback());
+    await clock.advance(20_000);
+    assert.equal(done.state, 'done');
+    assert.deepEqual(events, [['replace', '/x']]);
+    assert.deepEqual(waits.map(([stage]) => stage), ['slow', 'long']);
+  });
+
+  test('callback page: never ready gives SignInUnavailable and opens nothing', async () => {
+    const { signIn, clock, events } = slowSetUp(() => ({ ms: 0, error: new TypeError('Load failed') }), { path: '/callback' });
+    const done = watch(signIn.callback());
+    await clock.advance(GIVE_UP_MS);
+    assert.equal(signInUnavailable(done.error), true);
+    assert.deepEqual(events, []);
+  });
+
+  test('back from Logto with the Back button: the page loads again', async () => {
+    const { signIn, clock, events, win } = slowSetUp(() => ({ ms: 0 }));
+    watch(signIn.start());
+    watch(signIn.start());
+    await clock.advance(10);
+    const shows = win.listeners.filter(([type]) => type === 'pageshow');
+    assert.equal(shows.length, 1, 'one listener');
+    shows[0][1]({ persisted: false });
+    assert.deepEqual(events, []);
+    shows[0][1]({ persisted: true });
+    assert.deepEqual(events, [['reload']]);
   });
 });

@@ -40,6 +40,17 @@ What it checks:
   screenshots as E for the QR form, a made QR code, a wrong link, the
   "not available" message (a made-up account with no role), and every tab
   of the IT panel.
+- **H. A sleeping Logto.** Chrome holds or refuses Logto's requests for one
+  tab, with the real Logto behind (`Tab.slowSso` in `browser.mjs`). Logto
+  answering in 5 s: the dashboard, the account pages and the "Masuk" button
+  show the 8-bit loader with "Sedang dimulai…" from 2 s. 15 s in all (5 s,
+  then Logto's page 10 s slow): the second line appears at 10 s while the
+  old page waits for Logto's page (Chrome holds DevTools commands then, so
+  the page reports its loader through console messages: `Tab.watch`). The
+  QR app with no answer, then 503, then
+  a working Logto, and a 503 on its `/callback` page: it tries again and
+  signs in. The IT panel with Logto never ready: "tidak tersedia" and "Coba
+  lagi" after 90 s, and the button signs in once Logto works.
 
 Run it (needs docker, Node 26, Chrome and `yq` or Python with PyYAML):
 

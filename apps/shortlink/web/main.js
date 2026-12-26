@@ -32,7 +32,7 @@ import {
   entryMeta, ERRORS, formatDate, MESSAGES, removeConfirm, TEXTS,
 } from './labels.js';
 import { checkCode, checkLink, search } from './link.js';
-import { clientConfig, createSignIn, sessionEnded } from './signin.js';
+import { clientConfig, createSignIn, sessionEnded, signInUnavailable } from './signin.js';
 
 const SCOPE = 'app:shortlink';
 const byId = (id) => document.getElementById(id);
@@ -71,11 +71,11 @@ function gateKind(message, role) {
   return message === MESSAGES.loading || message === MESSAGES.wakingUp ? 'loading' : 'info';
 }
 
-function gate(message, { role = 'status', signIn: withSignIn = false, back = false } = {}) {
+function gate(message, { role = 'status', signIn: withSignIn = false, back = false, more = '', retry = false } = {}) {
   byId('app').hidden = true;
   const parts = [];
-  if (message) parts.push(h('p', { role, 'data-kind': gateKind(message, role) }, message));
-  if (withSignIn) parts.push(h('button', { type: 'button', class: 'btn', onclick: startSignIn }, MESSAGES.signIn));
+  if (message) parts.push(h('p', { role, 'data-kind': gateKind(message, role) }, message, more ? h('span', { class: 'wait-more' }, more) : null));
+  if (withSignIn) parts.push(h('button', { type: 'button', class: 'btn', onclick: startSignIn }, retry ? MESSAGES.tryAgain : MESSAGES.signIn));
   if (back) parts.push(h('a', { class: 'btn btn-secondary', href: config?.platformUrl ?? 'https://platform.ppiirlandia.com' }, TEXTS.back));
   const el = byId('gate');
   el.replaceChildren(...parts);
@@ -114,7 +114,20 @@ let config;
 let links = [];
 
 function startSignIn() {
-  signIn.start().catch(() => gate(MESSAGES.unavailable, { role: 'alert', signIn: true }));
+  signIn.start().catch(signInError);
+}
+
+/** Logto is slow to answer (it sleeps and starts on demand, about 48 s):
+ * the logo loader from 2 s, a second line from 10 s (signin.js onWait). The
+ * signs stay until the browser has left for Logto's page. */
+function waiting(stage) {
+  gate(MESSAGES.wakingUp, { more: stage === 'long' ? MESSAGES.wakingUpLong : '' });
+}
+
+/** Logto still not ready after 90 s (SignInUnavailable): "tidak tersedia"
+ * with "Coba lagi". Another error: the same message with the sign-in button. */
+function signInError(error) {
+  gate(MESSAGES.unavailable, { role: 'alert', signIn: true, retry: signInUnavailable(error) });
 }
 
 /** To Logto at once ("Memuat…"). After a sign-in in this tab that did not
@@ -125,8 +138,8 @@ async function goSignIn(message = '') {
   try {
     if (await signIn.auto()) return;
     gate(message, { signIn: true });
-  } catch {
-    gate(MESSAGES.unavailable, { role: 'alert', signIn: true });
+  } catch (error) {
+    signInError(error);
   }
 }
 
@@ -340,6 +353,7 @@ async function main() {
   }));
   signIn = createSignIn({
     client, key: 'ppi-shortlink:signin', scopesKey: 'ppi-shortlink:scopes', scopes: [SCOPE], callbackPath: '/callback',
+    onWait: waiting,
   });
   const home = `${window.location.origin}/`;
   byId('sign-out').addEventListener('click', () => {
@@ -350,10 +364,11 @@ async function main() {
   if (window.location.pathname === '/callback') {
     try {
       await signIn.callback();
-    } catch {
+    } catch (error) {
       // Remove the one-time code from the address bar and history.
       window.history.replaceState(null, '', '/');
-      gate(MESSAGES.signInFailed, { role: 'alert', signIn: true });
+      if (signInUnavailable(error)) signInError(error);
+      else gate(MESSAGES.signInFailed, { role: 'alert', signIn: true });
     }
     return;
   }
