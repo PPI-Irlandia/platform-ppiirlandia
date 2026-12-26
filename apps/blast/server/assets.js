@@ -5,6 +5,8 @@
 //   /ui/ppi.css, /ui/theme.js        shared styles and the theme script
 //   /ui/fonts/<name>.woff2           self-hosted fonts (FONT_FILES)
 //   /ui/icons/<name>.svg             interface icons, Lucide (ICON_FILES)
+//   /icons/<name>.svg                the editor toolbar's icons, Lucide,
+//                                    Blast Mail's own (web/icons/, TOOL_ICONS)
 //   /brand/ppi-logo-main.svg         the official logo, in the page header
 //   /brand/ppi-8bit-sky-blue.svg     the favicon
 //   /brand/ppi-8bit-<colour>.svg     the 10 logos of the loading animation
@@ -36,6 +38,12 @@ export const FONT_FILES = Object.freeze([
 ]);
 export const ICON_FILES = Object.freeze([
   'sun', 'moon', 'info', 'circle-check', 'triangle-alert', 'circle-x', 'x',
+]);
+/** The editor toolbar's icons: unchanged lucide-static 1.96.0 files (the
+ * version of assets/ui/icons/), kept in web/icons/ so only Blast Mail
+ * redeploys when they change (web/style.css draws them). */
+export const TOOL_ICONS = Object.freeze([
+  'bold', 'italic', 'list', 'list-ordered', 'text-quote', 'link', 'unlink', 'undo-2', 'redo-2',
 ]);
 
 /** The 10 PPI 8-bit logos that take turns while a page loads (web/style.css):
@@ -103,11 +111,12 @@ export function checkCss(text) {
 }
 
 /**
- * `readUi(path)` returns assets/ui/<path> and `readBrand(name)` returns
- * assets/brand/<name>, as Buffers (or throw). Returns a Map of URL path to
+ * `readUi(path)` returns assets/ui/<path>, `readBrand(name)` returns
+ * assets/brand/<name> and `readTool(name)` returns web/icons/<name>, as
+ * Buffers (or throw). Returns a Map of URL path to
  * { type, body, cache, headers }.
  */
-export function checkAssets(readUi, readBrand) {
+export function checkAssets(readUi, readBrand, readTool) {
   const read = (reader, label, path) => {
     try {
       return reader(path);
@@ -143,6 +152,16 @@ export function checkAssets(readUi, readBrand) {
     add(`/ui/icons/${name}.svg`, SVG, body, LONG);
   }
 
+  read(readTool, 'web/icons', 'LICENSE-lucide.txt');
+  for (const name of TOOL_ICONS) {
+    const body = read(readTool, 'web/icons', `${name}.svg`);
+    const text = body.toString('utf8');
+    if (body.length > MAX_ICON_BYTES || !/^\s*<!-- @license lucide-static v1\.96\.0 - ISC -->\s*<svg[\s>]/.test(text) || UNSAFE_SVG.test(text)) {
+      throw new Error(`web/icons/${name}.svg must be an unchanged Lucide SVG under ${MAX_ICON_BYTES} bytes without scripts or external references`);
+    }
+    add(`/icons/${name}.svg`, SVG, body, LONG);
+  }
+
   for (const colour of [FAVICON, ...LOADER_COLOURS]) {
     const file = `ppi-8bit-${colour}.svg`;
     const body = read(readBrand, 'assets/brand', file);
@@ -168,9 +187,10 @@ export function checkAssets(readUi, readBrand) {
   return assets;
 }
 
-export function loadAssets(uiDir, brandDir) {
+export function loadAssets(uiDir, brandDir, toolDir) {
   return checkAssets(
     (path) => readFileSync(new URL(path, uiDir)),
     (name) => readFileSync(new URL(name, brandDir)),
+    (name) => readFileSync(new URL(name, toolDir)),
   );
 }

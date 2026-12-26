@@ -56,6 +56,8 @@ COPY --chmod=0555 server ./server
 # web/address.js and web/blocks.js: the server checks addresses and content
 # with the editor's own rules.
 COPY --chmod=0555 web/index.html web/style.css web/address.js web/blocks.js ./web/
+# The editor toolbar's icons (Lucide, ISC licence).
+COPY --chmod=0444 web/icons/*.svg web/icons/LICENSE-lucide.txt ./web/icons/
 # The favicon, the 10 logo colours (loading animation), the official logo
 # (page header) and its approved PNG for the emails. server/index.js reads
 # ../../assets/brand/ and ../../assets/ui/ from /app/, which are

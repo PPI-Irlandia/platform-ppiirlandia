@@ -10,10 +10,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
 
-import { EMAIL_LOGO_FILE, EMAIL_LOGO_SHA256, FAVICON, FONT_FILES, ICON_FILES, LOADER_COLOURS, LOGO_SHA256, checkAssets, checkCss, loadAssets, parseSums } from '../../server/assets.js';
+import { EMAIL_LOGO_FILE, EMAIL_LOGO_SHA256, FAVICON, FONT_FILES, ICON_FILES, LOADER_COLOURS, LOGO_SHA256, TOOL_ICONS, checkAssets, checkCss, loadAssets, parseSums } from '../../server/assets.js';
 
 const UI = new URL('../../../../assets/ui/', import.meta.url);
 const BRAND = new URL('../../../../assets/brand/', import.meta.url);
+const TOOLS = new URL('../../web/icons/', import.meta.url);
 const read = (url) => readFileSync(url, 'utf8');
 const sha256 = (body) => createHash('sha256').update(body).digest('hex');
 const ppiCss = read(new URL('ppi.css', UI));
@@ -62,20 +63,29 @@ test('ppi.css declares only the fonts in use, self-hosted, with font-display swa
 });
 
 test('the server loads every foundation file and refuses changed or missing ones', () => {
-  const assets = loadAssets(UI, BRAND);
-  assert.equal(assets.size, 2 + FONT_FILES.length + ICON_FILES.length + 1 + LOADER_COLOURS.length + 1 + 1);
+  const assets = loadAssets(UI, BRAND, TOOLS);
+  assert.equal(assets.size, 2 + FONT_FILES.length + ICON_FILES.length + TOOL_ICONS.length + 1 + LOADER_COLOURS.length + 1 + 1);
   assert.equal(assets.get('/email/ppi-logo.png').headers['Cross-Origin-Resource-Policy'], 'cross-origin');
   assert.equal(FAVICON, 'sky-blue');
   const readUi = (path) => readFileSync(new URL(path, UI));
   const readBrand = (name) => readFileSync(new URL(name, BRAND));
+  const readTool = (name) => readFileSync(new URL(name, TOOLS));
   const changed = (target, body) => (path) => (path === target ? Buffer.from(body) : readUi(path));
-  assert.throws(() => checkAssets(changed('fonts/inter-400.woff2', 'wOF2 not the reviewed font'), readBrand), /inter-400\.woff2 does not match/);
-  assert.throws(() => checkAssets(changed('fonts/SHA256SUMS', 'nonsense'), readBrand), /SHA256SUMS/);
-  assert.throws(() => checkAssets(changed('icons/sun.svg', '<svg onload="alert(1)"></svg>'), readBrand), /icon sun\.svg/);
-  assert.throws(() => checkAssets(changed('ppi.css', '@import "https://fonts.example.com/x.css";'), readBrand), /@import/);
-  assert.throws(() => checkAssets(readUi, (name) => Buffer.from(`${readBrand(name)}<!-- changed -->`)), /official logo/);
-  assert.throws(() => checkAssets(readUi, (name) => (name === EMAIL_LOGO_FILE ? Buffer.from('not the PNG') : readBrand(name))), /approved PNG/);
-  assert.throws(() => checkAssets((path) => { if (path === 'theme.js') throw new Error('ENOENT'); return readUi(path); }, readBrand), /theme\.js is missing/);
+  assert.throws(() => checkAssets(changed('fonts/inter-400.woff2', 'wOF2 not the reviewed font'), readBrand, readTool), /inter-400\.woff2 does not match/);
+  assert.throws(() => checkAssets(changed('fonts/SHA256SUMS', 'nonsense'), readBrand, readTool), /SHA256SUMS/);
+  assert.throws(() => checkAssets(changed('icons/sun.svg', '<svg onload="alert(1)"></svg>'), readBrand, readTool), /icon sun\.svg/);
+  assert.throws(() => checkAssets(changed('ppi.css', '@import "https://fonts.example.com/x.css";'), readBrand, readTool), /@import/);
+  assert.throws(() => checkAssets(readUi, (name) => Buffer.from(`${readBrand(name)}<!-- changed -->`), readTool), /official logo/);
+  assert.throws(() => checkAssets(readUi, (name) => (name === EMAIL_LOGO_FILE ? Buffer.from('not the PNG') : readBrand(name)), readTool), /approved PNG/);
+  assert.throws(() => checkAssets((path) => { if (path === 'theme.js') throw new Error('ENOENT'); return readUi(path); }, readBrand, readTool), /theme\.js is missing/);
+  // The toolbar's icons: unchanged Lucide files, nothing that runs or loads.
+  const tool = (target, body) => (name) => (name === target ? Buffer.from(body) : readTool(name));
+  assert.throws(() => checkAssets(readUi, readBrand, tool('bold.svg', '<!-- @license lucide-static v1.96.0 - ISC -->\n<svg onload="alert(1)"></svg>')), /web\/icons\/bold\.svg/);
+  assert.throws(() => checkAssets(readUi, readBrand, tool('link.svg', '<svg><use href="https://example.com/x.svg#a"/></svg>')), /web\/icons\/link\.svg/);
+  assert.throws(() => checkAssets(readUi, readBrand, (name) => { if (name === 'LICENSE-lucide.txt') throw new Error('ENOENT'); return readTool(name); }), /LICENSE-lucide\.txt is missing/);
+  assert.equal(assets.get('/icons/bold.svg').type, 'image/svg+xml');
+  // The same licence file as assets/ui/icons/ (lucide-static 1.96.0).
+  assert.deepEqual(readTool('LICENSE-lucide.txt'), readFileSync(new URL('icons/LICENSE-lucide.txt', UI)));
 });
 
 test('ppi.css may only point at its own fonts and icons', () => {
@@ -321,18 +331,33 @@ test('blocked storage: the theme still follows the device and switches for this 
 // ------------------------------------------------------ Blast Mail page --
 test('every button is a .btn with one of the guideline\'s styles', () => {
   const buttons = [...html.matchAll(/<button\b[^>]*>/g)].map((m) => m[0]);
-  assert.equal(buttons.length, 36);
+  assert.equal(buttons.length, 35);
   for (const tag of buttons) assert.match(tag, /class="btn( btn-(secondary|tertiary|danger)\b[^"]*)?"/, tag);
   for (const tag of buttons) assert.match(tag, /type="(button|submit)"/, tag);
   // Buttons the script builds: every h('button', …) names a .btn class.
   const built = [...mainJs.matchAll(/h\('button', \{([\s\S]*?)\}(?:,|\))/g)].map((m) => m[1]);
   assert.ok(built.length > 0);
   for (const props of built) assert.match(props, /class: (?:'btn(?: btn-(?:secondary|tertiary|danger))?(?: [a-z-]+)?'|`btn)/, props.slice(0, 80));
-  // The editor toolbar: 44 px to tap, and the on/off buttons say their state.
-  assert.match(appCss, /\.tool \{[^}]*min-height: 44px;/);
+  // The editor toolbar, like a word processor: 44 px to tap, icon buttons
+  // with a name (and a tooltip), the on/off ones say their state, and the
+  // paragraph style box has a label.
+  assert.match(appCss, /\.tool \{[^}]*min-width: 44px;[^}]*min-height: 44px;/);
+  assert.match(appCss, /\.tool-select \{[^}]*min-height: 44px;/);
   const toggles = [...html.matchAll(/data-command="(\w+)" aria-pressed="false"/g)].map((m) => m[1]);
-  assert.deepEqual(toggles, ['bold', 'italic', 'heading', 'bullets', 'numbers', 'quote'].filter((c) => toggles.includes(c)));
-  assert.ok(toggles.length >= 5);
+  assert.deepEqual(toggles, ['bold', 'italic', 'bullets', 'numbers', 'quote']);
+  const tools = [...html.matchAll(/<button [^>]*class="btn btn-tertiary tool"[^>]*>(.*?)<\/button>/g)];
+  assert.equal(tools.length, 9);
+  for (const [tag, inner] of tools) {
+    assert.match(tag, /aria-label="[^"]+" title="[^"]+"/, tag);
+    assert.match(inner, /^<span class="icon icon-[a-z-]+" aria-hidden="true"><\/span>$/, tag);
+  }
+  for (const [, name] of html.matchAll(/class="icon icon-([a-z-]+)"/g)) {
+    assert.ok(appCss.includes(`.icon-${name} {`) || ppiCss.includes(`.icon-${name} {`), name);
+  }
+  for (const [, file] of appCss.matchAll(/url\("icons\/([a-z0-9-]+)\.svg"\)/g)) assert.ok(TOOL_ICONS.includes(file), file);
+  assert.ok(html.includes('<label class="visually-hidden" for="block-style">Gaya paragraf</label>'));
+  assert.ok(html.includes('<option value="p">Teks biasa</option>'));
+  assert.ok(html.includes('<option value="h">Judul</option>'));
 });
 
 test('messages carry an icon and words, not colour alone', () => {

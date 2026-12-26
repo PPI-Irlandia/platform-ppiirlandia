@@ -8,6 +8,7 @@
 //                                 animation's logos and the shared design
 //                                 foundation (server/assets.js)
 //   GET /email/ppi-logo.png       the logo in the emails (server/assets.js)
+//   GET /icons/<name>.svg         the editor toolbar's icons (server/assets.js)
 //   GET /preview/<id>             an email preview made by POST /api/preview,
 //                                 for 5 minutes (server/preview.js)
 //

@@ -38,6 +38,11 @@ pengurus ──sign in (PKCE)──> sso.ppiirlandia.com (Logto)
   reached; the page shows the live percentage, sent, failed and uncertain,
   with "Jeda" and "Lanjutkan". Closing the page pauses the blast; anyone in
   the board or IT can continue it later from "Riwayat".
+- **Editor like a word processor.** One frame with the toolbar on top: a
+  paragraph style box ("Teks biasa" or "Judul"), then icon buttons in groups
+  (bold, italic; bullet list, numbered list, quote; link, remove link; undo,
+  redo), each with a name and a tooltip. It offers only what an email keeps:
+  no fonts, colours, sizes or alignment, which Gmail and Outlook would drop.
 - **No HTML from the browser reaches an email.** The editor (Squire) turns
   the text into plain data ("blocks": paragraphs, headings, quotes, lists,
   bold, italic, links); the server checks them again and builds the email's
@@ -158,7 +163,8 @@ smtp_uncertain`.
   checking addresses, shared with the server), `blocks.js` (the content
   rules, shared with the server), `editor.js` (Squire to blocks),
   `signin.js`, `main.js` (built into `dist/app.js`), `index.html`,
-  `style.css`.
+  `style.css`, `icons/` (the toolbar's icons: unchanged `lucide-static`
+  1.96.0 files, ISC licence, kept here so only Blast Mail redeploys).
 - `server/`: Node server (no framework). `settings.js`, `auth.js` (token
   check), `blasts.js` (rules, batches, stop list), `email.js` (the email's
   HTML and text), `mailer.js` (SMTP: one connection per batch, one message

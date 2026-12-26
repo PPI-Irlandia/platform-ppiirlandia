@@ -47,6 +47,8 @@ export const TEXTS = Object.freeze({
   toolbar: 'Format teks',
   bold: 'Tebal',
   italic: 'Miring',
+  blockStyle: 'Gaya paragraf',
+  styleNormal: 'Teks biasa',
   heading: 'Judul',
   bullets: 'Daftar poin',
   numbers: 'Daftar nomor',

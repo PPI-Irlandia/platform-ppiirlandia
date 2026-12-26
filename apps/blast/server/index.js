@@ -27,8 +27,9 @@ try {
     js: readFileSync(new URL('dist/app.js', root)),
   };
   // assets/ui/ (design foundation) and assets/brand/ (logos); /assets/ in
-  // the image (Dockerfile), checked by server/assets.js.
-  assets = loadAssets(new URL('../../assets/ui/', root), new URL('../../assets/brand/', root));
+  // the image (Dockerfile). web/icons/: the editor toolbar's icons. All
+  // checked by server/assets.js.
+  assets = loadAssets(new URL('../../assets/ui/', root), new URL('../../assets/brand/', root), new URL('web/icons/', root));
 } catch (error) {
   // Setting and file names only, never a value (the secret included).
   process.stderr.write(`ppi-blast: cannot start: ${error.message}\n`);
