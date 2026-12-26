@@ -7,6 +7,11 @@
 // browser. A Tab records every page it showed and every sign-in request
 // (/oidc/auth) it sent, so a test can tell a silent sign-in from a form.
 // Tab.slowSso() plays a sleeping Logto (a cold start) for one tab.
+//
+// While a tab is on its way to another site (Chrome has started the request
+// for the next page), Chrome holds every DevTools command for the page until
+// the next page arrives, so Tab.eval() waits too. Tab.watch() reports what the
+// page shows through console messages, which still come at once.
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -129,6 +134,47 @@ export class Tab {
     }
   }
 
+  /** Reports `expression` (run in every page of this tab after each change
+   * of the page) whenever its value changes: `watched` gets { at, value }
+   * (`at`: Date.now()). Call before the tab opens a page. */
+  async watch(expression) {
+    this.watched = [];
+    const tag = '[ppi-watch]';
+    this.watchListener = (msg) => {
+      if (msg.sessionId !== this.sessionId || msg.method !== 'Runtime.consoleAPICalled') return;
+      const [first, second] = msg.params.args;
+      if (first?.value === tag) this.watched.push({ at: Date.now(), value: JSON.parse(second.value) });
+    };
+    this.cdp.listeners.add(this.watchListener);
+    await this.send('Runtime.enable');
+    await this.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        let last;
+        const report = () => {
+          let value;
+          try { value = JSON.stringify((${expression}) ?? null); } catch { value = 'null'; }
+          if (value !== last) { last = value; console.debug(${JSON.stringify(tag)}, value); }
+        };
+        new MutationObserver(report).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+      })();`,
+    });
+  }
+
+  /** Waits until a value reported by watch() makes `check(value)` true;
+   * returns that { at, value }. Works while the tab is on its way to the
+   * next page. */
+  async seen(check, what, timeoutMs = 90_000) {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const found = this.watched.find((entry) => check(entry.value));
+      if (found) return found;
+      if (Date.now() > deadline) {
+        throw new Error(`${what}: not seen in ${timeoutMs / 1000}s. Seen: ${JSON.stringify(this.watched.map((e) => e.value)).slice(0, 600)}\nPages: ${this.pages.join(' -> ')}`);
+      }
+      await sleep(100);
+    }
+  }
+
   async front() {
     await this.send('Page.bringToFront');
   }
@@ -164,17 +210,20 @@ export class Tab {
    * `rules[kind](n)` says for the n-th one (from 0): { ms, answer }, answer
    * 'pass' (on to the real Logto after ms), 'unavailable' (a 503 from "Logto")
    * or 'refused' (no answer). No rule: on to Logto at once. `ssoRules` can
-   * change while the page runs; `ssoHits` counts the requests. Call before
+   * change while the page runs; `ssoHits` counts the requests and
+   * `ssoGrants` lists the grant_type of each token request. Call before
    * the tab opens a page (Person.open's `before`). */
   async slowSso(origin, rules) {
     const kinds = { '/oidc/.well-known/openid-configuration': 'discovery', '/oidc/auth': 'auth', '/oidc/token': 'token' };
     this.ssoRules = rules;
     this.ssoHits = { discovery: 0, auth: 0, token: 0 };
+    this.ssoGrants = [];
     this.ssoListener = (msg) => {
       if (msg.sessionId !== this.sessionId || msg.method !== 'Fetch.requestPaused') return;
       const { requestId, request } = msg.params;
       const kind = kinds[new URL(request.url).pathname];
       const n = kind ? this.ssoHits[kind]++ : 0;
+      if (kind === 'token') this.ssoGrants.push(new URLSearchParams(request.postData ?? '').get('grant_type') ?? '?');
       const { ms = 0, answer = 'pass' } = (kind && this.ssoRules[kind]?.(n)) || {};
       setTimeout(() => {
         let reply;
@@ -207,6 +256,7 @@ export class Tab {
   async close() {
     this.cdp.listeners.delete(this.listener);
     if (this.ssoListener) this.cdp.listeners.delete(this.ssoListener);
+    if (this.watchListener) this.cdp.listeners.delete(this.watchListener);
     await this.cdp.send('Target.closeTarget', { targetId: this.targetId }).catch(() => {});
   }
 }

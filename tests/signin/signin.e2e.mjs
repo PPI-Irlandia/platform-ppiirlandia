@@ -942,14 +942,29 @@ test('H: a sleeping Logto: the loader from 2 s, a second line from 10 s, retries
     });
 
     await t.test('15 s in all: the signs stay after signIn() while Logto\'s page is slow to come', async () => {
+      // Chrome holds tab.eval() while the tab is on its way to Logto, so the
+      // page reports its loader itself (Tab.watch).
       const started = Date.now();
-      const tab = await (await person()).open(`${PLATFORM}/`, slow({ discovery: () => ({ ms: 5_000 }), auth: () => ({ ms: 10_000 }) }));
-      await tab.waitFor(says(LOADERS.platform, 'text', WAIT.wakingUp), 'the loader', 6_000);
-      await tab.waitFor(says(LOADERS.platform, 'more', WAIT.wakingUpLong), 'the second line', 14_000);
-      assert.ok(Date.now() - started >= 9_500, 'the second line not before 10 s');
-      assert.equal(tab.ssoHits.auth, 1, 'signIn() was done: the browser was already on its way to Logto');
-      assert.equal(await tab.eval('location.origin'), PLATFORM, 'still the old page, with the signs');
+      const tab = await (await person()).open(`${PLATFORM}/`, {
+        before: async (t) => {
+          await t.watch(`location.origin === ${js(PLATFORM)} ? ${loader(LOADERS.platform)} : 'left'`);
+          await t.slowSso(SSO, { discovery: () => ({ ms: 5_000 }), auth: () => ({ ms: 10_000 }) });
+        },
+      });
+      await tab.seen((v) => v?.text === WAIT.wakingUp && v.logos, 'the loader', 6_000);
+      let authHits;
+      const long = await tab.seen((v) => {
+        if (v?.more !== WAIT.wakingUpLong) return false;
+        authHits ??= tab.ssoHits.auth;
+        return true;
+      }, 'the second line', 14_000);
+      assert.ok(long.at - started >= 9_500, 'the second line not before 10 s');
+      assert.equal(long.value.text, WAIT.wakingUp, 'with the first line');
+      assert.equal(authHits, 1, 'signIn() was done: the browser was already on its way to Logto');
       await tab.waitFor(LOGTO_PAGE, 'Logto sign-in page', 30_000);
+      const left = tab.watched.findIndex((e) => e.value === 'left');
+      assert.ok(left > 0 && tab.watched[left - 1].value?.more === WAIT.wakingUpLong, 'both lines stayed until the page left');
+      assert.ok(tab.watched[left].at - started >= 14_500, 'Logto\'s page came after 15 s');
     });
 
     await t.test('no answer, then 503, then Logto works: the QR app and its /callback page try again', async () => {
@@ -963,7 +978,8 @@ test('H: a sleeping Logto: the loader from 2 s, a second line from 10 s, retries
       assert.equal(tab.ssoHits.discovery, 3, 'tried again after no answer and after 503');
       await tab.waitFor(`${at(QR, '/callback')} && ${says(LOADERS.qr, 'text', WAIT.wakingUp)}`, 'the loader on /callback', 15_000);
       assert.equal(await tab.waitFor(QR_STATE, 'QR app', 30_000), 'app');
-      assert.equal(tab.ssoHits.token, 2, 'the code was exchanged again after the 503');
+      // Only the code exchanges: the app asks for more tokens later.
+      assert.deepEqual(tab.ssoGrants.filter((g) => g !== 'refresh_token'), ['authorization_code', 'authorization_code'], 'the code was exchanged again after the 503');
     });
 
     await t.test('never ready: "tidak tersedia" with "Coba lagi" after 90 s, then the IT panel signs in', async () => {
