@@ -6,8 +6,24 @@ import { test } from 'node:test';
 
 import { checkBrand, loadBrand } from '../../server/brand.js';
 import {
-  BRAND_FILES, FAVICON, PLACEHOLDER_COLOURS, brandPath, placeholderKind, placeholderTiles,
+  BRAND_FILES, FAVICON, PLACEHOLDER_COLOURS, SOON_COUNT, brandPath, placeholderKind, placeholderTiles,
+  randomColours,
 } from '../../web/tiles.js';
+
+/** A repeatable stand-in for Math.random (xorshift32), for the tests. */
+function seeded(seed) {
+  // Spread small seeds over 32 bits, then skip the first numbers.
+  let x = Math.imul(seed, 0x9e3779b1) >>> 0 || 1;
+  const next = () => {
+    x ^= x << 13; x >>>= 0;
+    x ^= x >>> 17;
+    x ^= x << 5; x >>>= 0;
+    return x / 2 ** 32;
+  };
+  for (let i = 0; i < 8; i += 1) next();
+  return next;
+}
+const colourOf = (tile) => /^\/brand\/ppi-8bit-(.+)\.svg$/.exec(tile.icon)[1];
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 const ASSETS = new URL('../../../../assets/brand/', import.meta.url);
@@ -21,13 +37,14 @@ test('10 placeholder colours: every logo but sky-blue and transparent', () => {
   assert.deepEqual(BRAND_FILES, [FAVICON, ...PLACEHOLDER_COLOURS.map((c) => `ppi-8bit-${c}`)]);
 });
 
-test('verified members: "Coming soon"; waiting for verification (E1): "Hidden"', () => {
+test('verified members: 5 "Coming soon"; waiting for verification (E1): 10 "Hidden"', () => {
   assert.equal(placeholderKind('e1'), 'hidden');
   assert.equal(placeholderKind('e2'), 'soon');
   assert.equal(placeholderKind(null), 'soon');
+  assert.equal(SOON_COUNT, 5);
   const soon = placeholderTiles('soon');
   const hidden = placeholderTiles('hidden');
-  assert.equal(soon.length, 10);
+  assert.equal(soon.length, 5);
   assert.equal(hidden.length, 10);
   for (const tile of soon) {
     assert.deepEqual(Object.keys(tile).sort(), ['description', 'icon', 'name']);
@@ -38,8 +55,46 @@ test('verified members: "Coming soon"; waiting for verification (E1): "Hidden"',
     assert.equal(tile.name, 'Hidden');
     assert.equal(tile.description, 'Aplikasi akan tersedia setelah proses verifikasi selesai');
   }
-  assert.deepEqual(soon.map((t) => t.icon), PLACEHOLDER_COLOURS.map((c) => `/brand/ppi-8bit-${c}.svg`));
   assert.throws(() => placeholderTiles('apps'), /unknown placeholder kind/);
+});
+
+test('"Hidden" tiles keep all 10 colours in the fixed order, whatever the random source', () => {
+  const want = PLACEHOLDER_COLOURS.map((c) => `/brand/ppi-8bit-${c}.svg`);
+  assert.deepEqual(placeholderTiles('hidden').map((t) => t.icon), want);
+  assert.deepEqual(placeholderTiles('hidden', () => 0.999).map((t) => t.icon), want);
+  assert.deepEqual(placeholderTiles('hidden', seeded(7)).map((t) => t.icon), want);
+});
+
+test('"Coming soon" tiles: 5 different logo colours, picked at random on every call', () => {
+  for (let seed = 1; seed <= 200; seed += 1) {
+    const colours = placeholderTiles('soon', seeded(seed)).map(colourOf);
+    assert.equal(colours.length, 5);
+    assert.equal(new Set(colours).size, 5, 'no colour twice');
+    for (const c of colours) assert.ok(PLACEHOLDER_COLOURS.includes(c), c);
+  }
+  // The same random numbers give the same tiles; other numbers, others.
+  assert.deepEqual(placeholderTiles('soon', seeded(3)), placeholderTiles('soon', seeded(3)));
+  const seen = new Set();
+  for (let seed = 1; seed <= 200; seed += 1) seen.add(placeholderTiles('soon', seeded(seed)).map(colourOf).join());
+  assert.ok(seen.size > 150, `only ${seen.size} different sets`);
+  // Every colour turns up, in every position.
+  for (let pos = 0; pos < 5; pos += 1) {
+    const atPos = new Set();
+    for (let seed = 1; seed <= 500; seed += 1) atPos.add(randomColours(5, seeded(seed))[pos]);
+    assert.equal(atPos.size, 10, `position ${pos}`);
+  }
+  // Math.random by default; a source at its edges still gives 5 different colours.
+  assert.equal(new Set(placeholderTiles('soon').map(colourOf)).size, 5);
+  assert.equal(new Set(randomColours(5, () => 0)).size, 5);
+  assert.equal(new Set(randomColours(5, () => 0.9999999999)).size, 5);
+  assert.equal(new Set(randomColours(5, () => 1)).size, 5);
+  assert.deepEqual([...randomColours(10, seeded(9))].sort(), [...PLACEHOLDER_COLOURS].sort());
+});
+
+test('the page picks new colours each time it draws the tiles', () => {
+  const main = read('web/main.js');
+  assert.match(main, /\.\.\.placeholderTiles\(kind\)\.map\(placeholderTile\)/);
+  assert.doesNotMatch(read('web/tiles.js'), /localStorage|sessionStorage|document\.cookie/);
 });
 
 test('E1 shows no real app, even if the server sent one', () => {

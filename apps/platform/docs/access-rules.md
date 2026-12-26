@@ -20,9 +20,11 @@ so a tick made in the console on **PPI Platform apps** is removed at the next
 config apply. Change them in a pull request instead (the console steps below
 are for a role the file does not list).
 
-A member with no role, or a role without permissions, sees no apps. The
-dashboard then shows only 10 faded placeholder tiles (no names, no links);
-members with apps see the same tiles after their apps, as "Coming soon".
+A member with no role, or a role without permissions, sees no apps. With no
+role yet (waiting for verification), the dashboard shows only 10 faded
+placeholder tiles named "Hidden" (no links). Everyone else sees 5 such tiles
+after their apps (or after the "no apps" message), named "Coming soon", in
+5 random colours.
 
 ## Give a role an app (or take it away)
 
