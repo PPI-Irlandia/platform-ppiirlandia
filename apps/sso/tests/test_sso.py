@@ -2325,6 +2325,35 @@ class SsoTests(unittest.TestCase):
             return f"postgresql://{user}:{password}@{DB}:5432/{database}?sslmode=disable"
 
         backup_url = db_url("ppi_sso_backup", S.backup_db_password)
+
+        # As on Neon: its own role cloud_admin has 2 default privileges in
+        # the database (public tables and sequences), which logto may not
+        # change. The restore must skip only those, and keep logto's.
+        psql(
+            "create role cloud_admin nologin; create role neon_superuser nologin;\n"
+            "alter default privileges for role cloud_admin in schema public"
+            " grant all on tables to neon_superuser with grant option;\n"
+            "alter default privileges for role cloud_admin in schema public"
+            " grant all on sequences to neon_superuser with grant option;"
+        )
+        self.addCleanup(psql, "drop owned by cloud_admin; drop role cloud_admin; drop role neon_superuser;", check=False)
+        self.assertEqual(
+            query("select rolsuper::text || pg_has_role('logto', 'cloud_admin', 'MEMBER')::text from pg_roles where rolname = 'logto'"),
+            "falsefalse", "logto cannot change cloud_admin's default privileges",
+        )
+
+        def default_acls(db: str, owner: str) -> list[str]:
+            return query(
+                "select format('%s %s %s %s', pg_get_userbyid(d.defaclrole), coalesce(n.nspname, '-'), d.defaclobjtype, d.defaclacl)"
+                " from pg_default_acl d left join pg_namespace n on n.oid = d.defaclnamespace"
+                f" where pg_get_userbyid(d.defaclrole) = '{owner}' order by 1",
+                db=db,
+            ).splitlines()
+
+        self.assertEqual(len(default_acls("logto", "cloud_admin")), 2)
+        logto_acls = default_acls("logto", "logto")
+        self.assertGreater(len(logto_acls), 0, "sql/backup-role.sql gave logto default privileges")
+
         with tempfile.TemporaryDirectory(prefix="ppisso-backup-") as tmp:
             out = Path(tmp) / "out"
             out.mkdir(mode=0o700)
@@ -2400,7 +2429,15 @@ class SsoTests(unittest.TestCase):
             self.assertIn("ppi.members", tables)
             self.assertIn("shortlink.links", tables)
             self.assertIn("tree.pages", tables)
-            self.assertEqual(res.stdout, f"ppi-sso-restore: restore finished ({len(tables)} tables)\n")
+            self.assertEqual(
+                res.stdout,
+                "ppi-sso-restore: skipped 2 default privilege entries of Neon's role cloud_admin\n"
+                f"ppi-sso-restore: restore finished ({len(tables)} tables)\n",
+            )
+            # Only cloud_admin's default privileges are left out; logto's
+            # come back exactly.
+            self.assertEqual(default_acls("ppi_restore", "cloud_admin"), [])
+            self.assertEqual(default_acls("ppi_restore", "logto"), logto_acls)
 
             # Every row of every table, the row-level security rules and the
             # grants come back the same (compared as the superuser).
@@ -2431,6 +2468,22 @@ class SsoTests(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("decryption failed", res.stderr)
             self.assertEqual(query("select count(*) from pg_tables where schemaname in ('public', 'ppi', 'shortlink', 'tree')", db="ppi_restore"), "0")
+
+            # RESTORE_NO_PRIVILEGES=1 leaves out EVERY grant and default
+            # privilege, logto's too (then the sql/ role files are run again).
+            (Path(tmp) / "key.txt").write_text(identity)
+            res = docker(
+                restore_args[0], "--env", "RESTORE_NO_PRIVILEGES=1", *restore_args[1:],
+                check=False, timeout=600, env=restore_env,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr[-2000:])
+            self.assertIn("RESTORE_NO_PRIVILEGES=1: no grants or default privileges were restored", res.stdout)
+            self.assertEqual(default_acls("ppi_restore", "logto"), [])
+            self.assertEqual(query(
+                "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace"
+                " where n.nspname in ('public', 'ppi', 'shortlink', 'tree') and c.relacl is not null",
+                db="ppi_restore",
+            ), "0")
 
 
 # ------------------------------------------------ Management API helpers --

@@ -230,6 +230,14 @@ empty Neon branch or database first.
    It decrypts, checks the dump and restores it in one transaction (all or
    nothing). It prints `ppi-restore: restore finished`.
 
+   It always restores **without** grants and default privileges
+   (`--no-privileges`). So Neon's own `cloud_admin` default privileges
+   cannot stop it (the SSO restore had to skip them), but the read-only
+   role `twofauth_backup` has no rights on the restored tables either. If
+   the service is pointed at the restored database, run
+   [`backup/readonly-role.sql`](../backup/readonly-role.sql) on it as in
+   [Setup](#setup-admin-once), step 3, or the next backup fails.
+
 3. Point the service at the restored database (new version of
    `ppi-ie-2fauth-config` with only `dbUrl` changed, as in
    [setup.md](setup.md#secrets-secret-manager), then a pull request updating

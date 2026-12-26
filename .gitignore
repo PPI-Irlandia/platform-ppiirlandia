@@ -6,6 +6,7 @@
 *.key
 age-key.txt
 key.txt
+*.agekey
 
 # Python
 __pycache__/
