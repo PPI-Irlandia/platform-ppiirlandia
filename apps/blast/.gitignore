@@ -1,0 +1,5 @@
+# Installed packages and the built page script (made by npm run build / the
+# Dockerfile), and Python caches of the end-to-end test.
+node_modules/
+dist/
+__pycache__/

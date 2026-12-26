@@ -196,16 +196,32 @@ test('v1.7 added the short links (sections 3, 5 and 6, no new choice): a v1.6 re
 });
 
 test('v1.8 added the link pages (sections 3, 5 and 6; their consent is asked in the tree app, not here): a v1.7 reader is asked the acknowledgement, nothing else', () => {
-  assert.equal(NOTICE_VERSION, '1.8');
   const before = {
     ...readBefore('1.7'),
     display: { ...readBefore('1.7').display, programmeLength: 'under_1_year' },
   };
   assert.deepEqual(whatToAsk(before), { firstTime: false, acknowledge: true, details: false, programme: false, items: [] });
   const done = applyChanges(before, { acknowledge: true }, T2);
-  assert.deepEqual(done.noticeRead, { version: '1.8', at: T2 });
+  assert.deepEqual(done.noticeRead, { version: NOTICE_VERSION, at: T2 });
   assert.deepEqual(whatToAsk(done), { firstTime: false, acknowledge: false, details: false, programme: false, items: [] });
   // No consent box here: earlier answers keep their own version and time.
+  assert.deepEqual(done.consents, before.consents);
+  assert.equal(done.phone, before.phone);
+  assert.deepEqual(done.display, before.display);
+  assert.ok(!('requests' in done));
+});
+
+test('v1.9 added Blast Mail and the Brevo email note (sections 3, 5, 6 and 9, no new choice): a v1.8 reader is asked the acknowledgement, nothing else', () => {
+  assert.equal(NOTICE_VERSION, '1.9');
+  const before = {
+    ...readBefore('1.8'),
+    display: { ...readBefore('1.8').display, programmeLength: 'under_1_year' },
+  };
+  assert.deepEqual(whatToAsk(before), { firstTime: false, acknowledge: true, details: false, programme: false, items: [] });
+  const done = applyChanges(before, { acknowledge: true }, T2);
+  assert.deepEqual(done.noticeRead, { version: '1.9', at: T2 });
+  assert.deepEqual(whatToAsk(done), { firstTime: false, acknowledge: false, details: false, programme: false, items: [] });
+  // No consent box: earlier answers keep their own version and time.
   assert.deepEqual(done.consents, before.consents);
   assert.equal(done.phone, before.phone);
   assert.deepEqual(done.display, before.display);

@@ -197,7 +197,8 @@ that changes the database:
    select count(*) from ppi.members;
    select count(*) from shortlink.links;
    select count(*) from tree.pages;
-   select count(*) from pg_tables where schemaname in ('public', 'ppi', 'shortlink', 'tree');
+   select count(*) from blast.blasts;
+   select count(*) from pg_tables where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast');
    ```
 
    Compare with the same counts on production (they may differ by the

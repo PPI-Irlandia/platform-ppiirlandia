@@ -104,8 +104,8 @@ describe('the repo file', () => {
       student: ['app:pdf', 'app:qr', 'app:shortlink', 'app:tree'],
       alumni: ['app:pdf', 'app:qr', 'app:shortlink', 'app:tree'],
       'alumni-network': ['app:pdf', 'app:qr', 'app:shortlink', 'app:tree'],
-      board: ['app:2fauth', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree'],
-      it: ['app:it', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree'],
+      board: ['app:2fauth', 'app:blast', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree'],
+      it: ['app:blast', 'app:it', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree'],
     };
     assert.deepEqual(config.roles.map((r) => r.name).sort(), Object.keys(expected).sort());
     for (const r of config.roles) assert.deepEqual(r.permissions?.[apps], expected[r.name], r.name);
@@ -153,9 +153,26 @@ describe('the repo file', () => {
     assert.ok(pdfPermission, 'app:pdf is a permission of PPI Platform apps');
   });
 
-  test('the seven member apps get a refresh token that ends with the Logto session', async () => {
+  test('Blast Mail is for the roles board and it only (task #blastmail)', async () => {
     const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
-    const names = ['PPI Platform', 'PPI Akun', 'PPI IT', 'PPI QR', 'PPI Shortlink', 'PPI Tree', 'PPI PDF'];
+    const apps = 'https://platform.ppiirlandia.com/apps';
+    const holders = config.roles.filter((r) => r.permissions?.[apps]?.includes('app:blast')).map((r) => r.name).sort();
+    assert.deepEqual(holders, ['board', 'it']);
+    const blast = config.applications.find((a) => a.name === 'PPI Blast');
+    assert.deepEqual(blast, {
+      ...blast,
+      type: 'SPA',
+      redirectUris: ['https://blast.ppiirlandia.com/callback'],
+      postLogoutRedirectUris: ['https://blast.ppiirlandia.com/'],
+      allowTokenExchange: false,
+      alwaysIssueRefreshToken: true,
+    });
+    assert.ok(config.resources.find((r) => r.indicator === apps).permissions.find((p) => p.name === 'app:blast'), 'app:blast is a permission of PPI Platform apps');
+  });
+
+  test('the eight member apps get a refresh token that ends with the Logto session', async () => {
+    const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    const names = ['PPI Platform', 'PPI Akun', 'PPI IT', 'PPI QR', 'PPI Shortlink', 'PPI Tree', 'PPI PDF', 'PPI Blast'];
     for (const name of names) {
       const app = config.applications.find((a) => a.name === name);
       assert.ok(app, name);
@@ -179,7 +196,7 @@ describe('the repo file', () => {
     const it = config.roles.find((r) => r.name === IT_ROLE);
     assert.ok(it?.permissions, 'role it is in the file with its permissions');
     assert.deepEqual(it.permissions[IT_PANEL_API], ['it:panel']);
-    assert.deepEqual(it.permissions['https://platform.ppiirlandia.com/apps'], ['app:it', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree']);
+    assert.deepEqual(it.permissions['https://platform.ppiirlandia.com/apps'], ['app:blast', 'app:it', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree']);
     for (const r of config.roles.filter((x) => x.name !== IT_ROLE)) {
       for (const [ind, names] of Object.entries(r.permissions ?? {})) {
         for (const n of names) assert.ok(!IT_ONLY_PERMISSIONS.includes(`${ind} ${n}`), `${r.name}: ${n}`);

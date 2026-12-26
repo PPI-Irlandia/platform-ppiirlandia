@@ -8,6 +8,12 @@
       "url": "https://2fa.ppiirlandia.com/"
     },
     {
+      "id": "blast",
+      "name": "Blast Mail",
+      "description": "Kirim pengumuman lewat email, satu email untuk setiap penerima (khusus pengurus inti dan tim IT)",
+      "url": "https://blast.ppiirlandia.com/"
+    },
+    {
       "id": "it",
       "name": "Panel IT",
       "description": "Kelola verifikasi, peran, dan koreksi data anggota (khusus tim IT)",

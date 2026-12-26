@@ -49,6 +49,15 @@ test('the committed apps.json and icons are valid', () => {
   assert.equal(pdf.name, 'PDF Tool');
   assert.equal(pdf.description, 'Gabung, pisah, dan olah PDF langsung di browser');
   assert.equal(pdf.url, 'https://pdf.ppiirlandia.com/');
+  // Blast Mail: only the roles board and it hold app:blast (sso/config), and
+  // blast.ppiirlandia.com checks it again on every request. The name is the
+  // IT lead's (task #blastmail); the description is a draft for approval in
+  // the PR.
+  const blast = apps.find((a) => a.id === 'blast');
+  assert.equal(blast.permission, 'app:blast');
+  assert.equal(blast.name, 'Blast Mail');
+  assert.equal(blast.description, 'Kirim pengumuman lewat email, satu email untuk setiap penerima (khusus pengurus inti dan tim IT)');
+  assert.equal(blast.url, 'https://blast.ppiirlandia.com/');
 });
 
 test('permission is always app:<id>', () => {

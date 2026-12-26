@@ -1,0 +1,27 @@
+{
+  "name": "ppi-blast",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PPI Irlandia Blast Mail at blast.ppiirlandia.com: the board and IT send announcements, one email per person, through Brevo SMTP.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "esbuild app=web/main.js --bundle --minify --format=esm --target=es2022 --legal-comments=none --outdir=dist",
+    "start": "node server/index.js",
+    "test": "node --test tests/unit/",
+    "check": "node --check server/index.js && node --check server/server.js && node --check server/settings.js && node --check server/auth.js && node --check server/store.js && node --check server/blasts.js && node --check server/email.js && node --check server/mailer.js && node --check server/preview.js && node --check server/assets.js && node --check web/address.js && node --check web/blocks.js && node --check web/labels.js && node --check web/editor.js && node --check web/main.js && node --check tests/e2e/screens.mjs && node --check tests/e2e/fake-smtp.mjs"
+  },
+  "dependencies": {
+    "jose": "6.3.1",
+    "nodemailer": "11.4.0",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@logto/browser": "3.1.3",
+    "esbuild": "0.28.2",
+    "squire-rte": "2.4.11"
+  }
+}

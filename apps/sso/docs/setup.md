@@ -438,6 +438,42 @@ database. Then:
    the secret, never into the repo, a chat or a log. Secret Manager is then
    at 5 of 6; never add a 7th.
 
+### 8g. Blast Mail (notice v1.9)
+
+Blast Mail's tables and their role, then the service `ppi-ie-blast`:
+[apps/blast/docs/setup.md](../../blast/docs/setup.md). Run after the
+Reviewer's PASS and before the merge. As `logto` with `psql`, NOT in the
+Neon console, in this order (the backup and the daily clean-up get their
+rights on the new tables only when their files run after it; the IT panel
+does not read them):
+
+```sh
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/blast.sql
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/backup-role.sql
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/purge-role.sql   # addresses and drafts after 30 days, blasts after 1 year
+```
+
+`blast.sql` gives `ppi_blast` a random throwaway password made inside the
+database. Then:
+
+1. In the Neon console, **Roles > `ppi_blast` > Reset password**. Copy the
+   new password straight into the next step; do not paste it anywhere else.
+2. Create the Secret Manager secret `ppi-ie-blast-config` with one JSON
+   value, readable (Secret Manager accessor) only by the service account
+   `ppi-ie-blast`:
+
+   ```json
+   {"dbUrl": "postgresql://ppi_blast:PASSWORD@HOST/logto?sslmode=require",
+    "smtpLogin": "SMTP_LOGIN", "smtpKey": "SMTP_KEY", "stopKey": "STOP_KEY"}
+   ```
+
+   All values are placeholders: a new Brevo SMTP key only for Blast Mail
+   and a stop-list key from `openssl rand -base64 32`
+   ([apps/blast/docs/setup.md](../../blast/docs/setup.md) step 5). The
+   real values go only into the secret, never into the repo, a chat or a
+   log. Secret Manager is then at 6 of 6, the last free one; never add a
+   7th.
+
 ## 9. Email and branding
 
 - [email.md](email.md): connect Brevo and switch sign-in to email codes.

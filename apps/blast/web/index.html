@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Blast Mail · PPI Irlandia</title>
+  <!-- Light or dark before the first paint (assets/ui/theme.js), then the
+       shared design foundation and this page's styles. -->
+  <script src="/ui/theme.js"></script>
+  <link rel="stylesheet" href="/ui/ppi.css">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" type="image/svg+xml" href="/brand/ppi-8bit-sky-blue.svg">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container">
+      <a class="brand" href="/"><img src="/brand/ppi-logo-main.svg" alt="PPI Irlandia" width="27" height="40"></a>
+      <h1 class="app-name">Blast Mail</h1>
+      <nav>
+        <a href="https://platform.ppiirlandia.com">Kembali ke platform</a>
+        <button id="sign-out" type="button" class="btn btn-secondary" hidden>Keluar</button>
+        <button type="button" class="btn btn-secondary theme-toggle" data-theme-toggle><span class="icon icon-moon" aria-hidden="true"></span><span class="theme-label">Mode gelap</span></button>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+    <section id="gate" class="gate"><p role="status">Memuat…</p></section>
+    <div id="app" hidden>
+      <!-- Home: today's limit, the buttons and the history. -->
+      <div id="home" class="view">
+        <h2 id="hello" class="hello"></h2>
+        <section class="card quota" aria-labelledby="quota-title">
+          <h2 id="quota-title">Kuota hari ini</h2>
+          <p id="quota-text"></p>
+          <div class="meter" aria-hidden="true"><span id="quota-bar"></span></div>
+          <p class="help">Daftar yang lebih besar dari sisa kuota dilanjutkan besok.</p>
+        </section>
+        <div class="actions home-actions">
+          <button id="new-blast" type="button" class="btn">Buat email baru</button>
+          <button id="open-stop" type="button" class="btn btn-secondary">Daftar berhenti</button>
+        </div>
+        <section aria-labelledby="history-title">
+          <h2 id="history-title" class="section-title">Riwayat</h2>
+          <p id="no-blasts" class="help" hidden>Belum ada email.</p>
+          <ul id="blasts" class="blasts"></ul>
+        </section>
+      </div>
+
+      <!-- Compose a draft. -->
+      <div id="compose" class="view" hidden>
+        <button type="button" class="btn btn-tertiary back-home">Kembali ke riwayat</button>
+        <h2 id="compose-title" tabindex="-1">Tulis email</h2>
+        <form id="compose-form" class="card form" novalidate>
+          <div class="field">
+            <label for="subject">Subjek</label>
+            <input id="subject" class="input" type="text" maxlength="150" autocomplete="off" required>
+          </div>
+
+          <fieldset class="choices">
+            <legend>Tampilan</legend>
+            <p class="help">Template PPI</p>
+            <div class="choice"><input id="tpl-announcement" type="radio" name="template" value="announcement" checked><label for="tpl-announcement">Pengumuman</label></div>
+            <div class="choice"><input id="tpl-event" type="radio" name="template" value="event"><label for="tpl-event">Acara</label></div>
+            <div class="choice"><input id="tpl-newsletter" type="radio" name="template" value="newsletter"><label for="tpl-newsletter">Buletin</label></div>
+            <div class="choice"><input id="tpl-plain" type="radio" name="template" value="plain"><label for="tpl-plain">Polos (tanpa logo dan pita warna)</label></div>
+          </fieldset>
+
+          <div class="field">
+            <span id="content-label" class="field-label">Isi email</span>
+            <div id="toolbar" class="toolbar" role="toolbar" aria-label="Format teks" aria-controls="editor">
+              <button type="button" class="btn btn-secondary tool" data-command="bold" aria-pressed="false">Tebal</button>
+              <button type="button" class="btn btn-secondary tool" data-command="italic" aria-pressed="false">Miring</button>
+              <button type="button" class="btn btn-secondary tool" data-command="heading" aria-pressed="false">Judul</button>
+              <button type="button" class="btn btn-secondary tool" data-command="bullets" aria-pressed="false">Daftar poin</button>
+              <button type="button" class="btn btn-secondary tool" data-command="numbers" aria-pressed="false">Daftar nomor</button>
+              <button type="button" class="btn btn-secondary tool" data-command="quote" aria-pressed="false">Kutipan</button>
+              <button type="button" class="btn btn-secondary tool" data-command="link">Tautan</button>
+              <button type="button" class="btn btn-secondary tool" data-command="unlink">Hapus tautan</button>
+              <button type="button" class="btn btn-secondary tool" data-command="undo">Urungkan</button>
+              <button type="button" class="btn btn-secondary tool" data-command="redo">Ulangi</button>
+            </div>
+            <div id="editor" class="editor" role="textbox" aria-multiline="true" aria-labelledby="content-label" aria-describedby="attach-note"></div>
+            <p id="attach-note" class="help attach-note">Blast Mail tidak mendukung lampiran. Unggah file ke Google Drive, atur akses ke 'Siapa saja yang memiliki link', lalu tempel link-nya di sini. Agar lebih rapi, pendekkan dulu dengan <a href="https://s.ppiirlandia.com" target="_blank" rel="noopener noreferrer">Link Pendek</a>.</p>
+          </div>
+
+          <div class="field">
+            <label for="recipients">Penerima</label>
+            <p id="recipients-help" class="help">Tempel alamat email (satu per baris, atau dipisah koma), atau pilih file CSV. Paling banyak 2000 alamat. Setiap orang menerima emailnya sendiri; penerima lain tidak dapat melihat alamatnya.</p>
+            <textarea id="recipients" class="input textarea" rows="6" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="recipients-help recipients-result"></textarea>
+            <div class="actions">
+              <label class="btn btn-secondary file-button" for="csv">Pilih file CSV</label>
+              <input id="csv" class="visually-hidden" type="file" accept=".csv,text/csv,text/plain">
+            </div>
+            <div id="recipients-result" class="recipients-result" role="status"></div>
+          </div>
+
+          <p id="compose-error" class="alert alert-danger" role="alert" hidden><span class="icon icon-danger" aria-hidden="true"></span><span class="alert-body"></span></p>
+          <p id="compose-status" class="alert alert-success" role="status" hidden><span class="icon icon-success" aria-hidden="true"></span><span class="alert-body"></span></p>
+
+          <div class="actions">
+            <button id="save" type="submit" class="btn btn-secondary">Simpan draf</button>
+            <button id="show-preview" type="button" class="btn btn-secondary">Pratinjau</button>
+            <button id="send-test" type="button" class="btn btn-secondary">Kirim email tes ke saya</button>
+            <button id="go-confirm" type="button" class="btn">Lanjut ke pengiriman</button>
+          </div>
+          <p class="help">Email tes dikirim ke alamat email akun PPI Anda dan memakai 1 dari kuota hari ini.</p>
+          <div id="delete-row" class="actions" hidden>
+            <button id="delete-draft" type="button" class="btn btn-danger">Hapus draf</button>
+          </div>
+        </form>
+
+        <section id="preview" class="card preview-card" aria-labelledby="preview-title" hidden>
+          <h2 id="preview-title" tabindex="-1">Pratinjau email</h2>
+          <div class="check-row">
+            <div class="check"><input id="preview-dark" type="checkbox"><label for="preview-dark">Mode gelap</label></div>
+            <div class="check"><input id="preview-phone" type="checkbox"><label for="preview-phone">Lebar HP</label></div>
+          </div>
+          <div class="frame-box">
+            <iframe id="preview-frame" title="Pratinjau email" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe>
+          </div>
+          <details>
+            <summary>Versi teks biasa</summary>
+            <pre id="preview-text" class="plain-text"></pre>
+          </details>
+        </section>
+      </div>
+
+      <!-- One confirmed blast: progress, problems and the content. -->
+      <div id="progress" class="view" hidden>
+        <button type="button" class="btn btn-tertiary back-home">Kembali ke riwayat</button>
+        <h2 id="progress-title" tabindex="-1"></h2>
+        <section class="card">
+          <p id="progress-meta" class="help"></p>
+          <div class="meter meter-large" aria-hidden="true"><span id="progress-bar"></span></div>
+          <p id="progress-percent" class="percent" role="status"></p>
+          <p class="sent-means"><span class="icon icon-info" aria-hidden="true"></span><span>Terkirim = diterima server pengirim, namun belum tentu sampai di kotak masuk</span></p>
+          <dl id="counts" class="counts"></dl>
+          <p id="progress-state" class="alert" role="status" hidden><span class="icon icon-info" aria-hidden="true"></span><span class="alert-body"></span></p>
+          <div class="actions">
+            <button id="pause" type="button" class="btn btn-secondary" hidden>Jeda</button>
+            <button id="resume" type="button" class="btn" hidden>Lanjutkan</button>
+            <button id="retry" type="button" class="btn btn-secondary" hidden>Coba lagi yang gagal</button>
+            <button id="skip-failed" type="button" class="btn btn-secondary" hidden>Lewati yang gagal</button>
+            <button id="skip-uncertain" type="button" class="btn btn-secondary" hidden>Lewati yang belum pasti</button>
+          </div>
+        </section>
+        <section id="problems-card" class="card" aria-labelledby="problems-title" hidden>
+          <h2 id="problems-title">Alamat yang gagal atau belum pasti</h2>
+          <p class="help">Gagal: server Brevo menolak email ini. Anda bisa mencoba lagi atau melewatinya.</p>
+          <p class="help">Belum pasti: server Brevo tidak menjawab, jadi email mungkin sudah terkirim. Agar tidak ada yang menerima dua kali, alamat ini tidak dikirimi lagi; Anda hanya bisa melewatinya.</p>
+          <ul id="problems" class="problems"></ul>
+        </section>
+        <section class="card" aria-labelledby="sent-title">
+          <h2 id="sent-title">Isi email</h2>
+          <div class="frame-box">
+            <iframe id="sent-frame" title="Isi email" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe>
+          </div>
+        </section>
+      </div>
+
+      <!-- The stop list: add, remove or check one address. -->
+      <div id="stop" class="view" hidden>
+        <button type="button" class="btn btn-tertiary back-home">Kembali ke riwayat</button>
+        <h2 id="stop-title" tabindex="-1">Daftar berhenti</h2>
+        <form id="stop-form" class="card form" novalidate>
+          <p class="help">Masukkan alamat orang yang membalas BERHENTI. Alamat itu tidak akan dikirimi Blast Mail lagi. Yang disimpan hanya sidik kunci (hash) alamatnya, bukan alamatnya.</p>
+          <p id="stop-count"></p>
+          <div class="field">
+            <label for="stop-address">Alamat email</label>
+            <input id="stop-address" class="input" type="email" maxlength="254" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </div>
+          <div class="actions">
+            <button type="submit" class="btn" data-action="add">Tambahkan</button>
+            <button type="button" class="btn btn-secondary" data-action="check">Periksa</button>
+            <button type="button" class="btn btn-secondary" data-action="remove">Hapus dari daftar</button>
+          </div>
+          <p id="stop-result" class="alert" role="status" hidden><span class="icon icon-info" aria-hidden="true"></span><span class="alert-body"></span></p>
+        </form>
+      </div>
+    </div>
+
+    <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+      <form id="confirm-form" novalidate>
+        <h2 id="confirm-title">Kirim email</h2>
+        <p id="confirm-summary"></p>
+        <p id="confirm-stopped" hidden></p>
+        <p id="confirm-quota"></p>
+        <div class="check"><input id="agree" type="checkbox"><label for="agree">Semua penerima adalah anggota, alumni, atau kontak yang setuju menerima email PPI</label></div>
+        <div class="field">
+          <label id="count-label" for="confirm-count"></label>
+          <input id="confirm-count" class="input" type="text" inputmode="numeric" autocomplete="off" maxlength="4">
+        </div>
+        <p id="confirm-error" class="alert alert-danger" role="alert" hidden><span class="icon icon-danger" aria-hidden="true"></span><span class="alert-body"></span></p>
+        <div class="actions">
+          <button id="confirm-start" type="submit" class="btn">Mulai kirim</button>
+          <button id="confirm-cancel" type="button" class="btn btn-secondary">Batal</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="delete-dialog" aria-labelledby="delete-text">
+      <p id="delete-text">Hapus draf ini beserta daftar penerimanya?</p>
+      <div class="actions">
+        <button id="delete-yes" type="button" class="btn btn-danger">Hapus</button>
+        <button id="delete-no" type="button" class="btn btn-secondary">Batal</button>
+      </div>
+    </dialog>
+
+    <dialog id="link-dialog" aria-labelledby="link-label">
+      <form id="link-form" novalidate>
+        <div class="field">
+          <label id="link-label" for="link-url">Alamat tautan (https://…)</label>
+          <input id="link-url" class="input" type="url" maxlength="500" autocomplete="off" autocapitalize="off" spellcheck="false">
+        </div>
+        <p id="link-error" class="alert alert-danger" role="alert" hidden><span class="icon icon-danger" aria-hidden="true"></span><span class="alert-body">Tautan harus diawali https://, http://, atau mailto:.</span></p>
+        <div class="actions">
+          <button type="submit" class="btn">Tautan</button>
+          <button id="link-cancel" type="button" class="btn btn-secondary">Batal</button>
+        </div>
+      </form>
+    </dialog>
+  </main>
+  <noscript><p class="container">Halaman ini memerlukan JavaScript untuk proses masuk.</p></noscript>
+</body>
+</html>

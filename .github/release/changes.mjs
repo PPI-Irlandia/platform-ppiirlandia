@@ -246,6 +246,38 @@ export const TARGETS = [
       '.github/workflows/pdf-deploy.yml',
     ],
   },
+  {
+    id: 'blast',
+    output: 'blast',
+    label: 'Blast Mail (blast-deploy)',
+    include: [
+      'apps/blast/Dockerfile',
+      'apps/blast/.dockerignore',
+      'apps/blast/package.json',
+      'apps/blast/package-lock.json',
+      'apps/blast/server/**',
+      'apps/blast/web/**',
+      'apps/blast/deploy/**',
+      'assets/brand/ppi-8bit-sky-blue.svg', // favicon
+      'assets/brand/ppi-8bit-coral.svg', // loading animation
+      'assets/brand/ppi-8bit-tangerine.svg',
+      'assets/brand/ppi-8bit-sunshine.svg',
+      'assets/brand/ppi-8bit-lime.svg',
+      'assets/brand/ppi-8bit-mint.svg',
+      'assets/brand/ppi-8bit-teal.svg',
+      'assets/brand/ppi-8bit-indigo.svg',
+      'assets/brand/ppi-8bit-violet.svg',
+      'assets/brand/ppi-8bit-magenta.svg',
+      'assets/brand/ppi-8bit-pink.svg',
+      'assets/brand/ppi-logo-main.svg', // header logo
+      'assets/brand/ppi-logo-main-email.png', // the logo in the emails
+      'assets/ui/ppi.css', // design foundation (assets/ui/README.md)
+      'assets/ui/theme.js',
+      'assets/ui/fonts/*.woff2',
+      'assets/ui/icons/*.svg',
+      '.github/workflows/blast-deploy.yml',
+    ],
+  },
 ];
 
 const IDS = TARGETS.map((t) => t.id);
