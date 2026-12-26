@@ -216,10 +216,18 @@ function startProxy(map) {
       if (!res.headersSent) res.writeHead(502);
       res.end();
     });
+    // Chrome may cancel a request half way (a page left early).
+    req.on('error', () => forward.destroy());
+    res.on('error', () => forward.destroy());
     req.pipe(forward);
   });
-  // No https tunnels: the test hosts are plain http.
-  server.on('connect', (_req, socket) => socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'));
+  // No https tunnels: the test hosts are plain http. Chrome may reset such a
+  // tunnel (its own background requests) before the answer: ignore that, or
+  // the unhandled socket error stops the whole run.
+  server.on('connect', (_req, socket) => {
+    socket.on('error', () => {});
+    socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+  });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
 
