@@ -3,9 +3,10 @@
 --
 -- Run as role logto (the owner of Logto's tables), by the admin session, with
 -- psql, NOT in the Neon console (roles made there get neon_superuser powers,
--- which can change every table), AFTER ppi-members.sql, shortlink.sql and
--- tree.sql (run it again after shortlink.sql or tree.sql made their schema,
--- or the backup stops: it cannot read their tables):
+-- which can change every table), AFTER ppi-members.sql, shortlink.sql,
+-- tree.sql and blast.sql (run it again after shortlink.sql, tree.sql or
+-- blast.sql made their schema, or the backup stops: it cannot read their
+-- tables):
 --
 --   psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/backup-role.sql
 --
@@ -27,8 +28,8 @@
 -- What the role can do, and nothing else:
 --   read every table and sequence in the schemas public (Logto, both
 --   tenants), ppi (member tables), shortlink (short links, once
---   shortlink.sql made it) and tree (tree pages, once tree.sql made it), now
---   and after Logto updates.
+--   shortlink.sql made it), tree (tree pages, once tree.sql made it) and
+--   blast (Blast Mail, once blast.sql made it), now and after Logto updates.
 -- It cannot change, create or delete anything, cannot run the ppi
 -- functions, is not a member of any role, and every transaction it starts
 -- is read-only.
@@ -121,6 +122,22 @@ begin
   end if;
 end $$;
 
+-- Blast Mail (blast.sql), when that schema exists. The backup keeps what the
+-- tables hold on the day (addresses for at most 30 days, docs/backup-restore.md).
+do $$
+begin
+  if to_regnamespace('blast') is not null then
+    revoke all on all tables in schema blast from ppi_sso_backup;
+    revoke all on all sequences in schema blast from ppi_sso_backup;
+    revoke all on all functions in schema blast from ppi_sso_backup;
+    grant usage on schema blast to ppi_sso_backup;
+    grant select on all tables in schema blast to ppi_sso_backup;
+    grant select on all sequences in schema blast to ppi_sso_backup;
+    alter default privileges in schema blast grant select on tables to ppi_sso_backup;
+    alter default privileges in schema blast grant select on sequences to ppi_sso_backup;
+  end if;
+end $$;
+
 -- Checks: read everything, change nothing.
 do $$
 declare
@@ -201,4 +218,4 @@ end $$;
 
 commit;
 
-\echo 'Done: ppi_sso_backup can read every table (both Logto tenants, the ppi, shortlink and tree schemas) and change nothing.'
+\echo 'Done: ppi_sso_backup can read every table (both Logto tenants, the ppi, shortlink, tree and blast schemas) and change nothing.'

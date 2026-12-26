@@ -182,6 +182,8 @@ resources:
     permissions:
       - name: "app:2fauth"
         description: Show 2FAuth on the dashboard
+      - name: "app:blast"
+        description: Show Blast Mail on the dashboard (roles board and it only; also checked by blast.ppiirlandia.com on every request)
       - name: "app:it"
         description: Show the IT panel on the dashboard (role it only, MEM-15)
       - name: "app:pdf"
@@ -217,6 +219,8 @@ roles:
   # link shortener (app:shortlink, apps/shortlink) and the link pages
   # (app:tree, apps/tree) are for every role, set here for all five. A new account waiting for verification has
   # no role, so no tile and none of these apps.
+  # Blast Mail (app:blast, apps/blast) is for the roles board and it only
+  # (IT lead, 26 Dec 2026, task #blastmail: "Roles board + it only").
   - name: student
     description: Active Indonesian students in Ireland
     permissions:
@@ -243,7 +247,7 @@ roles:
     permissions:
       # app:2fauth was ticked in the console; managed from here since the QR
       # app, so a console tick on this resource is now removed.
-      https://platform.ppiirlandia.com/apps: ["app:2fauth", "app:pdf", "app:qr", "app:shortlink", "app:tree"]
+      https://platform.ppiirlandia.com/apps: ["app:2fauth", "app:blast", "app:pdf", "app:qr", "app:shortlink", "app:tree"]
   # Given and removed only in the Logto console, by the IT lead (guardrail
   # MEM-15); the IT panel can never change the roles it or board. The script
   # refuses the IT panel's permissions on any other role, here or in Logto.
@@ -252,7 +256,7 @@ roles:
   - name: it
     description: PPI IT team (IT panel)
     permissions:
-      https://platform.ppiirlandia.com/apps: ["app:it", "app:pdf", "app:qr", "app:shortlink", "app:tree"]
+      https://platform.ppiirlandia.com/apps: ["app:blast", "app:it", "app:pdf", "app:qr", "app:shortlink", "app:tree"]
       https://it.ppiirlandia.com/api: ["it:panel"]
 
 # alwaysIssueRefreshToken: Logto gives these apps a refresh token without the
@@ -345,6 +349,19 @@ applications:
       - https://pdf.ppiirlandia.com/callback
     postLogoutRedirectUris:
       - https://pdf.ppiirlandia.com/
+    allowTokenExchange: false
+    alwaysIssueRefreshToken: true
+  - name: PPI Blast
+    type: SPA
+    description: Blast Mail at blast.ppiirlandia.com (roles board and it only)
+    # Asks only for the permission app:blast of PPI Platform apps; the server
+    # checks it on every request and sends through Brevo SMTP. Its app ID
+    # goes into the Cloud Run setting BLAST_APP_ID of the service
+    # ppi-ie-blast (../../blast/docs/setup.md).
+    redirectUris:
+      - https://blast.ppiirlandia.com/callback
+    postLogoutRedirectUris:
+      - https://blast.ppiirlandia.com/
     allowTokenExchange: false
     alwaysIssueRefreshToken: true
 

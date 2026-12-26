@@ -8,7 +8,7 @@ updates:
   # - apps/2fauth: the official 2FAuth image and supervisord build stage;
   # - apps/2fauth/backup: PostgreSQL 18 (Neon runs 18) + age build stage;
   # - apps/sso/backup: PostgreSQL 17 (Neon runs 17) + age build stage;
-  # - apps/platform, it, qr, shortlink, tree, pdf: the Node base image.
+  # - apps/platform, it, qr, shortlink, tree, pdf, blast: the Node base image.
   - package-ecosystem: "docker"
     directories:
       - "/apps/2fauth"
@@ -20,6 +20,7 @@ updates:
       - "/apps/shortlink"
       - "/apps/tree"
       - "/apps/pdf"
+      - "/apps/blast"
     schedule:
       interval: "weekly"
     labels:
@@ -39,7 +40,8 @@ updates:
         update-types: ["version-update:semver-major"]
   # npm packages: jose (and pg) for the servers, the Logto browser SDK and
   # esbuild for the page scripts, pdf.js, pdf-lib and fflate for the PDF
-  # Tool, yaml for the sso-config sync tool.
+  # Tool, nodemailer and the Squire editor for Blast Mail, yaml for the
+  # sso-config sync tool.
   - package-ecosystem: "npm"
     directories:
       - "/apps/platform"
@@ -48,6 +50,7 @@ updates:
       - "/apps/shortlink"
       - "/apps/tree"
       - "/apps/pdf"
+      - "/apps/blast"
       - "/apps/sso/config"
     schedule:
       interval: "weekly"

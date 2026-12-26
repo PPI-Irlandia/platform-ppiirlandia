@@ -22,7 +22,9 @@ in dry run until IT switches it on (section 5); the IT panel at
 [`sql/it-panel.sql`](../sql/it-panel.sql) and change log `ppi.it_changes`; the link shortener's table
 `shortlink.links` and its role ([`sql/shortlink.sql`](../sql/shortlink.sql), section 3a,
 notice v1.7); the link pages' tables in schema `tree` and their role
-([`sql/tree.sql`](../sql/tree.sql), section 3b, notice v1.8). Next: the pendataan form
+([`sql/tree.sql`](../sql/tree.sql), section 3b, notice v1.8); Blast Mail's tables in
+schema `blast` and their role ([`sql/blast.sql`](../sql/blast.sql), section 3c,
+notice v1.9). Next: the pendataan form
 (v1.2 B1, D) on the platform. Later: B2 and the rest of the lifecycle jobs.
 
 ## Three places, three owners
@@ -502,6 +504,49 @@ Who may do what:
 - **The backup** reads them; **the daily clean-up** deletes only old handles
   whose 90 days are over.
 
+## 3c. Neon, schema `blast`: Blast Mail (notice v1.9)
+
+Announcement emails from board and IT at `blast.ppiirlandia.com`
+([`sql/blast.sql`](../sql/blast.sql), [apps/blast](../../blast), its own
+[data map](../../blast/docs/data-map.md) has every column). New data items
+since notice v1.9 (section 3: recipients' addresses and the sender's name and
+account ID, legitimate interest; section 5: Brevo sends the emails; section 6:
+retention). The recipients are a pasted or CSV list, not member records: the
+app never reads `ppi`, `customData` or other members' Logto data. Four tables:
+
+- **`blast.blasts`**: one row per email: subject, template, the checked
+  content, the sender's account ID and name at the time of sending, status,
+  times and totals (numbers only).
+- **`blast.recipients`**: one row per address and blast: the address (lower
+  case), its keyed fingerprint (`fp`, HMAC-SHA256 with `stopKey` from the
+  secret `ppi-ie-blast-config`), status and an error code (never the mail
+  server's text).
+- **`blast.daily_usage`**: emails taken per Dublin calendar day (at most
+  200). No personal data.
+- **`blast.stop_list`**: the keyed fingerprints of people who replied
+  BERHENTI, never the address; kept so they are never emailed again.
+
+Kept (notice v1.9 section 6, deleted by `purge_expired()` in
+[`sql/purge-role.sql`](../sql/purge-role.sql)):
+
+- **Addresses of a sent email:** 30 days after its last sending; the email
+  keeps its totals.
+- **Unsent drafts with their addresses:** 30 days after the last change.
+- **Sent emails (subject, content, sender, totals):** 1 year.
+- **Daily counts:** 30 days. **Stop list:** kept.
+
+Who may do what:
+
+- **The app's role `ppi_blast`:** reads `blast.blasts` and
+  `blast.recipients`; changes them only through the `blast.*` functions,
+  which check the account ID and the rules (one email per person, never twice
+  per blast, the daily limit, the stop list). It can only add, remove, check
+  and count stop-list fingerprints, never read the list. From Logto it reads
+  only the sender's own name and sign-in email (`blast.whoami`, for the test
+  email). No access to `ppi` or other Logto tables.
+- **The IT panel** has no access. **The backup** reads them; **the daily
+  clean-up** deletes as above and cannot read them.
+
 ## 4. Which app gets what (MEM-06)
 
 | App | Gets | Never gets |
@@ -513,6 +558,7 @@ Who may do what:
 | IT panel, short links (notice v1.7 section 5) | Every short link that is not deleted, with its creator's name and sign-in email ([apps/it data map](../../it/docs/data-map.md)); disables and re-enables a link with a reason, logged | Changing a target, deleting or adding links |
 | Link pages, Logto app "PPI Tree" (`tree.ppiirlandia.com`, [apps/tree](../../tree), `app:tree`, every role) | The member's account ID from their own sign-in; the `tree` tables through `ppi_tree` (section 3b); public pages need no sign-in | Names, emails, `customData`, Neon `ppi` tables; visitor data of a page or link (only the click count goes up) |
 | IT panel, link pages (notice v1.8 section 5) | Every page and reserved name, with the owner's or assignee's name and sign-in email for misuse cases; hides and unhides a page with a reason, reserves, assigns and unreserves names, each logged | Editing, adding or deleting a page or link; deleting a name that has a page |
+| Blast Mail, Logto app "PPI Blast" (`blast.ppiirlandia.com`, [apps/blast](../../blast), `app:blast`, roles `board` and `it` only) | The sender's account ID from their own sign-in; their own name and sign-in email (`blast.whoami`); the `blast` tables through `ppi_blast` (section 3c) | Other members' names, emails or `customData`; Neon `ppi` tables; the stop list's content; open or click data (Brevo keeps it, the app never fetches it) |
 | Lifecycle job ([`tools/lifecycle/`](../tools/lifecycle/README.md), GitHub Actions) | Users, roles and `customData` (Management API), the `ppi` tables through `ppi_lifecycle` | Anything outside its tasks; it never reads `ppi.member_stats` |
 | KPU import tool (IT lead's computer, MEM-13) | Creates or updates accounts (name, campus email, role), `ppi.members` / `ppi.member_emails` rows, and `customData.display` | Phone, county, any other `customData` key; the file never leaves that computer |
 | Any later app | Only what its own row in [data-map.md](data-map.md) lists | The rest |

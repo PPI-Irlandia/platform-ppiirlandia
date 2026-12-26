@@ -12,8 +12,8 @@ their roles has its permission.
 | `student` | Active Indonesian students in Ireland | Kode QR (`app:qr`), Link Pendek (`app:shortlink`), Pohon Link (`app:tree`), PDF Tool (`app:pdf`) |
 | `alumni` | Former students (limited apps) | Kode QR (`app:qr`), Link Pendek (`app:shortlink`), Pohon Link (`app:tree`), PDF Tool (`app:pdf`) |
 | `alumni-network` | Jaringan Alumni (MEM-08: only apps IT names) | Kode QR (`app:qr`), Link Pendek (`app:shortlink`), Pohon Link (`app:tree`), PDF Tool (`app:pdf`) |
-| `board` | PPI Irlandia board | 2FAuth (`app:2fauth`), Kode QR (`app:qr`), Link Pendek (`app:shortlink`), Pohon Link (`app:tree`), PDF Tool (`app:pdf`) |
-| `it` | PPI IT team | IT panel (`app:it`), Kode QR (`app:qr`), Link Pendek (`app:shortlink`), Pohon Link (`app:tree`), PDF Tool (`app:pdf`) |
+| `board` | PPI Irlandia board | 2FAuth (`app:2fauth`), Blast Mail (`app:blast`), Kode QR (`app:qr`), Link Pendek (`app:shortlink`), Pohon Link (`app:tree`), PDF Tool (`app:pdf`) |
+| `it` | PPI IT team | IT panel (`app:it`), Blast Mail (`app:blast`), Kode QR (`app:qr`), Link Pendek (`app:shortlink`), Pohon Link (`app:tree`), PDF Tool (`app:pdf`) |
 
 All five roles list their app permissions in `apps/sso/config/logto.yaml`,
 so a tick made in the console on **PPI Platform apps** is removed at the next
