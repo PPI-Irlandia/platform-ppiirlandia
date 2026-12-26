@@ -5,8 +5,12 @@
 # never replace an existing file); the bucket deletes files after 30 days.
 # Nobody here can decrypt it: the age private key is held only by the IT lead.
 #
-# Runs at 20:30 Dublin time, inside the SSO keep-warm window (12:00-22:00), so
-# Neon is not woken at night. Logs show the file name and size only.
+# Scheduled at 13:17 Dublin time, inside the SSO keep-warm window
+# (12:00-22:00). GitHub often starts scheduled runs hours late; the backup runs
+# whenever it starts, never skipped for the hour (at worst one short Neon
+# wake-up). Any run that uploads no file fails (red): a missing secret or
+# variable, a start from another branch, or any failed step. Logs show the file
+# name and size only.
 #
 # Environment `sso-backup` (main only): secret SSO_BACKUP_DB_URL (Neon role
 # ppi_sso_backup, read-only, apps/sso/sql/backup-role.sql) and variable
@@ -18,7 +22,7 @@ name: sso-backup
 
 on:
   schedule:
-    - cron: "30 20 * * *"
+    - cron: "17 13 * * *"
       timezone: "Europe/Dublin"
   workflow_dispatch:
 
@@ -35,7 +39,6 @@ env:
 
 jobs:
   backup:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: sso-backup
@@ -43,24 +46,21 @@ jobs:
       contents: read
       id-token: write # Workload Identity Federation only
     steps:
-      - name: Only inside the keep-warm window
-        id: window
+      # Every way of making no file fails the run, so a missed backup is red.
+      - name: Check the branch and the settings
         env:
-          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
           PPI_BACKUP_DB_URL: ${{ secrets.SSO_BACKUP_DB_URL }}
           AGE_RECIPIENT: ${{ vars.SSO_BACKUP_AGE_RECIPIENT }}
         run: |
           set -eu
-          hour="$(TZ=Europe/Dublin date +%H)"
-          if [ "$EVENT" = "schedule" ] && { [ "$hour" -lt 12 ] || [ "$hour" -gt 21 ]; }; then
-            echo "::warning::Scheduled run started at ${hour}h Dublin time, outside 12:00-22:00. Skipped, so Neon is not woken; the next run is tomorrow."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::Backups run from main only (this run: $REF). No file was made."
+            exit 1
           fi
           if [ -z "$PPI_BACKUP_DB_URL" ] || [ -z "$AGE_RECIPIENT" ]; then
-            echo "::warning::Secret SSO_BACKUP_DB_URL and variable SSO_BACKUP_AGE_RECIPIENT are not both set yet (apps/sso/docs/setup.md, step 8c). Nothing done."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            exit 0
+            echo "::error::Secret SSO_BACKUP_DB_URL and variable SSO_BACKUP_AGE_RECIPIENT are not both set (apps/sso/docs/setup.md, step 8c). No file was made."
+            exit 1
           fi
           case "$PPI_BACKUP_DB_URL" in
             postgresql://ppi_sso_backup:*sslmode=verify-full*) ;;
@@ -70,20 +70,16 @@ jobs:
             age1pq1*) ;;
             *) echo "::error::SSO_BACKUP_AGE_RECIPIENT must be a post-quantum age public key (age1pq1...)"; exit 1 ;;
           esac
-          echo "run=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.window.outputs.run == 'true'
         with:
           persist-credentials: false
 
       - name: Build the backup image (pg_dump 17, age from source)
-        if: steps.window.outputs.run == 'true'
         run: docker build --pull --quiet --tag ppisso-backup:run apps/sso/backup > /dev/null
 
       - name: Dump and encrypt
         id: dump
-        if: steps.window.outputs.run == 'true'
         env:
           PGURL: ${{ secrets.SSO_BACKUP_DB_URL }}
           AGE_RECIPIENT: ${{ vars.SSO_BACKUP_AGE_RECIPIENT }}
@@ -111,7 +107,6 @@ jobs:
 
       - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         id: gcp
-        if: steps.window.outputs.run == 'true'
         with:
           workload_identity_provider: ${{ env.WIF_PROVIDER }}
           service_account: ${{ env.BACKUP_SA }}
@@ -122,7 +117,7 @@ jobs:
           export_environment_variables: false
 
       - name: Upload (create-only)
-        if: steps.window.outputs.run == 'true'
+        id: upload
         env:
           TOKEN: ${{ steps.gcp.outputs.access_token }}
           FILE: ${{ steps.dump.outputs.file }}
@@ -148,6 +143,18 @@ jobs:
           [ "$stored" = "$size" ] || { echo "::error::Upload of $name: stored size ($stored) is not the file size ($size)."; exit 1; }
           echo "Uploaded $name ($size bytes)"
           echo "Backup: \`gs://${BUCKET}/${name}\` ($size bytes, encrypted with age)" >> "$GITHUB_STEP_SUMMARY"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: A file was uploaded
+        if: ${{ !cancelled() }}
+        env:
+          UPLOADED: ${{ steps.upload.outputs.name }}
+        run: |
+          if [ -z "$UPLOADED" ]; then
+            echo "::error::No backup file was uploaded in this run. See the first failed step above."
+            exit 1
+          fi
+          echo "Backup made: $UPLOADED"
 
       - name: Remove the local copy
         if: always()

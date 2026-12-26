@@ -12,6 +12,7 @@ on:
       - "assets/ui/fonts/dm-sans-*.woff2" # the sign-in page fonts (render_env.sh)
       - "assets/ui/fonts/inter-*.woff2"
       - ".github/workflows/sso-*.yml"
+      - ".github/workflows/2fauth-backup.yml" # test_scheduled_jobs.mjs checks it too
       - "GUARDRAIL-EXCEPTIONS.md"
       - "apps/2fauth/scripts/check_scan_ignores.sh"
   schedule:
@@ -131,6 +132,8 @@ jobs:
       - name: Settings as code - install (exact versions, no install scripts)
         working-directory: apps/sso/config
         run: npm ci --ignore-scripts --no-fund
+      - name: Scheduled jobs never skip quietly (sso-backup, 2fauth-backup, sso-lifecycle, sso-log-purge)
+        run: node --test apps/sso/tests/test_scheduled_jobs.mjs
       - name: Settings as code - known vulnerabilities (high and critical)
         working-directory: apps/sso/config
         run: npm audit --audit-level=high

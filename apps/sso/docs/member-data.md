@@ -563,8 +563,9 @@ the yearly "still in Ireland?", and self sign-ups waiting for verification
 How it runs (same idea as `sso-log-purge`):
 
 - **Scheduled GitHub Action** `sso-lifecycle`, daily at 13:00 Dublin time
-  (inside the SSO keep-warm window 12:00-22:00, so Neon is not woken at
-  night; a delayed run outside the window is skipped), also startable by
+  (inside the SSO keep-warm window 12:00-22:00; GitHub often starts it hours
+  late, and it runs whenever it starts, never skipped for the hour; a
+  missing secret fails the run), also startable by
   hand. Runs **only from `main`** (workflow check plus the environment's
   branch rule).
 - **Own environment `sso-lifecycle`**, not `production` or the one of

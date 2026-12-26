@@ -153,7 +153,7 @@ installation, steps 1 to 3 create them; then do steps 4 to 6.
 
    The workflow refuses a connection string for another role or without
    `sslmode=verify-full`, and a key that is not post-quantum. Until both
-   exist, the daily run only prints a warning.
+   exist, every run fails (red).
 
 5. **Run it once by hand** (Actions > 2fauth-backup > Run workflow, or
    `gh workflow run 2fauth-backup.yml --ref main`). The summary shows
@@ -167,7 +167,11 @@ installation, steps 1 to 3 create them; then do steps 4 to 6.
 6. **Remove the old Cloud Run backup** (below), only after step 5 worked.
 
 Keep an eye on failed runs (Actions > 2fauth-backup; GitHub emails the
-people who watch the repository's Actions). In a public repository GitHub
+people who watch the repository's Actions). A run that uploads no file fails,
+for any reason (a missing or wrong secret or variable, a start from another
+branch, a failed dump or upload), so a green run always means one new file.
+GitHub often starts scheduled runs hours late; the backup runs whenever it
+starts. Re-run a failed run, or start one by hand. In a public repository GitHub
 turns scheduled workflows off after 60 days without any repository
 activity; enable it again in the Actions tab (2fauth-backup > Enable
 workflow).
