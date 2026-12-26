@@ -40,10 +40,11 @@ browser ──sign in (PKCE, scopes custom_data email roles)──> sso.ppiirlan
 - **Deny by default.** No token, a wrong token or no permission: no apps.
 - App list: [`config/apps.json`](config/apps.json), one icon per app in
   [`web/icons/`](web/icons). The server refuses to start if either is wrong.
-- **Placeholder tiles.** After the real apps, 10 faded tiles in the PPI logo
-  colours (`web/tiles.js`): "Coming soon" for verified members. Accounts
-  waiting for verification keep the "sedang diverifikasi" text and see only
-  these 10 tiles, named "Hidden", never a real app. They are not links
+- **Placeholder tiles.** After the real apps, 5 faded "Coming soon" tiles
+  for verified members, in 5 different PPI logo colours picked at random
+  each time the page opens (`web/tiles.js`). Accounts waiting for
+  verification keep the "sedang diverifikasi" text and see only 10 tiles
+  named "Hidden", in a fixed order, never a real app. They are not links
   (`aria-disabled`) and open nothing.
 - **Logo files.** The favicon and the placeholder icons come from
   [`assets/brand/`](../../assets/brand) at the repo root (shared with the SSO
