@@ -6,7 +6,10 @@
 # and the 2FA secrets inside stay encrypted with APP_KEY, which is not here.
 # Replaces the Cloud Run job ppi-ie-2fauth-backup and its Cloud Scheduler job.
 #
-# Runs at 03:00 Dublin time and by hand. Logs show the file name and size only.
+# Runs at 03:00 Dublin time and by hand. GitHub often starts scheduled runs
+# hours late; the backup runs whenever it starts. Any run that uploads no file
+# fails (red): a missing secret or variable, a start from another branch, or
+# any failed step. Logs show the file name and size only.
 #
 # Environment `2fauth-backup` (main only): secret TWOFAUTH_BACKUP_DB_URL (Neon
 # role twofauth_backup, read-only, apps/2fauth/backup/readonly-role.sql) and
@@ -35,7 +38,6 @@ env:
 
 jobs:
   backup:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: 2fauth-backup
@@ -43,17 +45,21 @@ jobs:
       contents: read
       id-token: write # Workload Identity Federation only
     steps:
-      - name: Check the settings
-        id: settings
+      # Every way of making no file fails the run, so a missed backup is red.
+      - name: Check the branch and the settings
         env:
+          REF: ${{ github.ref }}
           PPI_BACKUP_DB_URL: ${{ secrets.TWOFAUTH_BACKUP_DB_URL }}
           AGE_RECIPIENT: ${{ vars.TWOFAUTH_BACKUP_AGE_RECIPIENT }}
         run: |
           set -eu
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::Backups run from main only (this run: $REF). No file was made."
+            exit 1
+          fi
           if [ -z "$PPI_BACKUP_DB_URL" ] || [ -z "$AGE_RECIPIENT" ]; then
-            echo "::warning::Secret TWOFAUTH_BACKUP_DB_URL and variable TWOFAUTH_BACKUP_AGE_RECIPIENT are not both set yet (apps/2fauth/docs/backup-restore.md, setup). Nothing done."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            exit 0
+            echo "::error::Secret TWOFAUTH_BACKUP_DB_URL and variable TWOFAUTH_BACKUP_AGE_RECIPIENT are not both set (apps/2fauth/docs/backup-restore.md, setup). No file was made."
+            exit 1
           fi
           case "$PPI_BACKUP_DB_URL" in
             postgresql://twofauth_backup:*sslmode=verify-full*) ;;
@@ -63,20 +69,16 @@ jobs:
             age1pq1*) ;;
             *) echo "::error::TWOFAUTH_BACKUP_AGE_RECIPIENT must be a post-quantum age public key (age1pq1...)"; exit 1 ;;
           esac
-          echo "run=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.settings.outputs.run == 'true'
         with:
           persist-credentials: false
 
       - name: Build the backup image (pg_dump 18, age from source)
-        if: steps.settings.outputs.run == 'true'
         run: docker build --pull --quiet --tag ppi-2fauth-backup:run apps/2fauth/backup > /dev/null
 
       - name: Dump and encrypt
         id: dump
-        if: steps.settings.outputs.run == 'true'
         env:
           PGURL: ${{ secrets.TWOFAUTH_BACKUP_DB_URL }}
           AGE_RECIPIENT: ${{ vars.TWOFAUTH_BACKUP_AGE_RECIPIENT }}
@@ -98,7 +100,6 @@ jobs:
 
       - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         id: gcp
-        if: steps.settings.outputs.run == 'true'
         with:
           workload_identity_provider: ${{ env.WIF_PROVIDER }}
           service_account: ${{ env.BACKUP_SA }}
@@ -109,7 +110,7 @@ jobs:
           export_environment_variables: false
 
       - name: Upload (create-only)
-        if: steps.settings.outputs.run == 'true'
+        id: upload
         env:
           TOKEN: ${{ steps.gcp.outputs.access_token }}
           FILE: ${{ steps.dump.outputs.file }}
@@ -135,6 +136,18 @@ jobs:
           [ "$stored" = "$size" ] || { echo "::error::Upload of $name: stored size ($stored) is not the file size ($size)."; exit 1; }
           echo "Uploaded $name ($size bytes)"
           echo "Backup: \`gs://${BUCKET}/${name}\` ($size bytes, encrypted with age)" >> "$GITHUB_STEP_SUMMARY"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: A file was uploaded
+        if: ${{ !cancelled() }}
+        env:
+          UPLOADED: ${{ steps.upload.outputs.name }}
+        run: |
+          if [ -z "$UPLOADED" ]; then
+            echo "::error::No backup file was uploaded in this run. See the first failed step above."
+            exit 1
+          fi
+          echo "Backup made: $UPLOADED"
 
       - name: Remove the local copy
         if: always()

@@ -6,6 +6,9 @@
 # Connects as logto_purge, a role that can only run ppi.purge_expired()
 # (apps/sso/sql/purge-role.sql). Its connection string is the only secret, in
 # the `sso-purge` environment. No Google access, no repository write access.
+#
+# GitHub often starts scheduled runs hours late; the job runs whenever it
+# starts. A missing secret or a start from another branch fails the run (red).
 name: sso-log-purge
 
 on:
@@ -27,12 +30,17 @@ jobs:
     steps:
       - name: Delete expired logs, codes and sessions
         env:
+          REF: ${{ github.ref }}
           SSO_PURGE_DB_URL: ${{ secrets.SSO_PURGE_DB_URL }}
         run: |
           set -eu
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::The purge runs from main only (this run: $REF). Nothing deleted."
+            exit 1
+          fi
           if [ -z "$SSO_PURGE_DB_URL" ]; then
-            echo "::warning::Secret SSO_PURGE_DB_URL is not set yet (apps/sso/docs/setup.md, step 8). Nothing deleted."
-            exit 0
+            echo "::error::Secret SSO_PURGE_DB_URL is not set (apps/sso/docs/setup.md, step 8). Nothing deleted."
+            exit 1
           fi
           case "$SSO_PURGE_DB_URL" in
             postgresql://logto_purge:*sslmode=verify-full*) ;;

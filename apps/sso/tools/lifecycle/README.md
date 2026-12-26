@@ -2,8 +2,9 @@
 
 The daily job of [member-data.md](../../docs/member-data.md) section 5, phase
 1. It runs in the GitHub workflow `sso-lifecycle`, from `main` only, at 13:00
-Dublin time (inside the SSO keep-warm window 12:00-22:00, so Neon is not woken
-at night; a delayed scheduled run outside the window is skipped). Plain Node,
+Dublin time (inside the SSO keep-warm window 12:00-22:00). GitHub often starts
+scheduled runs hours late; the job runs whenever it starts and is never
+skipped for the hour. A start from another branch fails the run. Plain Node,
 no packages; `psql` for Neon.
 
 **It starts in dry run** and changes nothing until IT switches it on.
@@ -93,8 +94,8 @@ with "permission denied for table it_changes" and changes nothing).
 
 ## Exit codes
 
-- `0`: done (or dry run done, or the secrets are not set yet: the workflow
-  prints a warning and stops).
+- `0`: done (or dry run done). When a secret is not set, the workflow fails
+  (red) before the job starts.
 - `1`: stopped on an error; the next run tries again. A Neon error changes
   nothing in Neon or Logto. A Logto error while writing: the other writes go
   on, and the run fails.

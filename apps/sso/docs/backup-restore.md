@@ -7,7 +7,7 @@ The daily encrypted backup of the SSO database, built to the rules in
 
 | Question | Answer |
 | --- | --- |
-| How often | Every day at 20:30 Europe/Dublin (GitHub Actions `sso-backup`, inside the keep-warm window 12:00-22:00), and by hand |
+| How often | Every day, scheduled at 13:17 Europe/Dublin (GitHub Actions `sso-backup`), and by hand. GitHub often starts it hours late; it runs whenever it starts (see [When it runs](#when-it-runs-and-when-it-fails)) |
 | What | The whole Neon database `logto`: both Logto tenants (members and admin) and the `ppi` member tables. `pg_dump` 17 custom format, piped straight into [age](https://age-encryption.org) and encrypted to a post-quantum public key (`age1pq1...`); never written unencrypted |
 | Where | `gs://ppi-ie-sso-backups`, europe-west1 (Belgium), private, one new object per run: `sso-YYYYMMDDTHHMMSSZ-logto-X.Y.Z.dump.age` (the Logto version that made the data) |
 | How long | 30 days, then deleted by the bucket's lifecycle rule (GDPR-10). No soft delete, so a deleted file is gone |
@@ -17,7 +17,7 @@ The daily encrypted backup of the SSO database, built to the rules in
 
 ```mermaid
 flowchart LR
-  S[GitHub Actions 20:30, environment sso-backup, main only] --> D[pg_dump 17 as ppi_sso_backup, read-only, TLS]
+  S[GitHub Actions 13:17, environment sso-backup, main only] --> D[pg_dump 17 as ppi_sso_backup, read-only, TLS]
   D -->|pipe, in memory| A[age, public key age1pq1...]
   A --> F[encrypted file on the runner]
   F -->|Workload Identity, create-only| B[(gs://ppi-ie-sso-backups, 30 days)]
@@ -80,19 +80,44 @@ Identity provider; the IT lead's public key is in the variable
    postgresql://ppi_sso_backup:PASSWORD@HOST/logto?sslmode=verify-full&sslrootcert=system
    ```
 
-4. Run it once by hand (Actions > sso-backup > Run workflow) between 12:00
-   and 22:00 Dublin time. The summary shows `gs://ppi-ie-sso-backups/sso-...dump.age`
+4. Run it once by hand (Actions > sso-backup > Run workflow). The summary shows `gs://ppi-ie-sso-backups/sso-...dump.age`
    and its size. The admin session checks that the file is there:
    `gcloud storage ls -l gs://ppi-ie-sso-backups/`.
 5. Within a week, the IT lead does the first restore test (below).
 
-Until the secret and the variable exist, the daily run only prints a
-warning.
+## When it runs and when it fails
 
-Keep an eye on failed runs (Actions > sso-backup). In a public repository
-GitHub turns scheduled workflows off after 60 days without any repository
-activity; enable it again in the Actions tab (sso-backup > Enable
-workflow).
+- **Schedule: 13:17 Dublin time.** GitHub starts scheduled runs late when it
+  is busy, often by hours (in December 2026 the old 20:30 run started
+  between 00:23 and 00:38). 13:17 is early in the SSO keep-warm window
+  (12:00-22:00), so even a run that starts hours late usually finds Neon
+  awake. The odd minute avoids the busiest times on the hour.
+- **Never skipped for the hour.** A run that starts outside the window still
+  makes the backup. At worst it wakes Neon once for a few minutes, which is
+  fine. (Until 26 Dec 2026 the job skipped such runs and
+  still showed green; no file was made from 23 to 26 Dec.)
+- **No file, red run.** The run fails when it uploads no file, for any
+  reason: the secret `SSO_BACKUP_DB_URL` or the variable
+  `SSO_BACKUP_AGE_RECIPIENT` is missing or wrong, it was started from
+  another branch, the role check, the dump or the upload failed. The last
+  step, "A file was uploaded", fails whenever the upload step did not report
+  a file. So a green run always means one new file in the bucket.
+- **Watch for red runs** (Actions > sso-backup; GitHub emails the people who
+  watch the repository's Actions). Re-run a failed run (Re-run jobs) or start
+  one by hand (Run workflow, branch `main`). A second run on the same day is
+  fine: each file has its own timestamp.
+- **GitHub can also drop a scheduled run** under heavy load, and then there
+  is no run at all, red or green. If the newest file in
+  `gcloud storage ls -l gs://ppi-ie-sso-backups/` is more than a day old,
+  start one by hand.
+- In a public repository GitHub turns scheduled workflows off after 60 days
+  without any repository activity; enable it again in the Actions tab
+  (sso-backup > Enable workflow).
+
+The same rules hold for `2fauth-backup` (no file, red run),
+`sso-lifecycle` and `sso-log-purge` (a missing secret or another branch,
+red run; never skipped for the hour). `node --test apps/sso/tests/test_scheduled_jobs.mjs`
+checks all four in CI (sso-ci).
 
 ## Restore
 
