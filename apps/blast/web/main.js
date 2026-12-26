@@ -293,6 +293,18 @@ function setUpEditor() {
     const button = event.target.closest('button[data-command]');
     if (button) runCommand(button.dataset.command);
   });
+  // The paragraph style box, like Word's: "Teks biasa" or "Judul".
+  byId('block-style').addEventListener('change', (event) => {
+    const heading = event.target.value === 'h';
+    editor.modifyBlocks((fragment) => switchHeading(fragment, heading, document));
+    dirty = true;
+    editor.focus();
+    updateToolbar();
+  });
+  // On a Mac the shortcuts use Command (Squire maps them to Meta there).
+  if (/Mac|iPhone|iPad/.test(navigator.platform)) {
+    for (const b of byId('toolbar').querySelectorAll('button[title*="Ctrl+"]')) b.title = b.title.replace('Ctrl+', '⌘');
+  }
   // The toolbar is one tab stop; the arrow keys move inside it.
   const tools = [...byId('toolbar').querySelectorAll('button')];
   tools.forEach((b, n) => { b.tabIndex = n === 0 ? 0 : -1; });
@@ -314,7 +326,6 @@ function updateToolbar() {
   const pressed = {
     bold: editor.hasFormat('B'),
     italic: editor.hasFormat('I'),
-    heading: /(^|>)H2/.test(path),
     bullets: /(^|>)UL/.test(path),
     numbers: /(^|>)OL/.test(path),
     quote: /(^|>)BLOCKQUOTE/.test(path),
@@ -322,6 +333,7 @@ function updateToolbar() {
   for (const [command, on] of Object.entries(pressed)) {
     byId('toolbar').querySelector(`[data-command="${command}"]`).setAttribute('aria-pressed', String(on));
   }
+  byId('block-style').value = /(^|>)H2/.test(path) ? 'h' : 'p';
 }
 
 function runCommand(command) {
@@ -329,11 +341,6 @@ function runCommand(command) {
   switch (command) {
     case 'bold': if (editor.hasFormat('B')) editor.removeBold(); else editor.bold(); break;
     case 'italic': if (editor.hasFormat('I')) editor.removeItalic(); else editor.italic(); break;
-    case 'heading': {
-      const on = /(^|>)H2/.test(path);
-      editor.modifyBlocks((fragment) => switchHeading(fragment, !on, document));
-      break;
-    }
     case 'bullets': if (/(^|>)UL/.test(path)) editor.removeList(); else editor.makeUnorderedList(); break;
     case 'numbers': if (/(^|>)OL/.test(path)) editor.removeList(); else editor.makeOrderedList(); break;
     case 'quote': if (/(^|>)BLOCKQUOTE/.test(path)) editor.decreaseQuoteLevel(); else editor.increaseQuoteLevel(); break;

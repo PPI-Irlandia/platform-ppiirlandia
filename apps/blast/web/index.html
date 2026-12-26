@@ -61,27 +61,40 @@
           <fieldset class="choices">
             <legend>Tampilan</legend>
             <p class="help">Template PPI</p>
-            <div class="choice"><input id="tpl-announcement" type="radio" name="template" value="announcement" checked><label for="tpl-announcement">Pengumuman</label></div>
-            <div class="choice"><input id="tpl-event" type="radio" name="template" value="event"><label for="tpl-event">Acara</label></div>
-            <div class="choice"><input id="tpl-newsletter" type="radio" name="template" value="newsletter"><label for="tpl-newsletter">Buletin</label></div>
-            <div class="choice"><input id="tpl-plain" type="radio" name="template" value="plain"><label for="tpl-plain">Polos (tanpa logo dan pita warna)</label></div>
+            <div class="choice"><input id="tpl-announcement" type="radio" name="template" value="announcement" checked><label for="tpl-announcement">Opsi 1</label></div>
+            <div class="choice"><input id="tpl-event" type="radio" name="template" value="event"><label for="tpl-event">Opsi 2</label></div>
+            <div class="choice"><input id="tpl-newsletter" type="radio" name="template" value="newsletter"><label for="tpl-newsletter">Opsi 3</label></div>
+            <div class="choice"><input id="tpl-plain" type="radio" name="template" value="plain"><label for="tpl-plain">Polos</label></div>
           </fieldset>
 
           <div class="field">
             <span id="content-label" class="field-label">Isi email</span>
-            <div id="toolbar" class="toolbar" role="toolbar" aria-label="Format teks" aria-controls="editor">
-              <button type="button" class="btn btn-secondary tool" data-command="bold" aria-pressed="false">Tebal</button>
-              <button type="button" class="btn btn-secondary tool" data-command="italic" aria-pressed="false">Miring</button>
-              <button type="button" class="btn btn-secondary tool" data-command="heading" aria-pressed="false">Judul</button>
-              <button type="button" class="btn btn-secondary tool" data-command="bullets" aria-pressed="false">Daftar poin</button>
-              <button type="button" class="btn btn-secondary tool" data-command="numbers" aria-pressed="false">Daftar nomor</button>
-              <button type="button" class="btn btn-secondary tool" data-command="quote" aria-pressed="false">Kutipan</button>
-              <button type="button" class="btn btn-secondary tool" data-command="link">Tautan</button>
-              <button type="button" class="btn btn-secondary tool" data-command="unlink">Hapus tautan</button>
-              <button type="button" class="btn btn-secondary tool" data-command="undo">Urungkan</button>
-              <button type="button" class="btn btn-secondary tool" data-command="redo">Ulangi</button>
+            <div class="editor-frame">
+              <div class="editor-bar">
+                <label class="visually-hidden" for="block-style">Gaya paragraf</label>
+                <select id="block-style" class="input tool-select" title="Gaya paragraf">
+                  <option value="p">Teks biasa</option>
+                  <option value="h">Judul</option>
+                </select>
+                <div id="toolbar" class="toolbar" role="toolbar" aria-label="Format teks" aria-controls="editor">
+                  <span class="tool-group">
+                  <button type="button" class="btn btn-tertiary tool" data-command="bold" aria-pressed="false" aria-label="Tebal" title="Tebal (Ctrl+B)"><span class="icon icon-bold" aria-hidden="true"></span></button>
+                  <button type="button" class="btn btn-tertiary tool" data-command="italic" aria-pressed="false" aria-label="Miring" title="Miring (Ctrl+I)"><span class="icon icon-italic" aria-hidden="true"></span></button>
+                  </span><span class="tool-group">
+                  <button type="button" class="btn btn-tertiary tool" data-command="bullets" aria-pressed="false" aria-label="Daftar poin" title="Daftar poin"><span class="icon icon-list" aria-hidden="true"></span></button>
+                  <button type="button" class="btn btn-tertiary tool" data-command="numbers" aria-pressed="false" aria-label="Daftar nomor" title="Daftar nomor"><span class="icon icon-list-ordered" aria-hidden="true"></span></button>
+                  <button type="button" class="btn btn-tertiary tool" data-command="quote" aria-pressed="false" aria-label="Kutipan" title="Kutipan"><span class="icon icon-text-quote" aria-hidden="true"></span></button>
+                  </span><span class="tool-group">
+                  <button type="button" class="btn btn-tertiary tool" data-command="link" aria-label="Tautan" title="Tautan"><span class="icon icon-link" aria-hidden="true"></span></button>
+                  <button type="button" class="btn btn-tertiary tool" data-command="unlink" aria-label="Hapus tautan" title="Hapus tautan"><span class="icon icon-unlink" aria-hidden="true"></span></button>
+                  </span><span class="tool-group">
+                  <button type="button" class="btn btn-tertiary tool" data-command="undo" aria-label="Urungkan" title="Urungkan (Ctrl+Z)"><span class="icon icon-undo" aria-hidden="true"></span></button>
+                  <button type="button" class="btn btn-tertiary tool" data-command="redo" aria-label="Ulangi" title="Ulangi (Ctrl+Y)"><span class="icon icon-redo" aria-hidden="true"></span></button>
+                  </span>
+                </div>
+              </div>
+              <div id="editor" class="editor" role="textbox" aria-multiline="true" aria-labelledby="content-label" aria-describedby="attach-note"></div>
             </div>
-            <div id="editor" class="editor" role="textbox" aria-multiline="true" aria-labelledby="content-label" aria-describedby="attach-note"></div>
             <p id="attach-note" class="help attach-note">Blast Mail tidak mendukung lampiran. Unggah file ke Google Drive, atur akses ke 'Siapa saja yang memiliki link', lalu tempel link-nya di sini. Agar lebih rapi, pendekkan dulu dengan <a href="https://s.ppiirlandia.com" target="_blank" rel="noopener noreferrer">Link Pendek</a>.</p>
           </div>
 

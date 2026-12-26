@@ -302,22 +302,90 @@ main.container {
   resize: vertical;
 }
 
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
+/* The editor in one frame, like a word processor: the toolbar on top (the
+   paragraph style box, then icon buttons in groups), the page below. */
+.editor-frame {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
 }
 
-.tool {
+.editor-frame:has(> .editor:focus) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.editor-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-block-end: 1px solid var(--border);
+  border-start-start-radius: var(--radius-control);
+  border-start-end-radius: var(--radius-control);
+  background: var(--surface-alt);
+}
+
+.tool-select {
+  width: auto;
+  min-width: 9rem;
   min-height: 44px;
   padding: 0 var(--space-3);
   font-size: var(--text-small);
 }
 
-.tool[aria-pressed="true"] {
-  background: var(--primary);
-  color: var(--on-primary);
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
 }
+
+.tool-group {
+  display: flex;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+}
+
+.tool-group + .tool-group {
+  border-inline-start: 1px solid var(--border);
+}
+
+.tool {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-width: 1px;
+}
+
+.tool .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.tool:hover {
+  background: var(--surface);
+}
+
+/* On, like Word: a light fill and a clear edge (the state is also read out:
+   aria-pressed). */
+.tool[aria-pressed="true"] {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+/* Toolbar icons (web/icons/, served at /icons/). The paths start with "/":
+   the browser reads a url() inside --icon against ppi.css, where .icon uses
+   it, so "icons/bold.svg" would point at /ui/icons/ and show nothing. */
+.icon-bold { --icon: url("/icons/bold.svg"); }
+.icon-italic { --icon: url("/icons/italic.svg"); }
+.icon-list { --icon: url("/icons/list.svg"); }
+.icon-list-ordered { --icon: url("/icons/list-ordered.svg"); }
+.icon-text-quote { --icon: url("/icons/text-quote.svg"); }
+.icon-link { --icon: url("/icons/link.svg"); }
+.icon-unlink { --icon: url("/icons/unlink.svg"); }
+.icon-undo { --icon: url("/icons/undo-2.svg"); }
+.icon-redo { --icon: url("/icons/redo-2.svg"); }
 
 /* The editor: the content as the email shows it, roughly (the email has
    its own fonts and colours; see the preview). */
@@ -326,17 +394,17 @@ main.container {
   max-height: 70vh;
   overflow-y: auto;
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
+  border-end-start-radius: var(--radius-control);
+  border-end-end-radius: var(--radius-control);
   background: var(--surface);
   color: var(--text);
   line-height: 1.6;
   cursor: text;
 }
 
+/* The frame shows the focus ring (above). */
 .editor:focus {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
+  outline: none;
 }
 
 .editor h2 {

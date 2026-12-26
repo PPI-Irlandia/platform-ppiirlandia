@@ -18,7 +18,7 @@ const files = {
   css: Buffer.from('body{}'),
   js: Buffer.from('console.log(1)'),
 };
-const assets = loadAssets(new URL('../../../../assets/ui/', import.meta.url), new URL('../../../../assets/brand/', import.meta.url));
+const assets = loadAssets(new URL('../../../../assets/ui/', import.meta.url), new URL('../../../../assets/brand/', import.meta.url), new URL('../../web/icons/', import.meta.url));
 
 const PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; frame-src 'self'; "
   + `connect-src 'self' ${SETTINGS.logtoEndpoint}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
