@@ -40,8 +40,9 @@ Rules the script enforces:
   console. Today all five roles list them, so every app tick on the
   dashboard's resource comes from the file: every role has the PDF Tool
   (`app:pdf`), the QR app (`app:qr`), the link shortener (`app:shortlink`)
-  and the link pages (`app:tree`), board also `app:2fauth`, it also
-  `app:it` and `it:panel`, and `alumni-network` only the PDF Tool, the QR
+  and the link pages (`app:tree`), board also `app:2fauth` and Blast Mail
+  (`app:blast`), it also `app:blast`, `app:it` and `it:panel`, and
+  `alumni-network` only the PDF Tool, the QR
   app, the link shortener and the link pages, which IT named for it
   (MEM-08)
   ([access-rules.md](../../platform/docs/access-rules.md)).

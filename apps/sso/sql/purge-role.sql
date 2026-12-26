@@ -29,6 +29,17 @@
 --     email) over 1 day old, daily active user records over 90 days old, and
 --     old tree handles whose 90 days are over (tree.names, once tree.sql
 --     made it; privacy notice v1.8 section 6).
+--   - Blast Mail (schema blast, once blast.sql made it; privacy notice v1.9
+--     section 6), counted with "other":
+--       recipient addresses 30 days after a blast's last sending (or its
+--       start, if nothing was sent): the totals stay on the blast, which
+--       is marked finished (nothing left to send) and addresses deleted;
+--       unsent drafts and their recipients 30 days after the last change;
+--       blasts (subject, content, sender, times, totals) 1 year after
+--       their start;
+--       the daily counts after 30 days.
+--     The stop list (keyed fingerprints, never addresses) is kept: it is
+--     how a person who replied BERHENTI stays off every later list.
 -- Logto never deletes any of these itself. Retention: docs/data-map.md and
 -- the GDPR-07 exception in GUARDRAIL-EXCEPTIONS.md (logs: 30 days; webhook
 -- calls: about 1 day). Logto's console can resend a webhook call only while
@@ -133,11 +144,41 @@ begin
     get diagnostics n = row_count;
     other_deleted := other_deleted + n;
   end if;
+
+  -- Blast Mail (apps/sso/sql/blast.sql, privacy notice v1.9 section 6).
+  if to_regclass('blast.blasts') is not null then
+    -- Blasts first: their recipients go with them (on delete cascade).
+    delete from blast.blasts
+     where status = 'confirmed' and coalesce(started_at, created_at) < now() - interval '1 year';
+    get diagnostics n = row_count;
+    other_deleted := other_deleted + n;
+
+    delete from blast.blasts where status = 'draft' and updated_at < now() - interval '30 days';
+    get diagnostics n = row_count;
+    other_deleted := other_deleted + n;
+
+    -- Addresses 30 days after the last sending. The blast keeps its totals;
+    -- with no address left it can send nothing more, so it is finished.
+    with old as (
+      update blast.blasts
+         set addresses_deleted_at = now(), finished_at = coalesce(finished_at, now())
+       where status = 'confirmed' and addresses_deleted_at is null
+         and coalesce(last_sent_at, started_at) < now() - interval '30 days'
+      returning id
+    )
+    delete from blast.recipients r using old where r.blast_id = old.id;
+    get diagnostics n = row_count;
+    other_deleted := other_deleted + n;
+
+    delete from blast.daily_usage where day < current_date - 30;
+    get diagnostics n = row_count;
+    other_deleted := other_deleted + n;
+  end if;
 end;
 $$;
 
 comment on function ppi.purge_expired() is
-  'PPI Irlandia: deletes webhook call logs (TriggerHook.*) at every run, other logs > 30 days, email codes > 1 day, sessions expired > 1 day, related sign-in records and old tree handles after their 90 days. apps/sso/sql/purge-role.sql';
+  'PPI Irlandia: deletes webhook call logs (TriggerHook.*) at every run, other logs > 30 days, email codes > 1 day, sessions expired > 1 day, related sign-in records, old tree handles after their 90 days, Blast Mail addresses and unsent drafts > 30 days, blasts > 1 year. apps/sso/sql/purge-role.sql';
 
 revoke all on function ppi.purge_expired() from public;
 grant usage on schema ppi to logto_purge;

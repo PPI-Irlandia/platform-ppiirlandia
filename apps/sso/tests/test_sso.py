@@ -1690,6 +1690,88 @@ class SsoTests(unittest.TestCase):
         query("delete from users where id in ('fake-tr-b', 'fake-tr-c'); delete from ppi.it_changes;", user="logto")
         self.assertEqual(query("select count(*) from tree.pages where name like 'fake-tr-%'"), "1")
 
+    def test_48_blast_sql_backup_and_retention(self) -> None:
+        """sql/blast.sql (apps/blast, privacy notice v1.9), then backup-role.sql
+        again, in the documented order; the daily clean-up deletes Blast Mail
+        addresses and unsent drafts after 30 days and blasts after 1 year.
+        The role's own rights are tested with the app (apps/blast/tests/e2e)."""
+        self.assertEqual(query("select to_regclass('blast.blasts') is null"), "t")
+        for i in range(2):  # safe to run again
+            res = psql(sql_file("blast.sql"), user="logto")
+            self.assertIn("Done: the blast tables are ready", res.stdout)
+            if i == 0:
+                self.assertIn("Now run backup-role.sql again", res.stderr)
+                # Test 40 already ran the new purge-role.sql.
+                self.assertNotIn("Now run purge-role.sql again", res.stderr)
+            else:
+                self.assertIn("Role ppi_blast exists; keeping its password.", res.stderr)
+        res = psql(sql_file("backup-role.sql"), user="logto")
+        self.assertIn("the ppi, shortlink, tree and blast schemas", res.stdout)
+        res = psql(sql_file("blast.sql"), user="logto")
+        for step in ("backup-role.sql", "purge-role.sql"):
+            self.assertNotIn(f"Now run {step} again", res.stderr)
+        self.assertEqual(
+            query(
+                "select rolcanlogin::text || rolsuper::text || rolinherit::text || rolcreaterole::text"
+                " || rolcreatedb::text || rolreplication::text || rolbypassrls::text || rolconnlimit"
+                " from pg_roles where rolname = 'ppi_blast'"
+            ),
+            "truefalsefalsefalsefalsefalsefalse3",
+        )
+        # The backup reads every blast table, the stop list too, and changes nothing.
+        self.assertEqual(
+            query("select bool_and(has_table_privilege('ppi_sso_backup', format('blast.%I', tablename), 'select'))::text"
+                  " || bool_or(has_table_privilege('ppi_sso_backup', format('blast.%I', tablename), 'insert, update, delete'))::text"
+                  " from pg_tables where schemaname = 'blast'"),
+            "truefalse",
+        )
+        # The clean-up cannot read the blast tables either; it only runs the function.
+        self.assertEqual(query("select has_table_privilege('logto_purge', 'blast.recipients', 'select')::text"), "false")
+
+        query(
+            """
+            insert into blast.blasts (status, subject, template, content, created_at, updated_at, started_at, last_sent_at,
+                                      total_count, sent_count, waiting_count, sender_name) values
+              ('draft', 'fake-bl old draft', 'plain', '[]', now() - interval '40 days', now() - interval '31 days', null, null, 2, 0, 2, null),
+              ('draft', 'fake-bl new draft', 'plain', '[]', now() - interval '40 days', now() - interval '29 days', null, null, 2, 0, 2, null),
+              ('confirmed', 'fake-bl sent 31 days ago', 'plain', '[]', now() - interval '60 days', now() - interval '60 days',
+               now() - interval '40 days', now() - interval '31 days', 2, 1, 1, 'Fake Sender'),
+              ('confirmed', 'fake-bl sent 29 days ago', 'plain', '[]', now() - interval '60 days', now() - interval '60 days',
+               now() - interval '40 days', now() - interval '29 days', 2, 2, 0, 'Fake Sender'),
+              ('confirmed', 'fake-bl started 31 days ago, nothing sent', 'plain', '[]', now() - interval '60 days', now() - interval '60 days',
+               now() - interval '31 days', null, 2, 0, 2, 'Fake Sender'),
+              ('confirmed', 'fake-bl a year old', 'plain', '[]', now() - interval '400 days', now() - interval '400 days',
+               now() - interval '366 days', now() - interval '366 days', 2, 2, 0, 'Fake Sender');
+            insert into blast.recipients (blast_id, address, fp, status)
+              select b.id, v.a, decode(repeat('ab', 32), 'hex'), 'waiting'
+                from blast.blasts b cross join (values ('one@example.com'), ('two@example.com')) v(a)
+               where b.subject like 'fake-bl %';
+            insert into blast.daily_usage values (current_date - 31, 5), (current_date - 30, 6), (current_date, 7);
+            insert into blast.stop_list (fp, added_at) values (decode(repeat('cd', 32), 'hex'), now() - interval '2 years');
+            """,
+            user="logto",
+        )
+        # 2 blasts, 4 addresses, 1 daily count.
+        self.assertEqual(query("select other_deleted from ppi.purge_expired()", user="logto_purge"), "7")
+        self.assertEqual(
+            query("select string_agg(subject || ' ' || (addresses_deleted_at is not null) || ' ' || (finished_at is not null)"
+                  " || ' ' || sent_count || '/' || total_count || ' ' || (select count(*) from blast.recipients r where r.blast_id = b.id), ','"
+                  " order by id) from blast.blasts b where subject like 'fake-bl %'"),
+            "fake-bl new draft false false 0/2 2,"
+            "fake-bl sent 31 days ago true true 1/2 0,"
+            "fake-bl sent 29 days ago false false 2/2 2,"
+            "fake-bl started 31 days ago, nothing sent true true 0/2 0",
+        )
+        # The totals stay after the addresses are gone, even if counted again.
+        query("select blast.recount(id) from blast.blasts where subject = 'fake-bl sent 31 days ago'", user="logto")
+        self.assertEqual(query("select sent_count || '/' || total_count from blast.blasts where subject = 'fake-bl sent 31 days ago'"), "1/2")
+        self.assertEqual(query("select string_agg(used::text, ',' order by day) from blast.daily_usage"), "6,7")
+        # The stop list is kept (fingerprints only).
+        self.assertEqual(query("select count(*) from blast.stop_list"), "1")
+        self.assertEqual(query("select other_deleted from ppi.purge_expired()", user="logto_purge"), "0")
+
+        query("delete from blast.blasts; delete from blast.daily_usage; delete from blast.stop_list;", user="logto")
+
     # ------------------------------------------------------------ logging --
     def test_50_no_email_or_request_lines_in_logs(self) -> None:
         request(CORE_PORT, f"/sign-in?login_hint={FAKE_EMAIL}", CORE_HOST)
@@ -1907,6 +1989,7 @@ class SsoTests(unittest.TestCase):
         self.assertIn('+ application "PPI QR" (SPA)', out)
         self.assertIn('+ application "PPI Shortlink" (SPA)', out)
         self.assertIn('+ application "PPI PDF" (SPA)', out)
+        self.assertIn('+ application "PPI Blast" (SPA)', out)
         self.assertIn("Not in logto.yaml, left as they are:", out)
         self.assertIn('application "E2E dashboard"', out)
         self.assertIn('+ role "alumni-network"', out)
@@ -2423,12 +2506,13 @@ class SsoTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr[-2000:])
             tables = query(
                 "select format('%I.%I', schemaname, tablename) from pg_tables"
-                " where schemaname in ('public', 'ppi', 'shortlink', 'tree') order by 1"
+                " where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast') order by 1"
             ).splitlines()
             self.assertGreater(len(tables), 40)
             self.assertIn("ppi.members", tables)
             self.assertIn("shortlink.links", tables)
             self.assertIn("tree.pages", tables)
+            self.assertIn("blast.blasts", tables)
             self.assertEqual(
                 res.stdout,
                 "ppi-sso-restore: skipped 2 default privilege entries of Neon's role cloud_admin\n"
@@ -2448,9 +2532,9 @@ class SsoTests(unittest.TestCase):
             rules = (
                 "select string_agg(x, '|' order by x) from ("
                 " select format('%s.%s %s %s', n.nspname, c.relname, c.relrowsecurity, c.relacl) as x"
-                " from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public', 'ppi', 'shortlink', 'tree')"
+                " from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public', 'ppi', 'shortlink', 'tree', 'blast')"
                 " union all select format('%s.%s %s %s %s %s', schemaname, tablename, policyname, permissive, cmd, qual)"
-                " from pg_policies where schemaname in ('public', 'ppi', 'shortlink', 'tree')) t"
+                " from pg_policies where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast')) t"
             )
             for sql in (rows, rules):
                 self.assertEqual(query(sql, db="ppi_restore"), query(sql))
@@ -2467,7 +2551,7 @@ class SsoTests(unittest.TestCase):
             res = docker(*restore_args, check=False, timeout=600, env=restore_env)
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("decryption failed", res.stderr)
-            self.assertEqual(query("select count(*) from pg_tables where schemaname in ('public', 'ppi', 'shortlink', 'tree')", db="ppi_restore"), "0")
+            self.assertEqual(query("select count(*) from pg_tables where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast')", db="ppi_restore"), "0")
 
             # RESTORE_NO_PRIVILEGES=1 leaves out EVERY grant and default
             # privilege, logto's too (then the sql/ role files are run again).
@@ -2481,7 +2565,7 @@ class SsoTests(unittest.TestCase):
             self.assertEqual(default_acls("ppi_restore", "logto"), [])
             self.assertEqual(query(
                 "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace"
-                " where n.nspname in ('public', 'ppi', 'shortlink', 'tree') and c.relacl is not null",
+                " where n.nspname in ('public', 'ppi', 'shortlink', 'tree', 'blast') and c.relacl is not null",
                 db="ppi_restore",
             ), "0")
 

@@ -1,0 +1,139 @@
+# Tests for apps/blast (Blast Mail, blast.ppiirlandia.com). Runs when the
+# app, its workflows, its database SQL, the PPI logos, the design foundation
+# (assets/ui), or the Logto version and settings it is tested against
+# change, and weekly on main so that new vulnerabilities are caught even
+# when nobody changes the app. The tests send only to a fake SMTP server
+# with made-up addresses; nothing reaches Brevo.
+name: blast-ci
+
+on:
+  pull_request:
+    paths:
+      - "apps/blast/**"
+      - "apps/sso/sql/blast.sql"
+      - "assets/brand/**"
+      - "assets/ui/**"
+      - "apps/sso/deploy/**"
+      - "apps/sso/config/logto.yaml"
+      - ".github/workflows/blast-*.yml"
+  schedule:
+    - cron: "23 7 * * 1" # Mondays 07:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blast-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: apps/blast
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Node version from the Dockerfile
+        id: node
+        run: |
+          set -eu
+          version="$(sed -n 's#^FROM docker.io/library/node:\([0-9.]*\)-.*#\1#p' Dockerfile | sort -u)"
+          [ "$(printf '%s\n' "$version" | wc -l)" = 1 ] || { echo "Both stages must use the same Node image"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+      - name: No secrets or build output committed
+        run: |
+          bad="$(git ls-files . | grep -E '(^|/)\.env(\..*)?$|(^|/)__pycache__/|\.pyc$|\.pem$|\.key$|(^|/)node_modules/|(^|/)dist/' | grep -v '\.env\.example$' || true)"
+          if [ -n "$bad" ]; then echo "Remove these files from git:"; echo "$bad"; exit 1; fi
+      - name: Exactly one secret, BLAST_CONFIG, and the deploy keeps the other settings
+        run: |
+          set -eu
+          wf=../../.github/workflows/blast-deploy.yml
+          # The deploy may name Secret Manager only in its one --set-secrets
+          # line, and that line may hold only BLAST_CONFIG.
+          lines="$(grep -n -E -- '--(set|update)-secrets' "$wf" || true)"
+          [ "$(printf '%s\n' "$lines" | grep -c .)" = 1 ] || { echo "blast-deploy.yml must set secrets exactly once"; exit 1; }
+          grep -Eq -- '--set-secrets="?BLAST_CONFIG=\$\{?SECRET_NAME\}?:latest"?' <<< "$lines" \
+            || { echo "blast-deploy.yml may set only BLAST_CONFIG"; exit 1; }
+          # The server only reads the environment variable.
+          if git grep -n -I -i -E 'secretmanager|--set-secrets|--update-secrets' -- server web Dockerfile package.json; then
+            echo "The app's code must not call Secret Manager itself"; exit 1
+          fi
+          # BLAST_APP_ID is set on the service by the admin; replacing all
+          # settings would delete it.
+          if grep -n -E -- '--(set-env-vars|env-vars-file|clear-env-vars|remove-env-vars)' "$wf"; then
+            echo "blast-deploy.yml may only use --update-env-vars"; exit 1
+          fi
+          if grep -Eq '^(BLAST_APP_ID|BLAST_CONFIG):' deploy/env.yaml; then
+            echo "BLAST_APP_ID and BLAST_CONFIG do not belong in deploy/env.yaml"; exit 1
+          fi
+      - name: Shell scripts (shellcheck)
+        run: shellcheck tests/run.sh
+      - name: Install (exact versions, no install scripts)
+        run: npm ci --ignore-scripts --no-fund
+      - name: Known vulnerabilities in packages (high and critical)
+        run: npm audit --audit-level=high
+      - name: Syntax
+        run: |
+          npm run check
+          python -m py_compile tests/e2e/test_blast.py
+      - name: Unit tests
+        run: npm test
+      - name: Page script builds without eval (CSP script-src 'self')
+        run: |
+          npm run build
+          if grep -E -l '\beval\(|new Function\(' dist/*.js; then echo "These page scripts use eval or new Function"; exit 1; fi
+
+  test:
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      # The design checks drive the runner's Chrome with tests/e2e/screens.mjs.
+      - name: Node version from the Dockerfile
+        id: node
+        run: |
+          set -eu
+          version="$(sed -n 's#^FROM docker.io/library/node:\([0-9.]*\)-.*#\1#p' Dockerfile | sort -u)"
+          [ "$(printf '%s\n' "$version" | wc -l)" = 1 ] || { echo "Both stages must use the same Node image"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+      - name: End-to-end tests with Logto, PostgreSQL and a fake SMTP server (fake data only)
+        env:
+          SCREENSHOTS: ${{ runner.temp }}/design-screenshots
+        run: sh tests/run.sh
+      - name: Keep the design screenshots (every screen, 360/768/1280 px, light and dark)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: design-screenshots-blast
+          path: ${{ runner.temp }}/design-screenshots
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Scan the blast image (fixable high and critical)
+        if: ${{ !cancelled() }}
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ppi-blast:ci
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table

@@ -13,6 +13,7 @@ CI only runs when files in its folder change.
 | Link shortener (short links for members) | [apps/shortlink](apps/shortlink) | https://s.ppiirlandia.com |
 | Tree (members' and PPI's public link pages) | [apps/tree](apps/tree) | https://tree.ppiirlandia.com |
 | PDF Tool (merge, split and edit PDFs in the browser) | [apps/pdf](apps/pdf) | https://pdf.ppiirlandia.com |
+| Blast Mail (announcements by email, board and IT only) | [apps/blast](apps/blast) | https://blast.ppiirlandia.com |
 
 Deployments happen only after a human merges to `main`: one `release` run
 per merge deploys only the apps whose service files changed (never for

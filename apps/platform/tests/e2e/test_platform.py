@@ -618,7 +618,7 @@ class PlatformTests(unittest.TestCase):
         self.assertIn(f"connect-src 'self' {ENDPOINT}", headers["content-security-policy"])
         status, _, body = web("/config.json")
         self.assertEqual(json.loads(body), {"endpoint": ENDPOINT, "appId": S.spa_id, "accountAppId": S.akun_id,
-                                            "resource": S.resource, "scopes": ["app:2fauth", "app:it", "app:pdf", "app:qr", "app:shortlink", "app:tree"]})
+                                            "resource": S.resource, "scopes": ["app:2fauth", "app:blast", "app:it", "app:pdf", "app:qr", "app:shortlink", "app:tree"]})
         status, headers, body = web("/app.js")
         self.assertEqual(status, 200)
         self.assertGreater(len(body), 10_000)
@@ -631,7 +631,7 @@ class PlatformTests(unittest.TestCase):
         status, _, body = web("/akun.js")
         self.assertEqual(status, 200)
         self.assertGreater(len(body), 10_000)
-        for icon in ("2fauth", "shortlink", "tree", "pdf"):
+        for icon in ("2fauth", "shortlink", "tree", "pdf", "blast"):
             status, _, _ = web(f"/icons/{icon}.svg")
             self.assertEqual(status, 200, icon)
         # The PPI logo files reach the image through the "brand" build context.
