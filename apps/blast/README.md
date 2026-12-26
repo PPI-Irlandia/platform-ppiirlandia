@@ -47,8 +47,9 @@ pengurus ──sign in (PKCE)──> sso.ppiirlandia.com (Logto)
   `https://`, `http://` or `mailto:`.
 - **No attachments.** The note under the editor tells senders to share a
   Google Drive link (shortened with Link Pendek, `s.ppiirlandia.com`).
-- **Templates:** "Template PPI" (Pengumuman, Acara, Buletin: the official
-  logo as a PNG and the template's colour band) or "Polos" (text only).
+- **Templates:** "Template PPI" (Opsi 1, Opsi 2, Opsi 3: the official logo
+  as a PNG and "Perhimpunan Pelajar Indonesia di Republik Irlandia" on the
+  option's colour band: teal, olive or soft gold) or "Polos" (text only).
   Email-safe HTML (tables, inline styles, 600 px wide, readable at 360 px),
   a dark version for clients that follow the device setting, and a
   plain-text version. Every email has the approved footer: why the person

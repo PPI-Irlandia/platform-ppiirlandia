@@ -25,11 +25,14 @@ export const FOOTER = Object.freeze({
   privacyLink: 'Pemberitahuan Privasi',
 });
 
-/** The templates' banner: a label, its colours (design-guideline.md, banners). */
+/** The banner text, the same in every Template PPI (IT lead, #blastmail, 26 Dec 2026). */
+export const BANNER_NAME = 'Perhimpunan Pelajar Indonesia di Republik Irlandia';
+
+/** The templates' banner colours (design-guideline.md 3.4, banners): Opsi 1 = Info, Opsi 2 = Event, Opsi 3 = Report. */
 export const TEMPLATE_LOOK = Object.freeze({
-  announcement: { label: 'Pengumuman', bg: '#1C3A42', text: '#D9ECF2', edge: null },
-  event: { label: 'Acara', bg: '#344A00', text: '#E8F0D7', edge: null },
-  newsletter: { label: 'Buletin', bg: '#E5C160', text: '#453000', edge: '#C28700' },
+  announcement: { label: BANNER_NAME, bg: '#1C3A42', text: '#D9ECF2', edge: null },
+  event: { label: BANNER_NAME, bg: '#344A00', text: '#E8F0D7', edge: null },
+  newsletter: { label: BANNER_NAME, bg: '#E5C160', text: '#453000', edge: '#C28700' },
   plain: null,
 });
 
@@ -121,7 +124,7 @@ export function renderEmail({ subject, template, blocks, publicUrl }, { forceDar
     ? `<tr><td style="background:${look.bg};${look.edge ? `border-bottom:8px solid ${look.edge};` : ''}padding:20px 32px" class="pad">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
 <td style="padding:0 16px 0 0;vertical-align:middle"><img src="${escapeHtml(logoUrl)}" width="38" height="56" alt="PPI Irlandia" style="display:block;width:38px;height:56px;border:0"></td>
-<td style="vertical-align:middle;font-family:'Courier Prime','Courier New',monospace;font-size:14px;line-height:1.4;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:${look.text}">${escapeHtml(look.label)}</td>
+<td style="vertical-align:middle;font-family:'Courier Prime','Courier New',monospace;font-size:14px;line-height:1.4;font-weight:700;color:${look.text}">${escapeHtml(look.label)}</td>
 </tr></table></td></tr>`
     : '';
 

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { checkBlocks } from '../../web/blocks.js';
-import { EMAIL_LOGO_PATH, escapeHtml, FOOTER, PRIVACY_URL, renderEmail, renderText, TEMPLATE_LOOK } from '../../server/email.js';
+import { BANNER_NAME, EMAIL_LOGO_PATH, escapeHtml, FOOTER, PRIVACY_URL, renderEmail, renderText, TEMPLATE_LOOK } from '../../server/email.js';
 
 const publicUrl = 'https://blast.ppiirlandia.com';
 const blocks = checkBlocks([
@@ -57,14 +57,17 @@ test('no tracking: the only image is the logo from this app; no pixels, no redir
 });
 
 test('the banners use the guideline\'s colours; the page is cream with brown text', () => {
-  assert.deepEqual(TEMPLATE_LOOK.announcement, { label: 'Pengumuman', bg: '#1C3A42', text: '#D9ECF2', edge: null });
-  assert.deepEqual(TEMPLATE_LOOK.event, { label: 'Acara', bg: '#344A00', text: '#E8F0D7', edge: null });
-  assert.deepEqual(TEMPLATE_LOOK.newsletter, { label: 'Buletin', bg: '#E5C160', text: '#453000', edge: '#C28700' });
+  const name = 'Perhimpunan Pelajar Indonesia di Republik Irlandia';
+  assert.equal(BANNER_NAME, name);
+  assert.deepEqual(TEMPLATE_LOOK.announcement, { label: name, bg: '#1C3A42', text: '#D9ECF2', edge: null });
+  assert.deepEqual(TEMPLATE_LOOK.event, { label: name, bg: '#344A00', text: '#E8F0D7', edge: null });
+  assert.deepEqual(TEMPLATE_LOOK.newsletter, { label: name, bg: '#E5C160', text: '#453000', edge: '#C28700' });
   assert.equal(TEMPLATE_LOOK.plain, null);
   const { html } = renderEmail({ subject: 'S', template: 'event', blocks, publicUrl });
   assert.match(html, /<body class="bg" style="margin:0;padding:0;background:#FFEFE0">/);
   assert.match(html, /background:#FFFAF5;border:1px solid #DBAA79/);
-  assert.match(html, />Acara<\/td>/);
+  assert.match(html, />Perhimpunan Pelajar Indonesia di Republik Irlandia<\/td>/);
+  assert.doesNotMatch(html, /text-transform:uppercase/, 'the name shows as written');
   const colours = new Set(html.match(/#[0-9A-F]{6}\b/gi).map((c) => c.toUpperCase()));
   const palette = ['#FFEFE0', '#FFFAF5', '#453000', '#C28700', '#DBAA79', '#1F1D15', '#2C2A1F', '#626D47', '#344A00', '#E8F0D7'];
   for (const colour of colours) assert.ok(palette.includes(colour), colour);
