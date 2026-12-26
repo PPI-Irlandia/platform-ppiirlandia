@@ -354,7 +354,11 @@ test('every button is a .btn with one of the guideline\'s styles', () => {
   for (const [, name] of html.matchAll(/class="icon icon-([a-z-]+)"/g)) {
     assert.ok(appCss.includes(`.icon-${name} {`) || ppiCss.includes(`.icon-${name} {`), name);
   }
-  for (const [, file] of appCss.matchAll(/url\("icons\/([a-z0-9-]+)\.svg"\)/g)) assert.ok(TOOL_ICONS.includes(file), file);
+  // A url() in --icon is read against ppi.css (where .icon uses it), so the
+  // toolbar's icons need a path from the root: /icons/<name>.svg.
+  const iconUrls = [...appCss.matchAll(/--icon: url\("([^"]*)"\)/g)].map((m) => m[1]);
+  assert.equal(iconUrls.length, TOOL_ICONS.length);
+  for (const url of iconUrls) assert.ok(TOOL_ICONS.some((file) => url === `/icons/${file}.svg`), url);
   assert.ok(html.includes('<label class="visually-hidden" for="block-style">Gaya paragraf</label>'));
   assert.ok(html.includes('<option value="p">Teks biasa</option>'));
   assert.ok(html.includes('<option value="h">Judul</option>'));
