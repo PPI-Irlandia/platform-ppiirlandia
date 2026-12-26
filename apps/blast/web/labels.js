@@ -1,9 +1,9 @@
 // Every word the Blast Mail page shows (Bahasa Indonesia). Decided by the IT
 // lead in task #blastmail (26 Dec 2026): the app name, the note under the
-// editor about attachments, "Terkirim = diterima server SMTP Brevo…", the
-// consent tick box and "Kuota hari ini habis, lanjutkan besok". The rest are
-// drafts for approval in the pull request; change them only with a new
-// approval. MESSAGES reuses the platform's approved texts
+// editor about attachments, "Terkirim = diterima server pengirim…", the
+// consent tick box and "Kuota hari ini habis, lanjutkan besok". The rest were
+// approved in the pull request (26 Dec 2026); change any of them only with a
+// new approval. MESSAGES reuses the platform's approved texts
 // (apps/platform/web/common.js) for sign-in and errors.
 
 export const TEXTS = Object.freeze({
@@ -100,7 +100,7 @@ export const TEXTS = Object.freeze({
   // Progress.
   progressTitle: 'Pengiriman',
   // Decided text (task #blastmail).
-  sentMeans: 'Terkirim = diterima server SMTP Brevo, belum tentu sampai di kotak masuk',
+  sentMeans: 'Terkirim = diterima server pengirim, namun belum tentu sampai di kotak masuk',
   percent: (p) => `${p}% selesai`,
   countSent: 'Terkirim',
   countFailed: 'Gagal',

@@ -20,7 +20,7 @@ pengurus ──sign in (PKCE)──> sso.ppiirlandia.com (Logto)
 ```
 
 - **Sent means accepted by Brevo's SMTP server.** The page says so:
-  "Terkirim = diterima server SMTP Brevo, belum tentu sampai di kotak
+  "Terkirim = diterima server pengirim, namun belum tentu sampai di kotak
   masuk". The app never learns whether an email arrived, was opened or was
   clicked.
 - **Never twice to one person in a blast.** Each address is in a blast once

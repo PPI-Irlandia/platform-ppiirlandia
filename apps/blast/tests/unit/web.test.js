@@ -30,7 +30,7 @@ test('every error code the server can answer has its own message', () => {
 
 test('"sent" means accepted by the SMTP server, and the page says so', () => {
   const all = JSON.stringify(TEXTS);
-  assert.equal(TEXTS.sentMeans, 'Terkirim = diterima server SMTP Brevo, belum tentu sampai di kotak masuk');
+  assert.equal(TEXTS.sentMeans, 'Terkirim = diterima server pengirim, namun belum tentu sampai di kotak masuk');
   assert.equal(ERRORS.quota, 'Kuota hari ini habis, lanjutkan besok');
 });
 
