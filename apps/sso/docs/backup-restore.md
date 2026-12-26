@@ -135,7 +135,12 @@ key, so the IT lead does it, on a trusted computer with docker.
 2. In the Neon console, project `ppi-ie-sso`: Branches > Create branch from
    the production branch, named `restore-test-YYYYMMDD`. On that branch:
    Databases > New database `logto_restore`, owner `logto`. The branch has
-   the same roles as production, so the grants restore as they were.
+   the same roles as production, so every grant and `logto`'s own default
+   privileges restore as they were. The only thing left out: the default
+   privileges of Neon's own role `cloud_admin` (2 on production, for tables
+   and sequences in `public`). They belong to Neon, not to the SSO, and
+   `logto` may not change them ("permission denied to change default
+   privileges"), so the script skips exactly those and prints how many.
 3. In the repository folder, with the backup file and the age key file
    (`sso-backup.agekey`) in the current folder:
 
@@ -152,11 +157,21 @@ key, so the IT lead does it, on a trusted computer with docker.
    `logto_restore` on the new branch (Neon console > Connect, that branch and
    database). The decrypted copy exists only in the container's memory
    (`/tmp` is a RAM disk) and is gone when it ends. It restores in one
-   transaction (all or nothing) and prints
-   `ppi-sso-restore: restore finished (N tables)`.
+   transaction (all or nothing) and prints:
+
+   ```text
+   ppi-sso-restore: skipped 2 default privilege entries of Neon's role cloud_admin
+   ppi-sso-restore: restore finished (N tables)
+   ```
 
    Restoring into a new Neon project or a server without the SSO roles: add
-   `-e RESTORE_NO_PRIVILEGES=1`, then run the role files in `sql/` again.
+   `-e RESTORE_NO_PRIVILEGES=1`. This skips **all** grants and default
+   privileges, not only Neon's: the roles that the `sql/` files set up (for
+   example the backup, purge, lifecycle and IT panel roles) have no rights
+   on the restored tables. So run the
+   role files in `sql/` again afterwards, in the order of
+   [setup.md](setup.md) steps 8 to 8f, before any service or job uses the
+   database.
 4. Delete the downloaded file. Keep the age key file offline as before.
 
 For a real recovery, the IT lead and the admin session decide together:
@@ -205,10 +220,13 @@ that changes the database:
   the job against the test database. It refuses the `logto` role (can change
   data), a classic age key, and the role without BYPASSRLS. The file is age
   with an `mlkem768x25519` recipient and no readable data, and the output is
-  only the name and size. It restores into a new database and compares every
-  row of every table, the row-level security rules and the grants with the
-  original. A second restore into the same database, and a wrong key, are
-  refused.
+  only the name and size. The test database has a `cloud_admin` role with 2
+  default privileges, as on Neon, which `logto` may not change. It restores
+  as `logto` into a new database, checks that exactly those 2 were skipped,
+  and compares every row of every table, the row-level security rules, the
+  grants and `logto`'s default privileges with the original. A second
+  restore into the same database, and a wrong key, are refused. With
+  `RESTORE_NO_PRIVILEGES=1` no grant or default privilege is restored.
 - The backup image is scanned for fixable high and critical
   vulnerabilities (SEC-15).
 
