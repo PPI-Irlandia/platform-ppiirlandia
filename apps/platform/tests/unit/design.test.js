@@ -397,3 +397,25 @@ function checkLoader(css, selector, served) {
 test('loading: the 10 logos take turns in the middle of the dashboard and the account pages', () => {
   checkLoader(appCss, '#status[data-kind="loading"]', (colour) => BRAND_FILES.includes(`ppi-8bit-${colour}`));
 });
+
+// ------------------------------------------------- slow sign-in (#fixing) --
+test('a slow sign-in: the loader with a second line from 10 s, then "Coba lagi"', async () => {
+  const page = (name) => read(new URL(`../../web/${name}`, import.meta.url));
+  const { WAKING_UP_LONG } = await import('../../web/common.js');
+  assert.equal(WAKING_UP_LONG, 'Ini bisa memakan waktu sampai 1 menit.');
+  for (const name of ['index.html', 'akun.html']) {
+    assert.ok(page(name).includes('<button id="retry" type="button" class="btn" hidden>Coba lagi</button>'), name);
+  }
+  const common = page('common.js');
+  assert.ok(common.includes("setStatus(WAKING_UP, stage === 'long' ? WAKING_UP_LONG : '');"));
+  assert.ok(common.includes("line.className = 'wait-more';"));
+  assert.ok(common.includes('line.textContent = more;'), 'text, never HTML');
+  const main = page('main.js');
+  const akun = page('akun.js');
+  assert.ok(main.includes('showWaiting(stage);'), 'dashboard');
+  assert.ok(akun.includes('onWait: showWaiting,'), 'account pages');
+  for (const [name, src] of [['main.js', main], ['akun.js', akun]]) {
+    assert.ok(src.includes("byId('retry').addEventListener('click', () => {\n    signIn.start().catch(signInError);"), `${name}: Coba lagi signs in again`);
+    assert.ok(src.includes('signInUnavailable(error)'), `${name}: SignInUnavailable`);
+  }
+});

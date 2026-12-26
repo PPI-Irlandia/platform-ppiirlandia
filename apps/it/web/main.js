@@ -27,7 +27,7 @@ import {
   resultText, roleLabel, rolesText, selectedText, shortLink, statusLabel, tabText, treeLogText, treePage, typeLabel,
   unhideConfirm, unreserveConfirm, valueText,
 } from './labels.js';
-import { clientConfig, createSignIn, sessionEnded } from './signin.js';
+import { clientConfig, createSignIn, sessionEnded, signInUnavailable } from './signin.js';
 
 const ACR_MFA = 'urn:logto:acr:mfa';
 const SCOPES = ['it:panel'];
@@ -112,6 +112,12 @@ function signIn(again = false) {
   return session.start(again ? { prompt: ['login', 'consent'] } : {});
 }
 
+/** Logto still not ready after 90 s (SignInUnavailable): "tidak tersedia"
+ * with "Coba lagi". Another error: the gate error, as before. */
+function signInError(error) {
+  showGate(signInUnavailable(error) ? 'unavailable' : 'error');
+}
+
 /** To Logto at once ("Memuat…"). After a sign-in in this tab that did not
  * get in less than a minute ago: the gate `kind` with its button. */
 async function goSignIn(kind) {
@@ -120,8 +126,8 @@ async function goSignIn(kind) {
   try {
     if (await session.auto()) return;
     showGate(kind);
-  } catch {
-    showGate('error');
+  } catch (error) {
+    signInError(error);
   }
 }
 
@@ -145,20 +151,28 @@ async function api(path, body) {
 
 // ---------------------------------------------------------------- gate ---
 
-function showGate(kind) {
+/** Logto is slow to answer (a cold start, about 48 s): 'waking' shows the
+ * logo loader with "Sedang dimulai…", and `more` (from 10 s) a second line.
+ * 'unavailable': Logto did not answer within 90 s, with "Coba lagi". */
+function showGate(kind, { more = '' } = {}) {
   byId('panel').hidden = true;
   const gate = byId('gate');
   gate.hidden = false;
   const parts = [];
   if (kind === 'loading') parts.push(h('p', { role: 'status', 'data-kind': 'loading' }, MESSAGES.loading));
-  if (kind === 'signedOut') parts.push(h('button', { type: 'button', class: 'btn', onclick: () => signIn().catch(() => showGate('error')) }, MESSAGES.signIn));
+  if (kind === 'waking') parts.push(h('p', { role: 'status', 'data-kind': 'loading' }, MESSAGES.wakingUp, more ? h('span', { class: 'wait-more' }, more) : null));
+  if (kind === 'unavailable') {
+    parts.push(h('p', { class: 'notice error', role: 'alert' }, MESSAGES.unavailable));
+    parts.push(h('button', { type: 'button', class: 'btn', onclick: () => signIn().catch(signInError) }, MESSAGES.tryAgain));
+  }
+  if (kind === 'signedOut') parts.push(h('button', { type: 'button', class: 'btn', onclick: () => signIn().catch(signInError) }, MESSAGES.signIn));
   if (kind === 'sessionEnded') {
     parts.push(h('p', { role: 'status' }, MESSAGES.sessionEnded));
-    parts.push(h('button', { type: 'button', class: 'btn', onclick: () => signIn().catch(() => showGate('error')) }, MESSAGES.signIn));
+    parts.push(h('button', { type: 'button', class: 'btn', onclick: () => signIn().catch(signInError) }, MESSAGES.signIn));
   }
   if (kind === 'mfa') {
     parts.push(h('p', { role: 'status' }, MESSAGES.mfa));
-    parts.push(h('button', { type: 'button', class: 'btn', onclick: () => signIn(true).catch(() => showGate('error')) }, MESSAGES.signInAgain));
+    parts.push(h('button', { type: 'button', class: 'btn', onclick: () => signIn(true).catch(signInError) }, MESSAGES.signInAgain));
     parts.push(h('p', { class: 'muted' }, MESSAGES.lostPhone));
   }
   if (kind === 'denied') {
@@ -180,7 +194,12 @@ async function stopOn(error) {
     // before "Akses ditolak", in case Logto left it out of the grant.
     if (error.kind === 'denied') {
       showGate('loading');
-      if (await session.retry().catch(() => false)) return true;
+      const retried = await session.retry().catch((retryError) => retryError);
+      if (retried === true) return true;
+      if (signInUnavailable(retried)) {
+        showGate('unavailable');
+        return true;
+      }
     }
     showGate(error.kind);
     return true;
@@ -861,6 +880,7 @@ async function main() {
     scopes: SCOPES,
     callbackPath: '/callback',
     extraParams: { acr_values: ACR_MFA },
+    onWait: (stage) => showGate('waking', { more: stage === 'long' ? MESSAGES.wakingUpLong : '' }),
   });
   const home = `${window.location.origin}/`;
   const signOut = byId('sign-out');
@@ -873,9 +893,9 @@ async function main() {
   if (window.location.pathname === '/callback') {
     try {
       await session.callback();
-    } catch {
+    } catch (error) {
       window.history.replaceState(null, '', '/');
-      showGate('error');
+      signInError(error);
     }
     return;
   }

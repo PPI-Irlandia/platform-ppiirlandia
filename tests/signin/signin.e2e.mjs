@@ -13,6 +13,10 @@
 //      account pages at 360, 768 and 1280 px in light and dark, following the
 //      device, then the theme button remembering the choice. Screenshots go
 //      to $SCREENSHOTS (the CI run keeps them).
+//   H  A sleeping Logto (a cold start): Chrome holds or refuses Logto's
+//      requests for one tab. The logo loader from 2 s, a second line from
+//      10 s that stays until the browser has left, retries after "no answer"
+//      and 503, and "Coba lagi" after 90 s.
 //
 // Needs docker, Chrome and yq (or Python with PyYAML). Run through
 // tests/signin/run.sh, which builds the three app images first.
@@ -883,5 +887,101 @@ test('G: design: the QR app and the IT panel at 360/768/1280 px in both themes',
   } finally {
     for (const p of people) await p.close();
     await mgmt('DELETE', `/users/${norole.id}`).catch(() => {});
+  }
+});
+
+// ------------------------------------------------------- a sleeping Logto --
+// The SSO sleeps and starts on demand (a cold start takes about 48 s). Each
+// tab plays a slow or failing Logto in front of the real one (Tab.slowSso).
+
+const WAIT = QR_MESSAGES; // the same words in every app (apps/blast tests check it)
+/** The status line with the logo loader: its words, its second line, and
+ * whether the 8-bit logos show (null when hidden or not there). */
+const loader = (selector) => `(() => {
+  const el = document.querySelector(${js(selector)});
+  if (!el || el.closest('[hidden]')) return null;
+  const more = el.querySelector('.wait-more');
+  return {
+    text: el.firstChild ? el.firstChild.textContent : '',
+    more: more ? more.textContent : '',
+    logos: getComputedStyle(el, '::before').backgroundImage.includes('ppi-8bit'),
+  };
+})()`;
+const LOADERS = { platform: '#status', qr: '#gate > p[role="status"]', it: '#gate > p[data-kind="loading"]' };
+const says = (selector, field, text) => `(${loader(selector)} || {}).${field} === ${js(text)}`;
+const LOGTO_PAGE = `${onLogtoSignIn} && document.readyState === 'complete'`;
+
+test('H: a sleeping Logto: the loader from 2 s, a second line from 10 s, retries, and "Coba lagi" after 90 s', { timeout: 15 * 60_000 }, async (t) => {
+  await createQrPermission();
+  const people = [];
+  const person = async () => { const p = await S.browser.person(); people.push(p); return p; };
+  const slow = (rules) => ({ before: (tab) => tab.slowSso(SSO, rules) });
+  try {
+    await t.test('Logto answers in 5 s: automatic sign-in, the "Masuk" button and the account pages', async () => {
+      for (const page of ['/', '/akun/']) {
+        const started = Date.now();
+        const tab = await (await person()).open(`${PLATFORM}${page}`, slow({ discovery: () => ({ ms: 5_000 }) }));
+        await tab.waitFor(says(LOADERS.platform, 'text', WAIT.wakingUp), `${page}: the loader`, 6_000);
+        assert.ok(Date.now() - started >= 1_500, `${page}: not before 2 s`);
+        assert.deepEqual(await tab.eval(loader(LOADERS.platform)), { text: WAIT.wakingUp, more: '', logos: true }, page);
+        await tab.waitFor(LOGTO_PAGE, `${page}: Logto sign-in page`, 30_000);
+        assert.equal(tab.ssoHits.discovery, 1, `${page}: no retry needed`);
+        if (page !== '/') continue;
+
+        // Back in the dashboard within a minute: its button, no loop. A click
+        // on "Masuk" with Logto still slow: the same loader.
+        await tab.eval('history.back(), true');
+        await tab.waitFor(`${at(PLATFORM, '/')} && ${visible('sign-in')}`, 'the sign-in button', 30_000);
+        tab.ssoRules.discovery = () => ({ ms: 5_000 });
+        const clicked = Date.now();
+        await tab.eval("document.getElementById('sign-in').click(), true");
+        await tab.waitFor(`${says(LOADERS.platform, 'text', WAIT.wakingUp)} && !${visible('sign-in')}`, 'the loader after "Masuk"', 6_000);
+        assert.ok(Date.now() - clicked >= 1_500, 'not before 2 s');
+        await tab.waitFor(LOGTO_PAGE, 'Logto sign-in page after "Masuk"', 30_000);
+      }
+    });
+
+    await t.test('15 s in all: the signs stay after signIn() while Logto\'s page is slow to come', async () => {
+      const started = Date.now();
+      const tab = await (await person()).open(`${PLATFORM}/`, slow({ discovery: () => ({ ms: 5_000 }), auth: () => ({ ms: 10_000 }) }));
+      await tab.waitFor(says(LOADERS.platform, 'text', WAIT.wakingUp), 'the loader', 6_000);
+      await tab.waitFor(says(LOADERS.platform, 'more', WAIT.wakingUpLong), 'the second line', 14_000);
+      assert.ok(Date.now() - started >= 9_500, 'the second line not before 10 s');
+      assert.equal(tab.ssoHits.auth, 1, 'signIn() was done: the browser was already on its way to Logto');
+      assert.equal(await tab.eval('location.origin'), PLATFORM, 'still the old page, with the signs');
+      await tab.waitFor(LOGTO_PAGE, 'Logto sign-in page', 30_000);
+    });
+
+    await t.test('no answer, then 503, then Logto works: the QR app and its /callback page try again', async () => {
+      const tab = await (await person()).open(`${QR}/`, slow({
+        discovery: (n) => (n === 0 ? { answer: 'refused' } : n === 1 ? { answer: 'unavailable' } : {}),
+        token: (n) => (n === 0 ? { ms: 3_000, answer: 'unavailable' } : {}),
+      }));
+      await tab.waitFor(says(LOADERS.qr, 'text', WAIT.wakingUp), 'the loader', 6_000);
+      assert.equal((await tab.eval(loader(LOADERS.qr))).logos, true, 'the 8-bit logos');
+      await signInOnLogto(tab, 'studentB');
+      assert.equal(tab.ssoHits.discovery, 3, 'tried again after no answer and after 503');
+      await tab.waitFor(`${at(QR, '/callback')} && ${says(LOADERS.qr, 'text', WAIT.wakingUp)}`, 'the loader on /callback', 15_000);
+      assert.equal(await tab.waitFor(QR_STATE, 'QR app', 30_000), 'app');
+      assert.equal(tab.ssoHits.token, 2, 'the code was exchanged again after the 503');
+    });
+
+    await t.test('never ready: "tidak tersedia" with "Coba lagi" after 90 s, then the IT panel signs in', async () => {
+      const started = Date.now();
+      const tab = await (await person()).open(`${IT}/`, slow({ discovery: () => ({ answer: 'unavailable' }) }));
+      await tab.waitFor(says(LOADERS.it, 'text', IT_MESSAGES.wakingUp), 'the loader', 6_000);
+      await tab.waitFor(says(LOADERS.it, 'more', IT_MESSAGES.wakingUpLong), 'the second line', 14_000);
+      const retry = `[...document.querySelectorAll('#gate button')].find((b) => b.textContent === ${js(IT_MESSAGES.tryAgain)})`;
+      await tab.waitFor(`${shows('gate', IT_MESSAGES.unavailable)} && !!${retry}`, '"tidak tersedia" with "Coba lagi"', 100_000);
+      const waited = Date.now() - started;
+      assert.ok(waited >= 85_000, `gave up after ${waited} ms, not before 90 s`);
+      assert.ok(tab.ssoHits.discovery >= 20, `tried every 3 s (${tab.ssoHits.discovery} tries)`);
+      assert.equal(await tab.eval("document.querySelector('#gate [role=\"alert\"]') !== null"), true, 'an alert for screen readers');
+      tab.ssoRules.discovery = () => ({});
+      await tab.eval(`${retry}.click(), true`);
+      await tab.waitFor(LOGTO_PAGE, 'Logto sign-in page after "Coba lagi"', 30_000);
+    });
+  } finally {
+    for (const p of people) await p.close();
   }
 });

@@ -407,3 +407,13 @@ test('loading: the 10 logos take turns in the middle of the page, without the ga
   assert.ok(html.includes('<section id="gate" class="gate"><p role="status" data-kind="loading">Memuat…</p></section>'));
   assert.ok(mainJs.includes("if (kind === 'loading') parts.push(h('p', { role: 'status', 'data-kind': 'loading' }, MESSAGES.loading));"));
 });
+
+// ------------------------------------------------- slow sign-in (#fixing) --
+test('a slow sign-in: the loader with a second line from 10 s, then "Coba lagi"', () => {
+  assert.ok(mainJs.includes("onWait: (stage) => showGate('waking', { more: stage === 'long' ? MESSAGES.wakingUpLong : '' }),"));
+  assert.ok(mainJs.includes("if (kind === 'waking') parts.push(h('p', { role: 'status', 'data-kind': 'loading' }, MESSAGES.wakingUp, more ? h('span', { class: 'wait-more' }, more) : null));"));
+  assert.ok(mainJs.includes("parts.push(h('p', { class: 'notice error', role: 'alert' }, MESSAGES.unavailable));"));
+  assert.ok(mainJs.includes("onclick: () => signIn().catch(signInError) }, MESSAGES.tryAgain)"));
+  assert.ok(mainJs.includes("showGate(signInUnavailable(error) ? 'unavailable' : 'error');"));
+  assert.ok(!mainJs.includes(".catch(() => showGate('error'))) }"), 'every sign-in button handles a sleeping Logto');
+});

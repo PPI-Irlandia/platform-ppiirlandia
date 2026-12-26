@@ -28,10 +28,10 @@
 
 import LogtoClient from '@logto/browser';
 
-import { clientConfig, createSignIn, sessionEnded } from './signin.js';
+import { clientConfig, createSignIn, sessionEnded, signInUnavailable } from './signin.js';
 
 import {
-  MESSAGES, byId, fetchWhileWaking, loadConfig, setStatus, showInfoBar, wakingUpWhile,
+  MESSAGES, byId, fetchWhileWaking, loadConfig, setStatus, showInfoBar, showUnavailable, showWaiting, wakingUpWhile,
 } from './common.js';
 import {
   ACCOUNT_SCOPES_KEY, ACCOUNT_SIGNIN_KEY, COUNTIES, NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY,
@@ -487,16 +487,26 @@ async function main() {
   }));
   const signIn = createSignIn({
     client, key: ACCOUNT_SIGNIN_KEY, scopesKey: ACCOUNT_SCOPES_KEY, scopes: ACCOUNT_SCOPES, callbackPath: CALLBACK_PATH,
+    onWait: showWaiting,
+  });
+  // Logto still not ready after 90 s: "tidak tersedia" with "Coba lagi".
+  const signInError = (error) => {
+    if (signInUnavailable(error)) showUnavailable();
+    else setStatus(MESSAGES.unreachable);
+  };
+  byId('retry').addEventListener('click', () => {
+    signIn.start().catch(signInError);
   });
   const { origin, pathname } = window.location;
 
   if (pathname === CALLBACK_PATH) {
     try {
       await signIn.callback({ fallback: B1_PATH, allowed: (path) => path === B1_PATH || path === SETTINGS_PATH });
-    } catch {
+    } catch (error) {
       // Remove the one-time code from the address bar and history.
       window.history.replaceState(null, '', B1_PATH);
-      setStatus(MESSAGES.signInFailed);
+      if (signInUnavailable(error)) showUnavailable();
+      else setStatus(MESSAGES.signInFailed);
     }
     return;
   }
@@ -510,8 +520,8 @@ async function main() {
     try {
       if (await signIn.auto()) return;
       setStatus(message);
-    } catch {
-      setStatus(MESSAGES.unreachable);
+    } catch (error) {
+      signInError(error);
     }
   };
   // Signed in before these scopes were asked for (Logto only gives the

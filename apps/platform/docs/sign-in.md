@@ -26,6 +26,11 @@ Logto.
 - **A sign-in that cannot finish never loops:** a tab goes to Logto on its
   own at most once a minute. Within that minute the page shows its existing
   message and the sign-in button.
+- **Logto asleep (a cold start, about 48 s):** if Logto has not answered
+  after 2 s, the page shows the 8-bit logo loader with "Sedang dimulai, mohon
+  tunggu sebentar…", and after 10 s a second line, "Ini bisa memakan waktu
+  sampai 1 menit." The same for the automatic sign-in, the sign-in button
+  and the `/callback` page. Details below.
 
 ## Why it works
 
@@ -97,6 +102,35 @@ sign-in page on a light device. Logto honours it because dark mode is on in
 device. The value goes only to our Logto, in the sign-in address, and
 nothing is stored. Tests: `tests/unit/signin.test.js` and test F in
 [`tests/signin`](../../../tests/signin/README.md).
+
+### A sleeping Logto
+
+The SSO sleeps when nobody uses it and starts on the next request (about
+48 s, measured over 7 days while the keep-warm job was paused). The SDK's
+`signIn()` first fetches Logto's discovery document; the `/callback` page
+fetches it and then exchanges the code for tokens. `web/signin.js` (the same
+file in every app) wraps both:
+
+- **Signs.** `onWait('slow')` after 2 s and `onWait('long')` after 10 s;
+  each app shows its existing logo loader, then adds the second line. The
+  timers are not cleared when `signIn()` finishes: the SDK only asks the
+  browser to leave, and the old page stays on screen until Logto's page has
+  loaded. They stop only on an error.
+- **Retries.** No answer, a request cut off, or 502, 503 or 504 (Logto's
+  load balancer while it starts) are tried again every 3 s. Any other error
+  is final at once, as before. Retrying the code exchange is safe: the SDK
+  keeps its sign-in state until the exchange succeeds.
+- **Giving up.** After 90 s (or a request that hangs that long) the page
+  shows its existing "Layanan masuk sedang tidak tersedia" message with a
+  "Coba lagi" button, which starts the sign-in again.
+- **Back button.** A page restored from the browser's back-forward cache
+  after the member left for Logto loads again, so it never shows an old
+  loader.
+
+Tests: `tests/unit/signin.test.js` (a fake clock: Logto answering in 5 s and
+15 s, no answer then 503 then working, never ready, a hang) and test H in
+[`tests/signin`](../../../tests/signin/README.md) (real Chrome, with the real
+Logto behind a slowed or failing one).
 
 ## Browser storage
 

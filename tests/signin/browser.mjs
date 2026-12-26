@@ -6,6 +6,7 @@
 // as one member's device; each tab has its own sessionStorage, as in a real
 // browser. A Tab records every page it showed and every sign-in request
 // (/oidc/auth) it sent, so a test can tell a silent sign-in from a form.
+// Tab.slowSso() plays a sleeping Logto (a cold start) for one tab.
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -157,8 +158,55 @@ export class Tab {
     }
   }
 
+  /** A slow or failing Logto, as during a cold start, for this tab only.
+   * Logto's discovery (/oidc/.well-known/openid-configuration), sign-in page
+   * (/oidc/auth) and token (/oidc/token) requests wait and answer as
+   * `rules[kind](n)` says for the n-th one (from 0): { ms, answer }, answer
+   * 'pass' (on to the real Logto after ms), 'unavailable' (a 503 from "Logto")
+   * or 'refused' (no answer). No rule: on to Logto at once. `ssoRules` can
+   * change while the page runs; `ssoHits` counts the requests. Call before
+   * the tab opens a page (Person.open's `before`). */
+  async slowSso(origin, rules) {
+    const kinds = { '/oidc/.well-known/openid-configuration': 'discovery', '/oidc/auth': 'auth', '/oidc/token': 'token' };
+    this.ssoRules = rules;
+    this.ssoHits = { discovery: 0, auth: 0, token: 0 };
+    this.ssoListener = (msg) => {
+      if (msg.sessionId !== this.sessionId || msg.method !== 'Fetch.requestPaused') return;
+      const { requestId, request } = msg.params;
+      const kind = kinds[new URL(request.url).pathname];
+      const n = kind ? this.ssoHits[kind]++ : 0;
+      const { ms = 0, answer = 'pass' } = (kind && this.ssoRules[kind]?.(n)) || {};
+      setTimeout(() => {
+        let reply;
+        if (answer === 'unavailable') {
+          reply = this.send('Fetch.fulfillRequest', {
+            requestId,
+            responseCode: 503,
+            responseHeaders: [
+              { name: 'Content-Type', value: 'text/plain' },
+              { name: 'Access-Control-Allow-Origin', value: '*' },
+            ],
+            body: Buffer.from('Service Unavailable').toString('base64'),
+          });
+        } else if (answer === 'refused') {
+          reply = this.send('Fetch.failRequest', { requestId, errorReason: 'ConnectionRefused' });
+        } else {
+          reply = this.send('Fetch.continueRequest', { requestId });
+        }
+        reply.catch(() => {}); // the tab was closed meanwhile
+      }, ms);
+    };
+    this.cdp.listeners.add(this.ssoListener);
+    // Every page load asks Logto again, as a first visit does.
+    await this.send('Network.setCacheDisabled', { cacheDisabled: true });
+    await this.send('Fetch.enable', {
+      patterns: Object.keys(kinds).map((pathName) => ({ urlPattern: `${origin}${pathName}*`, requestStage: 'Request' })),
+    });
+  }
+
   async close() {
     this.cdp.listeners.delete(this.listener);
+    if (this.ssoListener) this.cdp.listeners.delete(this.ssoListener);
     await this.cdp.send('Target.closeTarget', { targetId: this.targetId }).catch(() => {});
   }
 }
@@ -169,13 +217,15 @@ class Person {
     this.contextId = contextId;
   }
 
-  /** A new tab (fresh sessionStorage) on `url`. */
-  async open(url) {
+  /** A new tab (fresh sessionStorage) on `url`. `before(tab)` runs before
+   * the tab opens it (for Tab.slowSso). */
+  async open(url, { before } = {}) {
     const { targetId } = await this.cdp.send('Target.createTarget', { url: 'about:blank', browserContextId: this.contextId });
     const { sessionId } = await this.cdp.send('Target.attachToTarget', { targetId, flatten: true });
     const tab = new Tab(this.cdp, targetId, sessionId);
     await tab.send('Page.enable');
     await tab.send('Network.enable');
+    if (before) await before(tab);
     await tab.go(url);
     return tab;
   }

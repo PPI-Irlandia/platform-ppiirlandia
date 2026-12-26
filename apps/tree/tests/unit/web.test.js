@@ -88,6 +88,8 @@ test('the wording, word for word (draft until approved in the PR)', () => {
   assert.equal(MESSAGES.notReady, 'Layanan halaman tree belum siap. Coba lagi nanti.');
   assert.equal(MESSAGES.denied, 'Aplikasi ini belum tersedia untuk akun Anda.');
   assert.equal(MESSAGES.wakingUp, 'Sedang dimulai, mohon tunggu sebentar…');
+  assert.equal(MESSAGES.wakingUpLong, 'Ini bisa memakan waktu sampai 1 menit.');
+  assert.equal(MESSAGES.tryAgain, 'Coba lagi');
 });
 
 test('the link errors reuse the approved QR and shortlink texts', () => {

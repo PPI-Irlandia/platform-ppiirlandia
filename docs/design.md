@@ -59,12 +59,13 @@ show a small official logo in the footer, linking to the platform.
 
 ### Loading animation
 
-While an app loads ("Memuat…", and "Sedang dimulai…" when the QR app wakes
-up), the 10 coloured 8-bit logos (coral, tangerine, sunshine, lime, mint,
+While an app loads ("Memuat…", and "Sedang dimulai…" when an app or the
+sign-in service wakes up, with "Ini bisa memakan waktu sampai 1 menit." as a
+second line from 10 s into a sign-in), the 10 coloured 8-bit logos (coral, tangerine, sunshine, lime, mint,
 teal, indigo, violet, magenta, pink; not sky-blue or transparent) take turns
 above the words, in the middle of the screen. It is used on the platform
 dashboard and account pages, the QR app, the link shortener, the tree editor,
-the IT panel and the PDF Tool. Button spinners ("Menyimpan…" and so on) stay as they are.
+the IT panel, the PDF Tool and Blast Mail. Button spinners ("Menyimpan…" and so on) stay as they are.
 
 - **CSS, not a GIF.** One `::before` box has the 10 original files from
   `assets/brand` as background layers, and `@keyframes ppi-logos` shows one

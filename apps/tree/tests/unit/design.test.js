@@ -441,3 +441,14 @@ test('loading: the 10 logos take turns in the middle of the page, without the ga
   checkLoader(appCss, '.gate p[data-kind="loading"]', (colour) => LOGOS.includes(colour));
   assert.match(appCss, /\.gate:has\(> p\[data-kind="loading"\]\) \{\s*margin-block: 0;\s*padding-block: 0;\s*border-color: transparent;\s*background: none;\s*\}/);
 });
+
+// ------------------------------------------------- slow sign-in (#fixing) --
+test('a slow sign-in: the loader with a second line from 10 s, then "Coba lagi"', () => {
+  const mainJs = web('main.js');
+  assert.ok(mainJs.includes("onWait: waiting,"));
+  assert.ok(mainJs.includes("gate(MESSAGES.wakingUp, { more: stage === 'long' ? MESSAGES.wakingUpLong : '' });"));
+  assert.ok(mainJs.includes("parts.push(h('p', { role, 'data-kind': gateKind(message, role) }, message, more ? h('span', { class: 'wait-more' }, more) : null));"));
+  assert.ok(mainJs.includes("gate(MESSAGES.unavailable, { role: 'alert', signIn: true, retry: signInUnavailable(error) });"));
+  assert.ok(mainJs.includes("retry ? MESSAGES.tryAgain : MESSAGES.signIn"));
+  assert.ok(mainJs.includes('if (signInUnavailable(error)) signInError(error);'), 'the callback page too');
+});

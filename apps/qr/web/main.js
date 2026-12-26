@@ -24,7 +24,7 @@ import { MESSAGES, TEXTS } from './labels.js';
 import { checkLink, cleanName, fileName, MAX_NAME } from './link.js';
 import { cryptoRandom, logoPath, parseLogo, pickColour } from './logo.js';
 import { buildQr, drawDomain, rasterise, toSvg } from './qr.js';
-import { clientConfig, createSignIn } from './signin.js';
+import { clientConfig, createSignIn, signInUnavailable } from './signin.js';
 
 const SCOPE = 'app:qr';
 const byId = (id) => document.getElementById(id);
@@ -58,16 +58,16 @@ const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 // kind: 'danger', 'warning' or 'info' shows the message as an alert with an
 // icon and its words (/ui/ppi.css), never by colour alone. Errors
 // (role alert) are 'danger'; "loading" and "starting up" stay plain text.
-function gate(message, { role = 'status', kind = role === 'alert' ? 'danger' : '', signIn = false, back = false } = {}) {
+function gate(message, { role = 'status', kind = role === 'alert' ? 'danger' : '', signIn = false, back = false, more = '', retry = false } = {}) {
   byId('app').hidden = true;
   const parts = [];
   if (message && kind) {
     parts.push(h('div', { class: `alert alert-${kind}`, role },
       h('span', { class: `icon icon-${kind}`, 'aria-hidden': 'true' }),
       h('p', { class: 'alert-body' }, message)));
-  } else if (message) parts.push(h('p', { role }, message));
+  } else if (message) parts.push(h('p', { role }, message, more ? h('span', { class: 'wait-more' }, more) : null));
   const buttons = [];
-  if (signIn) buttons.push(h('button', { type: 'button', class: 'btn', onclick: startSignIn }, MESSAGES.signIn));
+  if (signIn) buttons.push(h('button', { type: 'button', class: 'btn', onclick: startSignIn }, retry ? MESSAGES.tryAgain : MESSAGES.signIn));
   if (back) buttons.push(h('a', { class: 'btn btn-secondary', href: config?.platformUrl ?? 'https://platform.ppiirlandia.com' }, TEXTS.back));
   if (buttons.length) parts.push(h('div', { class: 'actions' }, ...buttons));
   const el = byId('gate');
@@ -110,7 +110,20 @@ let current = null;
 let lastColour = null;
 
 function startSignIn() {
-  signIn.start().catch(() => gate(MESSAGES.unavailable, { role: 'alert', signIn: true }));
+  signIn.start().catch(signInError);
+}
+
+/** Logto is slow to answer (it sleeps and starts on demand, about 48 s):
+ * the logo loader from 2 s, a second line from 10 s (signin.js onWait). The
+ * signs stay until the browser has left for Logto's page. */
+function waiting(stage) {
+  gate(MESSAGES.wakingUp, { more: stage === 'long' ? MESSAGES.wakingUpLong : '' });
+}
+
+/** Logto still not ready after 90 s (SignInUnavailable): "tidak tersedia"
+ * with "Coba lagi". Another error: the same message with the sign-in button. */
+function signInError(error) {
+  gate(MESSAGES.unavailable, { role: 'alert', signIn: true, retry: signInUnavailable(error) });
 }
 
 /** To Logto at once ("Memuat…"). After a sign-in in this tab that did not
@@ -121,8 +134,8 @@ async function goSignIn(message = '') {
   try {
     if (await signIn.auto()) return;
     gate(message, { kind: 'info', signIn: true });
-  } catch {
-    gate(MESSAGES.unavailable, { role: 'alert', signIn: true });
+  } catch (error) {
+    signInError(error);
   }
 }
 
@@ -325,6 +338,7 @@ async function main() {
   }));
   signIn = createSignIn({
     client, key: 'ppi-qr:signin', scopesKey: 'ppi-qr:scopes', scopes: [SCOPE], callbackPath: '/callback',
+    onWait: waiting,
   });
   const home = `${window.location.origin}/`;
   byId('sign-out').addEventListener('click', () => {
@@ -335,10 +349,11 @@ async function main() {
   if (window.location.pathname === '/callback') {
     try {
       await signIn.callback();
-    } catch {
+    } catch (error) {
       // Remove the one-time code from the address bar and history.
       window.history.replaceState(null, '', '/');
-      gate(MESSAGES.signInFailed, { role: 'alert', signIn: true });
+      if (signInUnavailable(error)) signInError(error);
+      else gate(MESSAGES.signInFailed, { role: 'alert', signIn: true });
     }
     return;
   }
