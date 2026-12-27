@@ -58,6 +58,16 @@ test('the committed apps.json and icons are valid', () => {
   assert.equal(blast.name, 'Blast Mail');
   assert.equal(blast.description, 'Kirim pengumuman lewat email, satu email untuk setiap penerima (khusus pengurus inti dan tim IT)');
   assert.equal(blast.url, 'https://blast.ppiirlandia.com/');
+  // Tulis Artikel: all five roles hold app:artikel (sso/config), and
+  // artikel.ppiirlandia.com checks it again on every request; reviewing
+  // needs artikel:review (board only) on its own resource. The name is the IT
+  // lead's (task #artikel); the description is a draft for approval in the
+  // PR.
+  const artikel = apps.find((a) => a.id === 'artikel');
+  assert.equal(artikel.permission, 'app:artikel');
+  assert.equal(artikel.name, 'Tulis Artikel');
+  assert.equal(artikel.description, 'Tulis artikel untuk website PPI Irlandia, ditinjau pengurus sebelum tayang');
+  assert.equal(artikel.url, 'https://artikel.ppiirlandia.com/');
 });
 
 test('permission is always app:<id>', () => {

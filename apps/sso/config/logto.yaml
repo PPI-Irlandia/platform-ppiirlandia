@@ -182,6 +182,8 @@ resources:
     permissions:
       - name: "app:2fauth"
         description: Show 2FAuth on the dashboard
+      - name: "app:artikel"
+        description: Show Tulis Artikel on the dashboard (every role; also checked by artikel.ppiirlandia.com on every request)
       - name: "app:blast"
         description: Show Blast Mail on the dashboard (roles board and it only; also checked by blast.ppiirlandia.com on every request)
       - name: "app:it"
@@ -204,6 +206,16 @@ resources:
     permissions:
       - name: "it:panel"
         description: Use the IT panel (role it only, MEM-15)
+  # Tulis Artikel's review at artikel.ppiirlandia.com (apps/artikel). Its
+  # server checks this permission on every review request; writing needs only
+  # app:artikel above. Short tokens: a board member whose role is removed
+  # stops reviewing within 10 minutes.
+  - name: PPI Artikel review
+    indicator: https://artikel.ppiirlandia.com/api
+    accessTokenTtl: 600
+    permissions:
+      - name: "artikel:review"
+        description: Review, approve, publish and unpublish articles in Tulis Artikel (role board only)
 
 roles:
   # User roles, never default roles (the script enforces both).
@@ -221,43 +233,54 @@ roles:
   # no role, so no tile and none of these apps.
   # Blast Mail (app:blast, apps/blast) is for the roles board and it only
   # (IT lead, 26 Dec 2026, task #blastmail: "Roles board + it only").
+  # Tulis Artikel (app:artikel, apps/artikel) is for all five roles; its
+  # review (artikel:review of PPI Artikel review) is for the role board only,
+  # the other roles list that resource empty so a console tick is removed
+  # (IT lead, 26 Dec 2026, task #artikel: plan approved).
   - name: student
     description: Active Indonesian students in Ireland
     permissions:
-      https://platform.ppiirlandia.com/apps: ["app:pdf", "app:qr", "app:shortlink", "app:tree"]
+      https://platform.ppiirlandia.com/apps: ["app:artikel", "app:pdf", "app:qr", "app:shortlink", "app:tree"]
+      https://artikel.ppiirlandia.com/api: []
   - name: alumni
     description: Former students (limited apps)
     permissions:
-      https://platform.ppiirlandia.com/apps: ["app:pdf", "app:qr", "app:shortlink", "app:tree"]
+      https://platform.ppiirlandia.com/apps: ["app:artikel", "app:pdf", "app:qr", "app:shortlink", "app:tree"]
+      https://artikel.ppiirlandia.com/api: []
   - name: alumni-network
-    description: Jaringan Alumni, after membership ends (PDF Tool, QR app, link shortener and link pages only, MEM-08)
+    description: Jaringan Alumni, after membership ends (PDF Tool, QR app, link shortener, link pages and Tulis Artikel only, MEM-08)
     permissions:
       # Only the apps IT named for alumni-network (guardrail MEM-08): the QR
       # code app (IT lead, 23 Dec 2026, task #qr), the link shortener (IT
       # lead, 24 Dec 2026, task #shortlink: "Tile for all 5 roles"), the
       # link pages (IT lead, 24 Dec 2026, task #tree: the approved plan gives
       # app:tree to all 5 roles) and the PDF Tool (IT lead, 25 Dec 2026,
-      # task #pdf: "app:pdf for all 5 roles"). This list also removes any
-      # other tick made in the console. Add an app here only after IT names
-      # it.
-      https://platform.ppiirlandia.com/apps: ["app:pdf", "app:qr", "app:shortlink", "app:tree"]
+      # task #pdf: "app:pdf for all 5 roles") and Tulis Artikel, writing
+      # only (IT lead, 26 Dec 2026, task #artikel: app:artikel for all 5
+      # roles). This list also removes any other tick made in the console.
+      # Add an app here only after IT names it.
+      https://platform.ppiirlandia.com/apps: ["app:artikel", "app:pdf", "app:qr", "app:shortlink", "app:tree"]
       https://it.ppiirlandia.com/api: []
+      https://artikel.ppiirlandia.com/api: []
   - name: board
     description: PPI Irlandia board
     permissions:
       # app:2fauth was ticked in the console; managed from here since the QR
       # app, so a console tick on this resource is now removed.
-      https://platform.ppiirlandia.com/apps: ["app:2fauth", "app:blast", "app:pdf", "app:qr", "app:shortlink", "app:tree"]
+      https://platform.ppiirlandia.com/apps: ["app:2fauth", "app:artikel", "app:blast", "app:pdf", "app:qr", "app:shortlink", "app:tree"]
+      # Reviews articles in Tulis Artikel (task #artikel); no other role has it.
+      https://artikel.ppiirlandia.com/api: ["artikel:review"]
   # Given and removed only in the Logto console, by the IT lead (guardrail
   # MEM-15); the IT panel can never change the roles it or board. The script
   # refuses the IT panel's permissions on any other role, here or in Logto.
   # To show IT another app, add it below in a pull request: the script
-  # removes console ticks on these two resources for this role.
+  # removes console ticks on these three resources for this role.
   - name: it
     description: PPI IT team (IT panel)
     permissions:
-      https://platform.ppiirlandia.com/apps: ["app:blast", "app:it", "app:pdf", "app:qr", "app:shortlink", "app:tree"]
+      https://platform.ppiirlandia.com/apps: ["app:artikel", "app:blast", "app:it", "app:pdf", "app:qr", "app:shortlink", "app:tree"]
       https://it.ppiirlandia.com/api: ["it:panel"]
+      https://artikel.ppiirlandia.com/api: []
 
 # alwaysIssueRefreshToken: Logto gives these apps a refresh token without the
 # scope offline_access. Such a token belongs to the member's Logto session: it
@@ -362,6 +385,20 @@ applications:
       - https://blast.ppiirlandia.com/callback
     postLogoutRedirectUris:
       - https://blast.ppiirlandia.com/
+    allowTokenExchange: false
+    alwaysIssueRefreshToken: true
+  - name: PPI Artikel
+    type: SPA
+    description: Tulis Artikel at artikel.ppiirlandia.com (every role; review for the board)
+    # Asks for the permission app:artikel of PPI Platform apps (writing) and
+    # artikel:review of PPI Artikel review (only the role board gets it); the
+    # server checks them on every request. Its app ID goes into the Cloud Run
+    # setting ARTIKEL_APP_ID of the service ppi-ie-artikel
+    # (../../artikel/docs/setup.md).
+    redirectUris:
+      - https://artikel.ppiirlandia.com/callback
+    postLogoutRedirectUris:
+      - https://artikel.ppiirlandia.com/
     allowTokenExchange: false
     alwaysIssueRefreshToken: true
 

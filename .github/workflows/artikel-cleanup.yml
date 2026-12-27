@@ -1,0 +1,71 @@
+# Daily clean-up of Tulis Artikel (artikel.ppiirlandia.com): deletes from the
+# bucket ppi-ie-artikel-images the photos the database put in its trash
+# (photos removed from an article more than 7 days ago, and the photos of
+# deleted articles). The rules about which articles go when (12 months for
+# old drafts, 90 days for rejected ones and old versions) run in the SSO
+# database's own daily clean-up (ppi.purge_expired, sso-log-purge.yml); this
+# job only empties the photo trash, which the database cannot reach.
+#
+# No secret and no Google access: the job asks GitHub for a short-lived OIDC
+# token with the app's address as audience and POSTs it to /jobs/cleanup.
+# The server accepts only a token of this file, on main, of this repository,
+# started by the schedule or by hand (apps/artikel/server/auth.js). The
+# answer holds only a count.
+#
+# GitHub often starts scheduled runs hours late; the job runs whenever it
+# starts. Before the service is public (apps/artikel/docs/setup.md) the call
+# gets 403 from Google and the run fails (red): that is expected then.
+name: artikel-cleanup
+
+on:
+  schedule:
+    - cron: "17 4 * * *" # every day 04:17 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: artikel-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write # the OIDC token for /jobs/cleanup, nothing else
+    env:
+      APP_URL: https://artikel.ppiirlandia.com
+    steps:
+      - name: Empty the photo trash
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          set -eu
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::The clean-up runs from main only (this run: $REF). Nothing deleted."
+            exit 1
+          fi
+          # A token for the app's address only; never printed.
+          audience="$(jq -rn --arg u "$APP_URL" '$u | @uri')"
+          token="$(curl -sS --fail --max-time 30 \
+            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${audience}" | jq -r '.value')"
+          [ -n "$token" ] && [ "$token" != null ] || { echo "::error::GitHub gave no OIDC token"; exit 1; }
+          echo "::add-mask::$token"
+          # The service scales to zero and may wait for the SSO's keys: a few
+          # tries with a long timeout.
+          status=""
+          for attempt in 1 2 3; do
+            status="$(curl -sS -o "$RUNNER_TEMP/answer.json" -w '%{http_code}' --max-time 120 \
+              -X POST -H "Authorization: Bearer ${token}" "${APP_URL}/jobs/cleanup" || true)"
+            [ "$status" = 200 ] && break
+            echo "Try ${attempt}: HTTP ${status:-none}"
+            sleep 20
+          done
+          if [ "$status" != 200 ]; then
+            echo "::error::The clean-up answered HTTP ${status:-none} (see apps/artikel/docs/setup.md, Taking it down / first check)."
+            exit 1
+          fi
+          deleted="$(jq -r '.deleted | numbers' "$RUNNER_TEMP/answer.json")"
+          echo "Deleted ${deleted:-0} photos from the trash." | tee -a "$GITHUB_STEP_SUMMARY"

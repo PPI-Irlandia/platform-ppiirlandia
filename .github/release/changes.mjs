@@ -278,6 +278,37 @@ export const TARGETS = [
       '.github/workflows/blast-deploy.yml',
     ],
   },
+  {
+    id: 'artikel',
+    output: 'artikel',
+    label: 'Tulis Artikel (artikel-deploy)',
+    include: [
+      'apps/artikel/Dockerfile',
+      'apps/artikel/.dockerignore',
+      'apps/artikel/package.json',
+      'apps/artikel/package-lock.json',
+      'apps/artikel/server/**',
+      'apps/artikel/web/**',
+      'apps/artikel/deploy/**',
+      'assets/brand/ppi-8bit-sky-blue.svg', // favicon
+      'assets/brand/ppi-8bit-coral.svg', // loading animation
+      'assets/brand/ppi-8bit-tangerine.svg',
+      'assets/brand/ppi-8bit-sunshine.svg',
+      'assets/brand/ppi-8bit-lime.svg',
+      'assets/brand/ppi-8bit-mint.svg',
+      'assets/brand/ppi-8bit-teal.svg',
+      'assets/brand/ppi-8bit-indigo.svg',
+      'assets/brand/ppi-8bit-violet.svg',
+      'assets/brand/ppi-8bit-magenta.svg',
+      'assets/brand/ppi-8bit-pink.svg',
+      'assets/brand/ppi-logo-main.svg', // header logo
+      'assets/ui/ppi.css', // design foundation (assets/ui/README.md)
+      'assets/ui/theme.js',
+      'assets/ui/fonts/*.woff2',
+      'assets/ui/icons/*.svg',
+      '.github/workflows/artikel-deploy.yml',
+    ],
+  },
 ];
 
 const IDS = TARGETS.map((t) => t.id);

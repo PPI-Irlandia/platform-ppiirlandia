@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Tulis Artikel · PPI Irlandia</title>
+  <!-- Light or dark before the first paint (assets/ui/theme.js), then the
+       shared design foundation and this page's styles. -->
+  <script src="/ui/theme.js"></script>
+  <link rel="stylesheet" href="/ui/ppi.css">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" type="image/svg+xml" href="/brand/ppi-8bit-sky-blue.svg">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container">
+      <a class="brand" href="/"><img src="/brand/ppi-logo-main.svg" alt="PPI Irlandia" width="27" height="40"></a>
+      <h1 class="app-name">Tulis Artikel</h1>
+      <nav>
+        <a href="https://platform.ppiirlandia.com">Kembali ke platform</a>
+        <button id="sign-out" type="button" class="btn btn-secondary" hidden>Keluar</button>
+        <button type="button" class="btn btn-secondary theme-toggle" data-theme-toggle><span class="icon icon-moon" aria-hidden="true"></span><span class="theme-label">Mode gelap</span></button>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+    <section id="gate" class="gate"><p role="status">Memuat…</p></section>
+    <div id="app" hidden>
+      <!-- The two parts: the member's own articles, and (board only) the review. -->
+      <nav id="tabs" class="tabs" aria-label="Bagian" hidden>
+        <a id="tab-mine" class="tab" href="/" aria-current="page">Artikel saya</a>
+        <a id="tab-review" class="tab" href="/tinjauan">Tinjauan</a>
+      </nav>
+
+      <!-- Home: the member's articles. -->
+      <div id="home" class="view">
+        <h2 id="hello" class="hello" tabindex="-1"></h2>
+        <p id="website-note" class="alert alert-info"><span class="icon icon-info" aria-hidden="true"></span><span class="alert-body"></span></p>
+        <div class="actions home-actions">
+          <button id="new-article" type="button" class="btn">Tulis artikel baru</button>
+        </div>
+        <p class="help">Paling banyak 10 draf dan 3 artikel yang menunggu tinjauan sekaligus.</p>
+        <p id="home-error" class="alert alert-danger" role="alert" hidden><span class="icon icon-danger" aria-hidden="true"></span><span class="alert-body"></span></p>
+        <section aria-labelledby="mine-title">
+          <h2 id="mine-title" class="section-title">Artikel saya</h2>
+          <p id="no-articles" class="help" hidden>Belum ada artikel. Mulai dengan "Tulis artikel baru".</p>
+          <ul id="articles" class="items"></ul>
+        </section>
+      </div>
+
+      <!-- One of the member's articles: editing, or read-only while locked. -->
+      <div id="edit" class="view" hidden>
+        <button type="button" class="btn btn-tertiary back-home">Kembali ke daftar</button>
+        <h2 id="edit-title" tabindex="-1">Tulis artikel</h2>
+        <div class="status-line">
+          <span id="edit-state" class="badge"></span>
+          <span id="save-status" class="save-status" role="status"></span>
+        </div>
+        <p id="delete-warning" class="alert alert-warning" role="status" hidden><span class="icon icon-warning" aria-hidden="true"></span><span class="alert-body"></span></p>
+        <div id="edit-reason" class="alert alert-warning" hidden><span class="icon icon-warning" aria-hidden="true"></span><div class="alert-body"><p id="edit-reason-title" class="reason-title"></p><p id="edit-reason-text" class="reason-text"></p></div></div>
+        <p id="locked-note" class="alert alert-info" hidden><span class="icon icon-info" aria-hidden="true"></span><span class="alert-body"></span></p>
+        <p id="edit-status" class="alert alert-success" role="status" hidden><span class="icon icon-success" aria-hidden="true"></span><span class="alert-body"></span></p>
+        <p id="edit-error" class="alert alert-danger" role="alert" hidden><span class="icon icon-danger" aria-hidden="true"></span><span class="alert-body"></span></p>
+
+        <form id="edit-form" class="card form" novalidate>
+          <div class="field">
+            <label for="title">Judul</label>
+            <input id="title" class="input" type="text" maxlength="120" autocomplete="off" aria-describedby="title-help">
+            <p id="title-help" class="help">5 sampai 120 karakter.</p>
+          </div>
+          <div class="field">
+            <label for="summary">Ringkasan</label>
+            <textarea id="summary" class="input textarea" rows="3" maxlength="300" aria-describedby="summary-help"></textarea>
+            <p id="summary-help" class="help">Satu atau dua kalimat untuk daftar artikel, 20 sampai 300 karakter.</p>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="category">Kategori</label>
+              <select id="category" class="input">
+                <option value="">Pilih kategori</option>
+                <option value="berita">Berita</option>
+                <option value="opini">Opini</option>
+                <option value="pengalaman-studi">Pengalaman Studi</option>
+                <option value="tips-info">Tips &amp; Info</option>
+                <option value="budaya">Budaya</option>
+                <option value="acara">Acara</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="language">Bahasa</label>
+              <select id="language" class="input">
+                <option value="id">Bahasa Indonesia</option>
+                <option value="en">English</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <span id="cover-label" class="field-label">Gambar sampul</span>
+            <p id="cover-help" class="help">Opsional. JPG, PNG, atau WebP. Foto diperkecil dan data lokasinya dihapus di perangkat Anda sebelum diunggah.</p>
+            <div id="cover-box" class="cover-box" hidden><img id="cover-img" class="cover-img" alt="Gambar sampul"></div>
+            <div class="actions cover-actions">
+              <label id="cover-pick" class="btn btn-secondary file-button" for="cover-file">Pilih gambar sampul</label>
+              <input id="cover-file" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="cover-help">
+              <button id="cover-remove" type="button" class="btn btn-secondary" hidden>Hapus gambar sampul</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <span id="content-label" class="field-label">Isi artikel</span>
+            <div class="editor-frame">
+              <div id="editor-bar" class="editor-bar">
+                <label class="visually-hidden" for="block-style">Gaya paragraf</label>
+                <select id="block-style" class="input tool-select" title="Gaya paragraf">
+                  <option value="p">Teks biasa</option>
+                  <option value="h2">Judul</option>
+                  <option value="h3">Subjudul</option>
+                </select>
+                <div id="toolbar" class="toolbar" role="toolbar" aria-label="Format teks">
+                  <span class="tool-group">
+                  <button type="button" class="btn btn-tertiary tool" data-command="bold" aria-pressed="false" aria-label="Tebal" title="Tebal (Ctrl+B)"><span class="icon icon-bold" aria-hidden="true"></span></button>
+                  <button type="button" class="btn btn-tertiary tool" data-command="italic" aria-pressed="false" aria-label="Miring" title="Miring (Ctrl+I)"><span class="icon icon-italic" aria-hidden="true"></span></button>
+                  <button type="button" class="btn btn-tertiary tool" data-command="underline" aria-pressed="false" aria-label="Garis bawah" title="Garis bawah (Ctrl+U)"><span class="icon icon-underline" aria-hidden="true"></span></button>
+                  </span><span class="tool-group">
+                  <button type="button" class="btn btn-tertiary tool" data-command="bullets" aria-pressed="false" aria-label="Daftar poin" title="Daftar poin"><span class="icon icon-list" aria-hidden="true"></span></button>
+                  <button type="button" class="btn btn-tertiary tool" data-command="numbers" aria-pressed="false" aria-label="Daftar nomor" title="Daftar nomor"><span class="icon icon-list-ordered" aria-hidden="true"></span></button>
+                  <button type="button" class="btn btn-tertiary tool" data-command="quote" aria-pressed="false" aria-label="Kutipan" title="Kutipan"><span class="icon icon-text-quote" aria-hidden="true"></span></button>
+                  </span><span class="tool-group">
+                  <button type="button" class="btn btn-tertiary tool" data-command="link" aria-label="Tautan" title="Tautan"><span class="icon icon-link" aria-hidden="true"></span></button>
+                  <button type="button" class="btn btn-tertiary tool" data-command="unlink" aria-label="Hapus tautan" title="Hapus tautan"><span class="icon icon-unlink" aria-hidden="true"></span></button>
+                  </span><span class="tool-group">
+                  <button type="button" class="btn btn-tertiary tool" data-command="align-left" aria-pressed="false" aria-label="Rata kiri" title="Rata kiri"><span class="icon icon-align-left" aria-hidden="true"></span></button>
+                  <button type="button" class="btn btn-tertiary tool" data-command="align-center" aria-pressed="false" aria-label="Rata tengah" title="Rata tengah"><span class="icon icon-align-center" aria-hidden="true"></span></button>
+                  <button type="button" class="btn btn-tertiary tool" data-command="align-right" aria-pressed="false" aria-label="Rata kanan" title="Rata kanan"><span class="icon icon-align-right" aria-hidden="true"></span></button>
+                  </span><span class="tool-group">
+                  <button type="button" class="btn btn-tertiary tool" data-command="table" aria-label="Tabel" title="Tabel"><span class="icon icon-table" aria-hidden="true"></span></button>
+                  <button type="button" class="btn btn-tertiary tool" data-command="image" aria-label="Foto" title="Foto"><span class="icon icon-image" aria-hidden="true"></span></button>
+                  </span><span class="tool-group">
+                  <button type="button" class="btn btn-tertiary tool" data-command="undo" aria-label="Urungkan" title="Urungkan (Ctrl+Z)"><span class="icon icon-undo" aria-hidden="true"></span></button>
+                  <button type="button" class="btn btn-tertiary tool" data-command="redo" aria-label="Ulangi" title="Ulangi (Ctrl+Y)"><span class="icon icon-redo" aria-hidden="true"></span></button>
+                  </span>
+                </div>
+              </div>
+              <div id="table-tools" class="table-tools" role="group" aria-label="Tabel" hidden>
+                <button type="button" class="btn btn-secondary" data-command="add-row">Tambah baris</button>
+                <button type="button" class="btn btn-secondary" data-command="add-column">Tambah kolom</button>
+                <button type="button" class="btn btn-secondary" data-command="delete-row">Hapus baris</button>
+                <button type="button" class="btn btn-secondary" data-command="delete-column">Hapus kolom</button>
+                <button type="button" class="btn btn-secondary" data-command="delete-table">Hapus tabel</button>
+              </div>
+              <div id="editor" class="editor"></div>
+            </div>
+            <p id="content-help" class="help">Paling banyak 10 foto per artikel, termasuk gambar sampul.</p>
+            <input id="photo-file" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" tabindex="-1" aria-hidden="true">
+          </div>
+        </form>
+
+        <div class="actions edit-actions">
+          <button id="submit-open" type="button" class="btn" hidden>Kirim untuk ditinjau</button>
+          <button id="withdraw" type="button" class="btn btn-secondary" hidden>Tarik kembali</button>
+          <button id="reopen" type="button" class="btn btn-secondary" hidden>Ubah artikel</button>
+          <button id="unpublish" type="button" class="btn btn-secondary" hidden>Turunkan dari website</button>
+          <button id="delete-open" type="button" class="btn btn-danger">Hapus artikel</button>
+        </div>
+
+        <section id="byline-card" class="card" aria-labelledby="byline-title">
+          <h3 id="byline-title">Nama penulis</h3>
+          <p id="byline-current"></p>
+          <p class="help">Hanya Anda yang dapat mengubah pilihan ini, kapan saja. Perubahan berlaku langsung, tanpa tinjauan ulang.</p>
+          <div class="actions">
+            <button id="byline-open" type="button" class="btn btn-secondary">Ubah nama penulis</button>
+          </div>
+        </section>
+
+        <section id="fixes-card" class="card" aria-labelledby="fixes-title" hidden>
+          <h3 id="fixes-title">Perbaikan salah ketik oleh pengurus</h3>
+          <p class="help">Pengurus memperbaiki salah ketik kecil. Versi asli Anda tetap disimpan. Yang dihapus dicoret, yang ditambahkan digarisbawahi.</p>
+          <div id="fixes"></div>
+        </section>
+
+        <section id="log-card" class="card" aria-labelledby="log-title" hidden>
+          <h3 id="log-title">Riwayat tinjauan</h3>
+          <ul id="log" class="log"></ul>
+        </section>
+      </div>
+
+      <!-- Board: the articles to review. -->
+      <div id="review-list" class="view" hidden>
+        <h2 id="review-list-title" tabindex="-1">Tinjauan</h2>
+        <p class="help">Artikel yang menunggu tinjauan ada di atas. Anda tidak dapat meninjau artikel Anda sendiri.</p>
+        <p id="review-list-error" class="alert alert-danger" role="alert" hidden><span class="icon icon-danger" aria-hidden="true"></span><span class="alert-body"></span></p>
+        <p id="no-review" class="help" hidden>Belum ada artikel untuk ditinjau.</p>
+        <ul id="review-articles" class="items"></ul>
+      </div>
+
+      <!-- Board: one article. -->
+      <div id="review" class="view" hidden>
+        <button type="button" class="btn btn-tertiary back-review">Kembali ke tinjauan</button>
+        <h2 id="review-title" tabindex="-1"></h2>
+        <div class="status-line">
+          <span id="review-state" class="badge"></span>
+          <span id="review-anon" class="badge badge-anon" hidden>Anonim</span>
+          <span id="review-own" class="badge" hidden>Artikel Anda</span>
+        </div>
+        <p id="review-writer"></p>
+        <p id="review-byline" class="help"></p>
+        <p id="review-own-note" class="alert alert-info" hidden><span class="icon icon-info" aria-hidden="true"></span><span class="alert-body">Ini artikel Anda. Pengurus lain yang meninjaunya.</span></p>
+        <p id="review-status" class="alert alert-success" role="status" hidden><span class="icon icon-success" aria-hidden="true"></span><span class="alert-body"></span></p>
+        <p id="review-error" class="alert alert-danger" role="alert" hidden><span class="icon icon-danger" aria-hidden="true"></span><span class="alert-body"></span></p>
+
+        <article id="review-article" class="card article"></article>
+
+        <section id="decide-card" class="card" aria-labelledby="decide-title" hidden>
+          <h3 id="decide-title">Keputusan</h3>
+          <form id="decide-form" novalidate>
+            <fieldset class="choices">
+              <legend class="visually-hidden">Keputusan</legend>
+              <div class="choice"><input id="decide-approved" type="radio" name="decision" value="approved"><label for="decide-approved">Setujui</label></div>
+              <div class="choice"><input id="decide-revision" type="radio" name="decision" value="revision"><label for="decide-revision">Perlu revisi</label></div>
+              <div class="choice"><input id="decide-rejected" type="radio" name="decision" value="rejected"><label for="decide-rejected">Tolak</label></div>
+            </fieldset>
+            <div class="field">
+              <label for="decide-reason">Alasan (wajib untuk revisi dan penolakan, 10 sampai 1000 karakter)</label>
+              <textarea id="decide-reason" class="input textarea" rows="4" maxlength="1000" aria-describedby="decide-reason-help"></textarea>
+              <p id="decide-reason-help" class="help">Penulis melihat alasan ini, tetapi tidak melihat nama Anda.</p>
+            </div>
+            <div class="actions">
+              <button id="decide-send" type="submit" class="btn">Kirim keputusan</button>
+              <button id="fix-open" type="button" class="btn btn-secondary">Perbaiki salah ketik</button>
+            </div>
+          </form>
+        </section>
+
+        <section id="fix-card" class="card" aria-labelledby="fix-title" hidden>
+          <h3 id="fix-title">Perbaiki salah ketik</h3>
+          <p class="help">Hanya teks, paling banyak 200 karakter. Foto, format, dan susunan tidak dapat diubah. Penulis melihat setiap perubahan.</p>
+          <div class="field">
+            <label for="fix-title-input">Judul</label>
+            <input id="fix-title-input" class="input" type="text" maxlength="120" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="fix-summary">Ringkasan</label>
+            <textarea id="fix-summary" class="input textarea" rows="3" maxlength="300"></textarea>
+          </div>
+          <div class="field">
+            <span id="fix-content-label" class="field-label">Isi artikel</span>
+            <div class="editor-frame">
+              <div id="fix-editor" class="editor"></div>
+            </div>
+            <p id="fix-count" class="help" role="status"></p>
+          </div>
+          <div class="actions">
+            <button id="fix-save" type="button" class="btn">Simpan perbaikan</button>
+            <button id="fix-cancel" type="button" class="btn btn-secondary">Batal</button>
+          </div>
+        </section>
+
+        <div class="actions review-actions">
+          <button id="publish" type="button" class="btn" hidden>Tayangkan</button>
+          <button id="takedown-open" type="button" class="btn btn-danger" hidden>Turunkan</button>
+        </div>
+        <p id="publish-note" class="alert alert-info" hidden><span class="icon icon-info" aria-hidden="true"></span><span class="alert-body"></span></p>
+
+        <section id="review-live-card" class="card" aria-labelledby="review-live-title" hidden>
+          <h3 id="review-live-title">Versi yang sedang tayang</h3>
+          <div id="review-live"></div>
+        </section>
+
+        <section id="review-fixes-card" class="card" aria-labelledby="review-fixes-title" hidden>
+          <h3 id="review-fixes-title">Perbaikan salah ketik oleh pengurus</h3>
+          <div id="review-fixes"></div>
+        </section>
+
+        <section id="review-log-card" class="card" aria-labelledby="review-log-title">
+          <h3 id="review-log-title">Riwayat tinjauan</h3>
+          <ul id="review-log" class="log"></ul>
+        </section>
+      </div>
+    </div>
+
+    <!-- Sending for review, and changing the name shown (same choices). -->
+    <dialog id="byline-dialog" aria-labelledby="byline-dialog-title">
+      <form id="byline-form" novalidate>
+        <h2 id="byline-dialog-title">Kirim untuk ditinjau</h2>
+        <fieldset class="choices bylines">
+          <legend>Nama penulis yang ditampilkan</legend>
+          <div class="choice">
+            <input id="byline-name" type="radio" name="byline" value="name" aria-describedby="byline-name-preview byline-name-off">
+            <label for="byline-name">Nama saja</label>
+            <p id="byline-name-preview" class="help preview"></p>
+            <p id="byline-name-off" class="help" hidden>Nama Anda belum ada di akun PPI. Lengkapi di <a href="https://platform.ppiirlandia.com/akun/pengaturan" target="_blank" rel="noopener noreferrer">Pengaturan</a>.</p>
+          </div>
+          <div class="choice">
+            <input id="byline-full" type="radio" name="byline" value="full" aria-describedby="byline-full-preview byline-full-off">
+            <label for="byline-full">Nama, universitas, dan jenjang studi</label>
+            <p id="byline-full-preview" class="help preview"></p>
+            <p id="byline-full-off" class="help" hidden>Universitas atau jenjang studi Anda belum ada. Lengkapi di <a href="https://platform.ppiirlandia.com/akun/pengaturan" target="_blank" rel="noopener noreferrer">Pengaturan</a>.</p>
+          </div>
+          <div class="choice">
+            <input id="byline-anon" type="radio" name="byline" value="anon" aria-describedby="byline-anon-preview byline-anon-note">
+            <label for="byline-anon">Anonim</label>
+            <p id="byline-anon-preview" class="help preview">Contoh: Anggota PPI Irlandia</p>
+            <div id="byline-anon-note" class="help">
+              <p>Nama Anda tidak ditampilkan kepada pembaca. Pengurus PPI Irlandia yang meninjau artikel tetap dapat melihatnya.</p>
+              <p>Ingat, isi tulisan dan foto juga dapat menunjukkan siapa Anda.</p>
+            </div>
+          </div>
+        </fieldset>
+        <div id="consent-box" class="check" hidden><input id="name-consent" type="checkbox"><label for="name-consent">Saya setuju nama yang saya pilih di atas ditampilkan bersama artikel ini di website PPI Irlandia. Saya dapat mengubah pilihan ini kapan saja, termasuk ke Anonim.</label></div>
+        <fieldset id="ticks" class="choices">
+          <legend>Pernyataan</legend>
+          <div class="check"><input id="tick-own" type="checkbox"><label for="tick-own">Artikel ini adalah tulisan saya sendiri.</label></div>
+          <div class="check"><input id="tick-photos" type="checkbox"><label for="tick-photos">Saya berhak memakai semua foto di artikel ini.</label></div>
+          <div class="check"><input id="tick-people" type="checkbox"><label for="tick-people">Orang yang tampak di foto sudah setuju fotonya ditampilkan.</label></div>
+        </fieldset>
+        <p id="submit-note" class="alert alert-info"><span class="icon icon-info" aria-hidden="true"></span><span class="alert-body"></span></p>
+        <p id="byline-error" class="alert alert-danger" role="alert" hidden><span class="icon icon-danger" aria-hidden="true"></span><span class="alert-body"></span></p>
+        <div class="actions">
+          <button id="byline-send" type="submit" class="btn">Kirim</button>
+          <button id="byline-cancel" type="button" class="btn btn-secondary">Batal</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="photo-dialog" aria-labelledby="photo-title">
+      <form id="photo-form" novalidate>
+        <h2 id="photo-title">Foto</h2>
+        <div class="photo-preview"><img id="photo-preview" alt=""></div>
+        <div class="field">
+          <label for="photo-alt">Teks alternatif (wajib)</label>
+          <input id="photo-alt" class="input" type="text" maxlength="300" autocomplete="off" aria-describedby="photo-alt-help">
+          <p id="photo-alt-help" class="help">Jelaskan isi foto untuk pembaca yang tidak dapat melihatnya.</p>
+        </div>
+        <div class="field">
+          <label for="photo-caption">Keterangan foto (opsional)</label>
+          <input id="photo-caption" class="input" type="text" maxlength="300" autocomplete="off">
+        </div>
+        <p id="photo-error" class="alert alert-danger" role="alert" hidden><span class="icon icon-danger" aria-hidden="true"></span><span class="alert-body"></span></p>
+        <div class="actions">
+          <button id="photo-save" type="submit" class="btn">Simpan</button>
+          <button id="photo-cancel" type="button" class="btn btn-secondary">Batal</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="link-dialog" aria-labelledby="link-label">
+      <form id="link-form" novalidate>
+        <div class="field">
+          <label id="link-label" for="link-url">Alamat tautan (https://…)</label>
+          <input id="link-url" class="input" type="url" maxlength="2048" autocomplete="off" autocapitalize="off" spellcheck="false">
+        </div>
+        <p id="link-error" class="alert alert-danger" role="alert" hidden><span class="icon icon-danger" aria-hidden="true"></span><span class="alert-body">Tautan harus diawali https://, http://, atau mailto:.</span></p>
+        <div class="actions">
+          <button type="submit" class="btn">Tautan</button>
+          <button id="link-cancel" type="button" class="btn btn-secondary">Batal</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="confirm-dialog" aria-labelledby="confirm-text">
+      <p id="confirm-text"></p>
+      <div class="actions">
+        <button id="confirm-yes" type="button" class="btn btn-danger">Ya</button>
+        <button id="confirm-no" type="button" class="btn btn-secondary">Batal</button>
+      </div>
+    </dialog>
+
+    <dialog id="takedown-dialog" aria-labelledby="takedown-title">
+      <form id="takedown-form" novalidate>
+        <h2 id="takedown-title">Turunkan artikel</h2>
+        <p class="help">Artikel hilang dari website dan kembali ke penulis sebagai "Perlu revisi". Penulis melihat alasannya.</p>
+        <div class="field">
+          <label for="takedown-reason">Alasan (10 sampai 1000 karakter)</label>
+          <textarea id="takedown-reason" class="input textarea" rows="4" maxlength="1000"></textarea>
+        </div>
+        <p id="takedown-error" class="alert alert-danger" role="alert" hidden><span class="icon icon-danger" aria-hidden="true"></span><span class="alert-body"></span></p>
+        <div class="actions">
+          <button id="takedown-send" type="submit" class="btn btn-danger">Turunkan</button>
+          <button id="takedown-cancel" type="button" class="btn btn-secondary">Batal</button>
+        </div>
+      </form>
+    </dialog>
+  </main>
+  <noscript><p class="container">Halaman ini memerlukan JavaScript untuk proses masuk.</p></noscript>
+</body>
+</html>

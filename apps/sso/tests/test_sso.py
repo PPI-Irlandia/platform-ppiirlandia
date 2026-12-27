@@ -1706,7 +1706,7 @@ class SsoTests(unittest.TestCase):
             else:
                 self.assertIn("Role ppi_blast exists; keeping its password.", res.stderr)
         res = psql(sql_file("backup-role.sql"), user="logto")
-        self.assertIn("the ppi, shortlink, tree and blast schemas", res.stdout)
+        self.assertIn("the ppi, shortlink, tree, blast and artikel schemas", res.stdout)
         res = psql(sql_file("blast.sql"), user="logto")
         for step in ("backup-role.sql", "purge-role.sql"):
             self.assertNotIn(f"Now run {step} again", res.stderr)
@@ -1771,6 +1771,111 @@ class SsoTests(unittest.TestCase):
         self.assertEqual(query("select other_deleted from ppi.purge_expired()", user="logto_purge"), "0")
 
         query("delete from blast.blasts; delete from blast.daily_usage; delete from blast.stop_list;", user="logto")
+
+    def test_49_artikel_sql_backup_and_retention(self) -> None:
+        """sql/artikel.sql (apps/artikel, privacy notice v1.10), then
+        backup-role.sql again, in the documented order; the daily clean-up
+        deletes drafts after 12 months, rejected articles after 90 days,
+        replaced versions after 90 days and unused photos after 7 days, and a
+        deleted account takes its unpublished articles with it. The app's own
+        flow is tested in apps/artikel/tests/db."""
+        self.assertEqual(query("select to_regclass('artikel.articles') is null"), "t")
+        for i in range(2):  # safe to run again
+            res = psql(sql_file("artikel.sql"), user="logto")
+            self.assertIn("Done: the artikel tables are ready", res.stdout)
+            if i == 0:
+                self.assertIn("Now run backup-role.sql again", res.stderr)
+                # Test 40 already ran the new purge-role.sql.
+                self.assertNotIn("Now run purge-role.sql again", res.stderr)
+            else:
+                self.assertIn("Role ppi_artikel exists; keeping its password.", res.stderr)
+        res = psql(sql_file("backup-role.sql"), user="logto")
+        self.assertIn("the ppi, shortlink, tree, blast and artikel schemas", res.stdout)
+        res = psql(sql_file("artikel.sql"), user="logto")
+        for step in ("backup-role.sql", "purge-role.sql"):
+            self.assertNotIn(f"Now run {step} again", res.stderr)
+        self.assertEqual(
+            query(
+                "select rolcanlogin::text || rolsuper::text || rolinherit::text || rolcreaterole::text"
+                " || rolcreatedb::text || rolreplication::text || rolbypassrls::text || rolconnlimit"
+                " from pg_roles where rolname = 'ppi_artikel'"
+            ),
+            "truefalsefalsefalsefalsefalsefalse3",
+        )
+        # The backup reads every artikel table and the feed, and changes nothing.
+        self.assertEqual(
+            query("select bool_and(has_table_privilege('ppi_sso_backup', format('artikel.%I', tablename), 'select'))::text"
+                  " || bool_or(has_table_privilege('ppi_sso_backup', format('artikel.%I', tablename), 'insert, update, delete'))::text"
+                  " from pg_tables where schemaname = 'artikel'"),
+            "truefalse",
+        )
+        # Neither the clean-up nor the app's role can read the feed or the trash.
+        self.assertEqual(
+            query("select has_table_privilege('logto_purge', 'artikel.articles', 'select')::text"
+                  " || has_table_privilege('ppi_artikel', 'artikel.feed', 'select')::text"
+                  " || has_table_privilege('ppi_artikel', 'artikel.image_trash', 'select')::text"),
+            "falsefalsefalse",
+        )
+
+        query(
+            """
+            insert into users (tenant_id, id, primary_email) values
+              ('default', 'fake-ar-1', 'fake-ar-1@example.com'), ('default', 'fake-ar-2', 'fake-ar-2@example.com');
+            do $$
+            declare
+              d jsonb := '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Isi artikel contoh."}]}]}';
+              s text := 'Ringkasan artikel contoh yang cukup panjang.';
+              a bigint;
+              r integer;
+            begin
+              a := artikel.create_article('fake-ar-1', 'id');
+              perform artikel.save_article('fake-ar-1', a, 1, 'fake-ar old draft', s, 'opini', 'id', null, d);
+              update artikel.articles set updated_at = now() - interval '13 months' where id = a;
+
+              a := artikel.create_article('fake-ar-1', 'id');
+              perform artikel.save_article('fake-ar-1', a, 1, 'fake-ar draft 11 months', s, 'opini', 'id', null, d);
+              update artikel.articles set updated_at = now() - interval '11 months' where id = a;
+
+              a := artikel.create_article('fake-ar-1', 'id');
+              r := artikel.save_article('fake-ar-1', a, 1, 'fake-ar rejected 91 days ago', s, 'opini', 'id', null, d);
+              perform artikel.submit('fake-ar-1', a, r, 'anon', false, true, true, true);
+              update artikel.articles set state = 'rejected', decided_at = now() - interval '91 days' where id = a;
+
+              a := artikel.create_article('fake-ar-1', 'id');
+              r := artikel.save_article('fake-ar-1', a, 1, 'fake-ar sent twice', s, 'opini', 'id', null, d);
+              perform artikel.submit('fake-ar-1', a, r, 'anon', false, true, true, true);
+              perform artikel.withdraw('fake-ar-1', a);
+              select rev into r from artikel.articles where id = a;
+              perform artikel.submit('fake-ar-1', a, r, 'anon', false, true, true, true);
+              update artikel.versions set replaced_at = now() - interval '91 days' where article_id = a and replaced_at is not null;
+
+              a := artikel.create_article('fake-ar-1', 'id');
+              perform artikel.save_article('fake-ar-1', a, 1, 'fake-ar unused photo', s, 'opini', 'id', null, d);
+              perform artikel.add_image('fake-ar-1', a, repeat('ab', 16), 'image/jpeg', 1000, 800, 600);
+              update artikel.images set unused_since = now() - interval '8 days' where article_id = a;
+
+              a := artikel.create_article('fake-ar-2', 'id');
+              perform artikel.add_image('fake-ar-2', a, repeat('cd', 16), 'image/png', 1000, 800, 600);
+            end $$;
+            """,
+            user="logto",
+        )
+        # A deleted account takes its unpublished article and photo at once;
+        # the photo file waits in the trash for the app to delete it.
+        query("delete from users where id = 'fake-ar-2'", user="logto")
+        self.assertEqual(query("select count(*) from artikel.articles where author_id is null"), "0")
+        self.assertEqual(query("select string_agg(id, ',') from artikel.image_trash"), "cd" * 16)
+        # 1 old draft, 1 rejected article, 1 replaced version, 1 photo.
+        self.assertEqual(query("select other_deleted from ppi.purge_expired()", user="logto_purge"), "4")
+        self.assertEqual(
+            query("select string_agg(a.title || ' ' || a.state || ' ' || (select count(*) from artikel.versions v where v.article_id = a.id), ','"
+                  " order by a.id) from artikel.articles a"),
+            "fake-ar draft 11 months draft 0,fake-ar sent twice submitted 1,fake-ar unused photo draft 0",
+        )
+        self.assertEqual(query("select string_agg(id, ',' order by id) from artikel.image_trash"), ",".join(["ab" * 16, "cd" * 16]))
+        self.assertEqual(query("select other_deleted from ppi.purge_expired()", user="logto_purge"), "0")
+
+        query("delete from artikel.articles; delete from artikel.image_trash; delete from users where id = 'fake-ar-1';", user="logto")
 
     # ------------------------------------------------------------ logging --
     def test_50_no_email_or_request_lines_in_logs(self) -> None:
@@ -1990,6 +2095,8 @@ class SsoTests(unittest.TestCase):
         self.assertIn('+ application "PPI Shortlink" (SPA)', out)
         self.assertIn('+ application "PPI PDF" (SPA)', out)
         self.assertIn('+ application "PPI Blast" (SPA)', out)
+        self.assertIn('+ application "PPI Artikel" (SPA)', out)
+        self.assertIn("+ API resource https://artikel.ppiirlandia.com/api", out)
         self.assertIn("Not in logto.yaml, left as they are:", out)
         self.assertIn('application "E2E dashboard"', out)
         self.assertIn('+ role "alumni-network"', out)
@@ -2506,7 +2613,7 @@ class SsoTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr[-2000:])
             tables = query(
                 "select format('%I.%I', schemaname, tablename) from pg_tables"
-                " where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast') order by 1"
+                " where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast', 'artikel') order by 1"
             ).splitlines()
             self.assertGreater(len(tables), 40)
             self.assertIn("ppi.members", tables)
@@ -2532,9 +2639,9 @@ class SsoTests(unittest.TestCase):
             rules = (
                 "select string_agg(x, '|' order by x) from ("
                 " select format('%s.%s %s %s', n.nspname, c.relname, c.relrowsecurity, c.relacl) as x"
-                " from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public', 'ppi', 'shortlink', 'tree', 'blast')"
+                " from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public', 'ppi', 'shortlink', 'tree', 'blast', 'artikel')"
                 " union all select format('%s.%s %s %s %s %s', schemaname, tablename, policyname, permissive, cmd, qual)"
-                " from pg_policies where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast')) t"
+                " from pg_policies where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast', 'artikel')) t"
             )
             for sql in (rows, rules):
                 self.assertEqual(query(sql, db="ppi_restore"), query(sql))
@@ -2551,7 +2658,7 @@ class SsoTests(unittest.TestCase):
             res = docker(*restore_args, check=False, timeout=600, env=restore_env)
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("decryption failed", res.stderr)
-            self.assertEqual(query("select count(*) from pg_tables where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast')", db="ppi_restore"), "0")
+            self.assertEqual(query("select count(*) from pg_tables where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast', 'artikel')", db="ppi_restore"), "0")
 
             # RESTORE_NO_PRIVILEGES=1 leaves out EVERY grant and default
             # privilege, logto's too (then the sql/ role files are run again).
@@ -2565,7 +2672,7 @@ class SsoTests(unittest.TestCase):
             self.assertEqual(default_acls("ppi_restore", "logto"), [])
             self.assertEqual(query(
                 "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace"
-                " where n.nspname in ('public', 'ppi', 'shortlink', 'tree', 'blast') and c.relacl is not null",
+                " where n.nspname in ('public', 'ppi', 'shortlink', 'tree', 'blast', 'artikel') and c.relacl is not null",
                 db="ppi_restore",
             ), "0")
 

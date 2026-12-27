@@ -14,6 +14,7 @@ The daily encrypted backup of the SSO database, built to the rules in
 | Who can read it | Nobody without the age private key, which only the IT lead holds, offline. The job can only create files: it cannot list, read, delete or overwrite them |
 | Logs | The file name and size only |
 | Also | Neon's own history (point-in-time restore), window by Neon plan |
+| Not in it | Tulis Artikel's photo files in the bucket `ppi-ie-artikel-images` (the backup has their rows in `artikel.images`, not the files). A deleted photo can be brought back from the bucket's soft delete for 7 days, then it is gone (notice v1.10 §6) |
 
 ```mermaid
 flowchart LR
@@ -198,7 +199,8 @@ that changes the database:
    select count(*) from shortlink.links;
    select count(*) from tree.pages;
    select count(*) from blast.blasts;
-   select count(*) from pg_tables where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast');
+   select count(*) from artikel.articles;
+   select count(*) from pg_tables where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast', 'artikel');
    ```
 
    Compare with the same counts on production (they may differ by the

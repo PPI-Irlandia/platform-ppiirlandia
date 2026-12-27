@@ -1,0 +1,906 @@
+/*
+ * Tulis Artikel page. Built on the shared design foundation (/ui/ppi.css,
+ * assets/ui/README.md), which loads first and holds every colour, font and
+ * size. This file uses only its var(--…) names and the spacing scale
+ * (tests/unit/design.test.js checks it): no colour values. The header, the
+ * gate and the logo loader are the QR page's, unchanged.
+ */
+
+body {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* One column of cards, easy to read on a phone and on a wide screen. */
+main.container {
+  flex: 1;
+  max-width: 720px;
+  padding-block: var(--space-6) var(--space-7);
+}
+
+/* The header link back to the platform: underlined text, 44 px to tap. */
+.site-header nav a:not(.btn) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+}
+
+/* Phones: the nav gets its own row under the logo, so the link, "Keluar"
+   and the theme toggle stay on one line instead of leaving the toggle
+   alone on a third row. It still wraps when the text is zoomed. */
+@media (max-width: 639px) {
+  .site-header nav {
+    flex-basis: 100%;
+    margin-inline-start: 0;
+  }
+
+  .site-header nav a:not(.btn) {
+    padding: 0;
+    margin-inline-end: auto;
+  }
+}
+
+.card {
+  margin: 0 0 var(--space-5);
+}
+
+.card h2 {
+  font-size: var(--text-h3);
+}
+
+.help {
+  margin: 0;
+  font-size: var(--text-small);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+/* ---------- sign-in gate: loading, messages and their buttons ---------- */
+.gate {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-5);
+}
+
+.gate > p {
+  margin: 0;
+}
+
+/* "Memuat…" and "Sedang dimulai…": the 10 PPI 8-bit logos (the original
+   files in assets/brand, unaltered) take turns above the words, in the
+   middle of the screen. 128 px: 2 screen pixels per logo pixel, so the pixel
+   art stays sharp. A new colour every 400 ms, under 3 changes a second
+   (WCAG 2.3.1). With reduced motion ppi.css stops the animation, and the
+   coral logo stays still. The height leaves room for the header and footer
+   (svh: the phone's screen with its address bar shown). */
+.gate > p[role="status"] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  width: 100%;
+  min-height: calc(100vh - 18rem);
+  min-height: calc(100svh - 18rem);
+  margin: 0;
+  text-align: center;
+}
+
+.gate > p[role="status"]::before {
+  content: "";
+  flex: none;
+  width: 8rem;
+  height: 8rem;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  -webkit-mask: none;
+  mask: none;
+  background-color: transparent;
+  background-image:
+    url("/brand/ppi-8bit-coral.svg"),
+    url("/brand/ppi-8bit-tangerine.svg"),
+    url("/brand/ppi-8bit-sunshine.svg"),
+    url("/brand/ppi-8bit-lime.svg"),
+    url("/brand/ppi-8bit-mint.svg"),
+    url("/brand/ppi-8bit-teal.svg"),
+    url("/brand/ppi-8bit-indigo.svg"),
+    url("/brand/ppi-8bit-violet.svg"),
+    url("/brand/ppi-8bit-magenta.svg"),
+    url("/brand/ppi-8bit-pink.svg");
+  background-repeat: no-repeat;
+  background-size: 8rem 8rem;
+  background-position: 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem;
+  animation: ppi-logos 4s step-end infinite;
+}
+
+/* One step per logo: the logo in turn at 0 0, the others out of the box. */
+@keyframes ppi-logos {
+  10% { background-position: 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  20% { background-position: 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  30% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  40% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  50% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  60% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem; }
+  70% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem; }
+  80% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem; }
+  90% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0; }
+}
+
+/* ---------- the two parts (board only): "Artikel saya" and "Tinjauan" ---------- */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-5);
+  border-block-end: 1px solid var(--border);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border-block-end: 3px solid transparent;
+  text-decoration: none;
+}
+
+.tab:hover {
+  background: var(--surface-alt);
+}
+
+/* The part you are in: a thick line under it (also read out: aria-current). */
+.tab[aria-current="page"] {
+  border-block-end-color: var(--primary);
+  font-weight: 600;
+}
+
+/* ---------- choices: radio buttons and checkboxes, 44 px rows ---------- */
+.choices {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choices legend {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  font-weight: 600;
+}
+
+.choice,
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+}
+
+.check {
+  align-items: flex-start;
+}
+
+.check input {
+  margin: var(--space-3) 0 0;
+}
+
+.choice input,
+.check input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--primary);
+}
+
+.choice label,
+.check label {
+  cursor: pointer;
+}
+
+.check label {
+  display: block;
+  min-height: 44px;
+  padding: var(--space-2) 0 0;
+}
+
+/* The writer's name: the preview and notes sit under each choice's label. */
+.bylines .choice {
+  flex-wrap: wrap;
+  padding: var(--space-2) 0;
+  border-block-start: 1px solid var(--border);
+}
+
+/* A long label wraps next to its radio button, not onto its own line. */
+.bylines .choice > label {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.bylines .choice > .help {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0 0 0 var(--space-6);
+}
+
+.bylines .choice > .help p {
+  margin: 0 0 var(--space-1);
+}
+
+.bylines .choice > input:disabled + label {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.preview {
+  font-style: italic;
+}
+
+/* ---------- views ---------- */
+.view > h2 {
+  font-size: var(--text-h2);
+}
+
+.hello {
+  margin: 0 0 var(--space-5);
+}
+
+.section-title {
+  font-size: var(--text-h3);
+}
+
+.back-home,
+.back-review {
+  margin: 0 0 var(--space-4);
+}
+
+.home-actions {
+  margin: var(--space-5) 0 var(--space-3);
+}
+
+.card p {
+  margin: 0 0 var(--space-3);
+}
+
+.card p:last-child {
+  margin: 0;
+}
+
+.view > .alert,
+.view > .help {
+  margin: 0 0 var(--space-4);
+}
+
+.alert:empty {
+  display: none;
+}
+
+.reason-title {
+  font-weight: 600;
+}
+
+.reason-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A badge without a colour of its own (rejected, "Anonim", "Artikel Anda"):
+   a light fill and a clear edge, readable in both themes. */
+.badge:not(.badge-event):not(.badge-info):not(.badge-report) {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+.badge:empty {
+  display: none;
+}
+
+.status-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+}
+
+.save-status {
+  font-size: var(--text-small);
+}
+
+/* ---------- lists of articles ---------- */
+.items,
+.log {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) 0;
+  border-top: 1px solid var(--border);
+}
+
+.item:last-child {
+  border-bottom: 1px solid var(--border);
+}
+
+.item-text {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.item-title {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.item-meta {
+  margin: 0;
+  font-size: var(--text-small);
+}
+
+.item-warning {
+  font-weight: 600;
+}
+
+.item-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* ---------- the review history ---------- */
+.log-entry {
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--border);
+}
+
+.log-entry:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.log-line {
+  margin: 0;
+  font-size: var(--text-small);
+}
+
+.log-reason {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- typo fixes: removed words crossed out, added ones underlined ---------- */
+.fix {
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--border);
+}
+
+.fix:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.fix-at,
+.fix-field {
+  margin: 0;
+  font-size: var(--text-small);
+}
+
+.fix-field {
+  font-weight: 600;
+}
+
+.fix-change,
+.diff {
+  margin: var(--space-1) 0 0;
+  overflow-wrap: anywhere;
+}
+
+.diff del {
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+  background: var(--surface-alt);
+}
+
+.diff ins {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  font-weight: 600;
+}
+
+/* ---------- writing ---------- */
+.form {
+  display: grid;
+  /* One column no wider than the card: the phone toolbar's single row
+     (nowrap, scrolls sideways) must not widen the form past the screen. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  margin: 0 0 var(--space-5);
+}
+
+.form .field {
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+}
+
+.field-label {
+  font-weight: 600;
+}
+
+.field-row {
+  display: grid;
+  gap: var(--space-5);
+}
+
+@media (min-width: 560px) {
+  .field-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.textarea {
+  min-height: 6rem;
+  padding: var(--space-3) var(--space-4);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.cover-box {
+  margin: 0;
+}
+
+.cover-img {
+  display: block;
+  max-width: 100%;
+  max-height: 20rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+
+.file-button {
+  cursor: pointer;
+}
+
+/* The picker is hidden but still reachable: its label is the button. */
+#cover-file:focus-visible + .file-button,
+.file-button:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The editor in one frame, like a word processor: the toolbar on top (the
+   paragraph style box, then icon buttons in groups), the page below. */
+.editor-frame {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+/* Tiptap's text box (.editor-body) sits inside #editor and holds the focus. */
+.editor-frame:has(.editor-body:focus) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.editor-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-block-end: 1px solid var(--border);
+  border-start-start-radius: var(--radius-control);
+  border-start-end-radius: var(--radius-control);
+  background: var(--surface-alt);
+}
+
+.tool-select {
+  width: auto;
+  min-width: 9rem;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  font-size: var(--text-small);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.tool-group {
+  display: flex;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+}
+
+.tool-group + .tool-group {
+  border-inline-start: 1px solid var(--border);
+}
+
+.tool {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-width: 1px;
+}
+
+.tool .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.tool:hover {
+  background: var(--surface);
+}
+
+/* On, like Word: a light fill and a clear edge (the state is also read out:
+   aria-pressed). */
+.tool[aria-pressed="true"] {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+/* Phones: one row of tools that scrolls sideways, so the page stays visible
+   under the toolbar. */
+@media (max-width: 639px) {
+  .editor-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .toolbar {
+    flex-wrap: nowrap;
+  }
+}
+
+/* Toolbar icons (web/icons/, served at /icons/). The paths start with "/":
+   the browser reads a url() inside --icon against ppi.css, where .icon uses
+   it, so "icons/bold.svg" would point at /ui/icons/ and show nothing. */
+.icon-bold { --icon: url("/icons/bold.svg"); }
+.icon-italic { --icon: url("/icons/italic.svg"); }
+.icon-underline { --icon: url("/icons/underline.svg"); }
+.icon-list { --icon: url("/icons/list.svg"); }
+.icon-list-ordered { --icon: url("/icons/list-ordered.svg"); }
+.icon-text-quote { --icon: url("/icons/text-quote.svg"); }
+.icon-link { --icon: url("/icons/link.svg"); }
+.icon-unlink { --icon: url("/icons/unlink.svg"); }
+.icon-align-left { --icon: url("/icons/align-left.svg"); }
+.icon-align-center { --icon: url("/icons/align-center.svg"); }
+.icon-align-right { --icon: url("/icons/align-right.svg"); }
+.icon-table { --icon: url("/icons/table.svg"); }
+.icon-image { --icon: url("/icons/image.svg"); }
+.icon-undo { --icon: url("/icons/undo-2.svg"); }
+.icon-redo { --icon: url("/icons/redo-2.svg"); }
+
+/* The table buttons, shown while the cursor is in a table. */
+.table-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-block-end: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+
+.table-tools[hidden] {
+  display: none;
+}
+
+/* The page: scrolls inside the frame; the text box fills it. */
+.editor {
+  max-height: 70vh;
+  overflow: auto;
+  border-end-start-radius: var(--radius-control);
+  border-end-end-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  cursor: text;
+}
+
+/* Tiptap's base rules (its own style tag is off: style-src 'self'). */
+.editor-body {
+  min-height: 16rem;
+  padding: var(--space-3) var(--space-4);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0;
+}
+
+/* The frame shows the focus ring (above). */
+.editor-body:focus {
+  outline: none;
+}
+
+.editor-body [contenteditable="false"] {
+  white-space: normal;
+}
+
+.editor-body pre {
+  white-space: pre-wrap;
+}
+
+.editor-body img {
+  max-width: 100%;
+}
+
+.ProseMirror-selectednode {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.ProseMirror-hideselection *::selection {
+  background: transparent;
+}
+
+.ProseMirror-hideselection {
+  caret-color: transparent;
+}
+
+.ProseMirror-gapcursor {
+  display: none;
+  position: absolute;
+  pointer-events: none;
+}
+
+.ProseMirror-gapcursor::after {
+  content: "";
+  display: block;
+  position: absolute;
+  top: 0;
+  width: 20px;
+  border-top: 1px solid var(--text);
+  animation: ProseMirror-cursor-blink 1.1s steps(2, start) infinite;
+}
+
+@keyframes ProseMirror-cursor-blink {
+  to { visibility: hidden; }
+}
+
+.ProseMirror-focused .ProseMirror-gapcursor {
+  display: block;
+}
+
+.ProseMirror .selectedCell {
+  background: var(--surface-alt);
+}
+
+/* ---------- the text: in the editor and in the board's view ---------- */
+.editor-body > :first-child,
+.article-body > :first-child {
+  margin-top: 0;
+}
+
+.editor-body p,
+.article-body p {
+  margin: 0 0 var(--space-3);
+}
+
+.editor-body h2,
+.article-body h3 {
+  margin: var(--space-5) 0 var(--space-2);
+  font-size: var(--text-h3);
+}
+
+.editor-body h3,
+.article-body h4 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--text-body-lg);
+}
+
+.editor-body ul,
+.editor-body ol,
+.article-body ul,
+.article-body ol {
+  margin: var(--space-2) 0 var(--space-3);
+  padding: 0 0 0 var(--space-5);
+}
+
+.editor-body li > p,
+.article-body li > p {
+  margin: 0;
+}
+
+.editor-body blockquote,
+.article-body blockquote {
+  margin: var(--space-3) 0;
+  padding: 0 0 0 var(--space-4);
+  border-left: 4px solid var(--accent);
+}
+
+.align-center {
+  text-align: center;
+}
+
+.align-right {
+  text-align: right;
+}
+
+/* Tables: thin lines, a header row, and sideways scrolling on phones. */
+.article-body .table-box {
+  margin: var(--space-3) 0;
+  overflow-x: auto;
+}
+
+.editor-body table,
+.article-body table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+
+.editor-body table {
+  margin: var(--space-3) 0;
+}
+
+.editor-body td,
+.editor-body th,
+.article-body td,
+.article-body th {
+  min-width: 4rem;
+  padding: var(--space-2);
+  border: 1px solid var(--border-strong);
+  vertical-align: top;
+  text-align: left;
+}
+
+.editor-body th,
+.article-body th {
+  background: var(--surface-alt);
+  font-weight: 600;
+}
+
+.editor-body td p,
+.editor-body th p,
+.article-body td p,
+.article-body th p {
+  margin: 0;
+}
+
+/* Photos with a caption. */
+.figure {
+  margin: var(--space-4) 0;
+}
+
+.figure-img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  border-radius: var(--radius-control);
+}
+
+.figure-caption {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-small);
+  text-align: center;
+}
+
+.figure-caption:empty {
+  display: none;
+}
+
+.figure-actions {
+  justify-content: center;
+  margin: var(--space-2) 0 0;
+}
+
+.figure-wait {
+  display: block;
+  padding: var(--space-5);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-control);
+  text-align: center;
+}
+
+.edit-actions,
+.review-actions {
+  margin: 0 0 var(--space-5);
+}
+
+/* ---------- the board's view of an article ---------- */
+.article {
+  margin: 0 0 var(--space-5);
+}
+
+.article .cover-img {
+  margin: 0 0 var(--space-4);
+}
+
+.article-title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-h2);
+  overflow-wrap: anywhere;
+}
+
+.article-summary {
+  font-size: var(--text-body-lg);
+  font-style: italic;
+}
+
+.article-body {
+  line-height: 1.6;
+  overflow-wrap: break-word;
+}
+
+/* ---------- dialogs ---------- */
+dialog {
+  width: calc(100% - var(--space-6));
+  max-width: 32rem;
+  max-height: calc(100vh - var(--space-6));
+  overflow-y: auto;
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-dialog);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-float);
+}
+
+dialog::backdrop {
+  background: var(--text);
+  opacity: 0.4;
+}
+
+dialog form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+dialog h2 {
+  margin: 0;
+  font-size: var(--text-h3);
+}
+
+dialog p {
+  margin: 0 0 var(--space-4);
+}
+
+dialog form p {
+  margin: 0;
+}
+
+dialog .field {
+  margin: 0;
+}
+
+.photo-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 14rem;
+  margin: 0 auto;
+  border-radius: var(--radius-control);
+}
+
+.photo-preview img:not([src]) {
+  display: none;
+}
+
+@media (max-width: 479px) {
+  .actions .btn {
+    width: 100%;
+  }
+}
