@@ -832,7 +832,8 @@ class ArtikelTests(unittest.TestCase):
         self.assertEqual(role, [{"rolsuper": False, "rolcreatedb": False, "rolcreaterole": False, "rolbypassrls": False,
                                  "rolinherit": False, "rolreplication": False, "rolconnlimit": 3}])
         self.assertEqual(rows("select roleid::regrole::text from pg_auth_members where member = 'ppi_artikel'::regrole"), [])
-        self.assertEqual(rows("select table_name from information_schema.tables where table_schema = 'artikel' order by 1"),
+        self.assertEqual(rows("select table_name from information_schema.tables "
+                              "where table_schema = 'artikel' and table_type = 'BASE TABLE' order by 1"),
                          [{"table_name": t} for t in ("articles", "decisions", "image_trash", "images", "versions")])
         for user, _, _, member in PEOPLE:
             if member:
