@@ -1,0 +1,191 @@
+# Tests for apps/artikel (Tulis Artikel, artikel.ppiirlandia.com). Runs when
+# the app, its workflows, its database SQL, the PPI logos, the design
+# foundation (assets/ui), or the Logto version and settings it is tested
+# against change, and weekly on main so that new vulnerabilities are caught
+# even when nobody changes the app. Made-up people and articles only; the
+# photos go to a fake Google Cloud Storage and the board alert to a fake
+# Discord webhook (tests/e2e/fakes.mjs). Nothing reaches Google or Discord.
+name: artikel-ci
+
+on:
+  pull_request:
+    paths:
+      - "apps/artikel/**"
+      - "apps/sso/sql/artikel.sql"
+      - "apps/sso/sql/ppi-members.sql"
+      - "apps/sso/sql/backup-role.sql"
+      - "apps/sso/sql/purge-role.sql"
+      - "assets/brand/**"
+      - "assets/ui/**"
+      - "apps/sso/deploy/**"
+      - "apps/sso/config/logto.yaml"
+      - ".github/workflows/artikel-*.yml"
+  schedule:
+    - cron: "37 7 * * 1" # Mondays 07:37 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: artikel-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: apps/artikel
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Node version from the Dockerfile
+        id: node
+        run: |
+          set -eu
+          version="$(sed -n 's#^FROM docker.io/library/node:\([0-9.]*\)-.*#\1#p' Dockerfile | sort -u)"
+          [ "$(printf '%s\n' "$version" | wc -l)" = 1 ] || { echo "Both stages must use the same Node image"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+      - name: No secrets or build output committed
+        run: |
+          bad="$(git ls-files . | grep -E '(^|/)\.env(\..*)?$|(^|/)__pycache__/|\.pyc$|\.pem$|\.key$|(^|/)node_modules/|(^|/)dist/' | grep -v '\.env\.example$' || true)"
+          if [ -n "$bad" ]; then echo "Remove these files from git:"; echo "$bad"; exit 1; fi
+      - name: Exactly one secret, ARTIKEL_CONFIG, and the deploy keeps the other settings
+        run: |
+          set -eu
+          wf=../../.github/workflows/artikel-deploy.yml
+          # The deploy may name Secret Manager only in its one --set-secrets
+          # line, and that line may hold only ARTIKEL_CONFIG.
+          lines="$(grep -n -E -- '--(set|update)-secrets' "$wf" || true)"
+          [ "$(printf '%s\n' "$lines" | grep -c .)" = 1 ] || { echo "artikel-deploy.yml must set secrets exactly once"; exit 1; }
+          grep -Eq -- '--set-secrets="?ARTIKEL_CONFIG=\$\{?SECRET_NAME\}?:latest"?' <<< "$lines" \
+            || { echo "artikel-deploy.yml may set only ARTIKEL_CONFIG"; exit 1; }
+          # The server only reads the environment variable.
+          if git grep -n -I -i -E 'secretmanager|--set-secrets|--update-secrets' -- server web Dockerfile package.json; then
+            echo "The app's code must not call Secret Manager itself"; exit 1
+          fi
+          # ARTIKEL_APP_ID is set on the service by the admin; replacing all
+          # settings would delete it.
+          if grep -n -E -- '--(set-env-vars|env-vars-file|clear-env-vars|remove-env-vars)' "$wf"; then
+            echo "artikel-deploy.yml may only use --update-env-vars"; exit 1
+          fi
+          if grep -Eq '^(ARTIKEL_APP_ID|ARTIKEL_CONFIG|GCS_API_URL|METADATA_URL|GITHUB_JWKS_URL):' deploy/env.yaml; then
+            echo "ARTIKEL_APP_ID, ARTIKEL_CONFIG and the test-only addresses do not belong in deploy/env.yaml"; exit 1
+          fi
+          # "Tayang" stays off until the website exists (IT lead, task #artikel).
+          grep -qx 'WEBSITE_LIVE: "false"' deploy/env.yaml || echo "::notice::WEBSITE_LIVE is not \"false\": check that the website reads the feed"
+      - name: The photos are reached only through the app's own account (no key)
+        run: |
+          if git grep -n -I -i -E 'private_key|GOOGLE_APPLICATION_CREDENTIALS|keyFile|signBlob|signedUrl|X-Goog-Signature' -- server web Dockerfile package.json deploy; then
+            echo "No Google keys or signed URLs: the server uses its metadata-server token"; exit 1
+          fi
+      - name: Shell scripts (shellcheck)
+        run: shellcheck tests/run.sh
+      - name: Install (exact versions, no install scripts)
+        run: npm ci --ignore-scripts --no-fund
+      - name: Known vulnerabilities in packages (high and critical)
+        run: npm audit --audit-level=high
+      - name: Syntax
+        run: |
+          npm run check
+          python -m py_compile tests/e2e/test_artikel.py
+      - name: Unit tests
+        run: npm test
+      - name: Page script builds without eval (CSP script-src 'self')
+        run: |
+          npm run build
+          if grep -E -l '\beval\(|new Function\(' dist/*.js; then echo "These page scripts use eval or new Function"; exit 1; fi
+
+  db:
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Node version from the Dockerfile
+        id: node
+        run: |
+          set -eu
+          version="$(sed -n 's#^FROM docker.io/library/node:\([0-9.]*\)-.*#\1#p' Dockerfile | sort -u)"
+          [ "$(printf '%s\n' "$version" | wc -l)" = 1 ] || { echo "Both stages must use the same Node image"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+      - name: Install (exact versions, no install scripts)
+        run: npm ci --ignore-scripts --no-fund
+      # The same PostgreSQL as Neon's (17), pinned by digest like the
+      # end-to-end tests. Trust only on this runner's own port.
+      - name: PostgreSQL 17.12 (made-up data only)
+        run: |
+          set -eu
+          docker run -d --name artikel-db -p 127.0.0.1:5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust \
+            docker.io/library/postgres:17.12-alpine3.25@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+          for _ in $(seq 1 60); do
+            if pg_isready -q -h 127.0.0.1 -p 5432 -U postgres; then break; fi
+            sleep 1
+          done
+          pg_isready -h 127.0.0.1 -p 5432 -U postgres
+      - name: Database tests (artikel.sql with the real ppi-members.sql, store.js and articles.js)
+        env:
+          ARTIKEL_TEST_DB: postgresql://postgres@127.0.0.1:5432/postgres
+        run: |
+          set -eu
+          npm run test:db 2>&1 | tee "$RUNNER_TEMP/db.txt"
+          # Skipped tests would pass silently.
+          if grep -Eq '^# skipped [1-9]|^ℹ skipped [1-9]' "$RUNNER_TEMP/db.txt"; then echo "Database tests were skipped"; exit 1; fi
+
+  test:
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      # The design checks drive the runner's Chrome with tests/e2e/screens.mjs.
+      - name: Node version from the Dockerfile
+        id: node
+        run: |
+          set -eu
+          version="$(sed -n 's#^FROM docker.io/library/node:\([0-9.]*\)-.*#\1#p' Dockerfile | sort -u)"
+          [ "$(printf '%s\n' "$version" | wc -l)" = 1 ] || { echo "Both stages must use the same Node image"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+      - name: End-to-end tests with Logto, PostgreSQL and fake Google Cloud Storage and Discord (fake data only)
+        env:
+          SCREENSHOTS: ${{ runner.temp }}/design-screenshots
+        run: sh tests/run.sh
+      - name: Keep the design screenshots (every screen, 360/768/1280 px, light and dark)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: design-screenshots-artikel
+          path: ${{ runner.temp }}/design-screenshots
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Scan the artikel image (fixable high and critical)
+        if: ${{ !cancelled() }}
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ppi-artikel:ci
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table

@@ -8,6 +8,12 @@
       "url": "https://2fa.ppiirlandia.com/"
     },
     {
+      "id": "artikel",
+      "name": "Tulis Artikel",
+      "description": "Tulis artikel untuk website PPI Irlandia, ditinjau pengurus sebelum tayang",
+      "url": "https://artikel.ppiirlandia.com/"
+    },
+    {
       "id": "blast",
       "name": "Blast Mail",
       "description": "Kirim pengumuman lewat email, satu email untuk setiap penerima (khusus pengurus inti dan tim IT)",

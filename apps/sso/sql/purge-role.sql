@@ -40,6 +40,15 @@
 --       the daily counts after 30 days.
 --     The stop list (keyed fingerprints, never addresses) is kept: it is
 --     how a person who replied BERHENTI stays off every later list.
+--   - Tulis Artikel (schema artikel, once artikel.sql made it; privacy
+--     notice v1.10 section 6), counted with "other", by artikel.purge_expired()
+--     (apps/sso/sql/artikel.sql):
+--       drafts and "perlu revisi" not sent again, 12 months after the last
+--       change; rejected articles 90 days after the decision (for a live
+--       article only the draft or rejected edit goes, the live version
+--       stays); versions 90 days after a newer one replaced them, except
+--       both halves of a typo fix; photos no copy uses, 7 days after that;
+--       a deleted account's article once it is no longer live.
 -- Logto never deletes any of these itself. Retention: docs/data-map.md and
 -- the GDPR-07 exception in GUARDRAIL-EXCEPTIONS.md (logs: 30 days; webhook
 -- calls: about 1 day). Logto's console can resend a webhook call only while
@@ -174,11 +183,16 @@ begin
     get diagnostics n = row_count;
     other_deleted := other_deleted + n;
   end if;
+
+  -- Tulis Artikel (apps/sso/sql/artikel.sql, privacy notice v1.10 section 6).
+  if to_regprocedure('artikel.purge_expired()') is not null then
+    other_deleted := other_deleted + artikel.purge_expired();
+  end if;
 end;
 $$;
 
 comment on function ppi.purge_expired() is
-  'PPI Irlandia: deletes webhook call logs (TriggerHook.*) at every run, other logs > 30 days, email codes > 1 day, sessions expired > 1 day, related sign-in records, old tree handles after their 90 days, Blast Mail addresses and unsent drafts > 30 days, blasts > 1 year. apps/sso/sql/purge-role.sql';
+  'PPI Irlandia: deletes webhook call logs (TriggerHook.*) at every run, other logs > 30 days, email codes > 1 day, sessions expired > 1 day, related sign-in records, old tree handles after their 90 days, Blast Mail addresses and unsent drafts > 30 days, blasts > 1 year, article drafts > 12 months, rejected articles and replaced versions > 90 days, unused article photos > 7 days. apps/sso/sql/purge-role.sql';
 
 revoke all on function ppi.purge_expired() from public;
 grant usage on schema ppi to logto_purge;

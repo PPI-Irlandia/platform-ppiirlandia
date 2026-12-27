@@ -24,7 +24,8 @@ in dry run until IT switches it on (section 5); the IT panel at
 notice v1.7); the link pages' tables in schema `tree` and their role
 ([`sql/tree.sql`](../sql/tree.sql), section 3b, notice v1.8); Blast Mail's tables in
 schema `blast` and their role ([`sql/blast.sql`](../sql/blast.sql), section 3c,
-notice v1.9). Next: the pendataan form
+notice v1.9); Tulis Artikel's tables in schema `artikel` and their role
+([`sql/artikel.sql`](../sql/artikel.sql), section 3d, notice v1.10). Next: the pendataan form
 (v1.2 B1, D) on the platform. Later: B2 and the rest of the lifecycle jobs.
 
 ## Three places, three owners
@@ -547,6 +548,79 @@ Who may do what:
 - **The IT panel** has no access. **The backup** reads them; **the daily
   clean-up** deletes as above and cannot read them.
 
+## 3d. Neon, schema `artikel`: Tulis Artikel (notice v1.10)
+
+Members' articles at `artikel.ppiirlandia.com`, reviewed by the board before
+they go live ([`sql/artikel.sql`](../sql/artikel.sql), [apps/artikel](../../artikel), its own
+[data map](../../artikel/docs/data-map.md) has every column). New data items
+since notice v1.10 (section 3: the articles, their versions and the writer's
+account ID, and the review log, legitimate interest; the name shown on a live
+article, consent; section 5: the board sees the real writer of an anonymous
+article, photos lose their file name and location and camera data; section 6:
+retention). Writing needs `app:artikel` (every role); the review needs
+`artikel:review` of the API resource `https://artikel.ppiirlandia.com/api`
+(role `board` only, [settings-as-code.md](settings-as-code.md)). Five tables
+and a view:
+
+- **`artikel.articles`**: one row per article: the working copy the writer
+  edits (title, summary, category, language, content, cover), its state
+  (`draft`, `submitted`, `revision`, `rejected`, `approved`; live is
+  `live_version_id`), times, the writer's account ID (`author_id`) and a
+  random `public_id` for the website. The name choice (`byline_mode`:
+  `name`, `full` or `anon`) with the name, university and level the database
+  copies from Logto and `ppi.members` at submission, never typed; `anon`
+  keeps none of them, and the consent time is kept for `name` and `full`.
+- **`artikel.versions`**: a fixed copy of every submission (with the time of
+  the writer's three ticks) and of every typo fix by the board (kind
+  `typo_fix`, linked to the copy it changed). The writer sees each fix.
+- **`artikel.images`**: one row per photo in the bucket
+  `ppi-ie-artikel-images`: a random ID (32 hex digits, also the file's name
+  in the bucket, never the original file name), type, size, width, height.
+  Captions and alt text are part of the content.
+- **`artikel.decisions`**: the review log: what was decided (also sent,
+  withdrawn, published, taken down), the reason where one is needed, who
+  decided (account ID) and when.
+- **`artikel.image_trash`**: random IDs of deleted photos until the app has
+  deleted them from the bucket.
+- **`artikel.feed`** (a view): the published articles for the future website,
+  opened to no role yet. Never an account ID or review data; an anonymous
+  writer, or one whose account is gone, is only "Anggota PPI Irlandia".
+
+Kept (notice v1.10 section 6, deleted by `artikel.purge_expired()`, which
+`purge_expired()` in [`sql/purge-role.sql`](../sql/purge-role.sql) runs):
+
+- **Drafts and "Perlu revisi" not sent again:** 12 months after the last
+  change; the app warns the writer 30 days before.
+- **Rejected articles:** 90 days after the decision (for a live article only
+  the rejected edit goes; the live version stays).
+- **Waiting or approved:** until live, withdrawn or deleted. **Live:** until
+  the writer or the board takes it down, or the writer deletes it.
+- **Old versions:** 90 days after a newer one replaced them; both halves of
+  a typo fix stay while the article exists.
+- **Photos no copy uses:** 7 days, then the bucket's soft delete keeps the
+  file 7 more days.
+- **Account deleted** (database triggers, inside Logto's own delete): articles
+  that are not live go at once with their photos; a live article keeps only
+  its live version and photos, as "Anggota PPI Irlandia".
+
+Who may do what:
+
+- **The app's role `ppi_artikel`:** reads `artikel.articles`,
+  `artikel.versions`, `artikel.images` and `artikel.decisions`; changes them
+  only through the `artikel.*` functions, which check the account ID and the
+  rules (only the writer's own articles; the board's functions never on the
+  reviewer's own article; limits on drafts, waiting articles and photos).
+  From Logto and `ppi` it reads only the writer's own name, university and
+  level (`artikel.whoami`), and for the board the real writer and the
+  deciders of one article (`artikel.review_names`). It cannot read
+  `artikel.feed` or the photo trash (it empties the trash through two
+  functions), other Logto tables or the other `ppi` data, and its
+  connections are limited to 3. The app checks `artikel:review` before any
+  board function.
+- **The IT panel** has no access. **The backup** reads every table; **the
+  daily clean-up** deletes as above. The photo files are not in the backup
+  ([backup-restore.md](backup-restore.md)).
+
 ## 4. Which app gets what (MEM-06)
 
 | App | Gets | Never gets |
@@ -559,6 +633,7 @@ Who may do what:
 | Link pages, Logto app "PPI Tree" (`tree.ppiirlandia.com`, [apps/tree](../../tree), `app:tree`, every role) | The member's account ID from their own sign-in; the `tree` tables through `ppi_tree` (section 3b); public pages need no sign-in | Names, emails, `customData`, Neon `ppi` tables; visitor data of a page or link (only the click count goes up) |
 | IT panel, link pages (notice v1.8 section 5) | Every page and reserved name, with the owner's or assignee's name and sign-in email for misuse cases; hides and unhides a page with a reason, reserves, assigns and unreserves names, each logged | Editing, adding or deleting a page or link; deleting a name that has a page |
 | Blast Mail, Logto app "PPI Blast" (`blast.ppiirlandia.com`, [apps/blast](../../blast), `app:blast`, roles `board` and `it` only) | The sender's account ID from their own sign-in; their own name and sign-in email (`blast.whoami`); the `blast` tables through `ppi_blast` (section 3c) | Other members' names, emails or `customData`; Neon `ppi` tables; the stop list's content; open or click data (Brevo keeps it, the app never fetches it) |
+| Tulis Artikel, Logto app "PPI Artikel" (`artikel.ppiirlandia.com`, [apps/artikel](../../artikel), `app:artikel`, every role; `artikel:review`, role `board` only) | The writer's account ID from their own sign-in; their own name, university and level (`artikel.whoami`, for the name choice); the `artikel` tables through `ppi_artikel` (section 3d); for the board, the real writer and the deciders of an article under review (`artikel.review_names`) | Other members' names, emails or `customData`; phone, county; other Neon `ppi` data; the original photo file name or its location and camera data (removed in the browser before upload) |
 | Lifecycle job ([`tools/lifecycle/`](../tools/lifecycle/README.md), GitHub Actions) | Users, roles and `customData` (Management API), the `ppi` tables through `ppi_lifecycle` | Anything outside its tasks; it never reads `ppi.member_stats` |
 | KPU import tool (IT lead's computer, MEM-13) | Creates or updates accounts (name, campus email, role), `ppi.members` / `ppi.member_emails` rows, and `customData.display` | Phone, county, any other `customData` key; the file never leaves that computer |
 | Any later app | Only what its own row in [data-map.md](data-map.md) lists | The rest |

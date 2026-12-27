@@ -474,6 +474,54 @@ database. Then:
    log. Secret Manager is then at 6 of 6, the last free one; never add a
    7th.
 
+### 8h. Tulis Artikel (notice v1.10)
+
+Tulis Artikel's tables and their role, then the service `ppi-ie-artikel`:
+[apps/artikel/docs/setup.md](../../artikel/docs/setup.md). Run after the
+Reviewer's PASS and before the merge. As `logto` with `psql`, NOT in the
+Neon console, in this order (the backup and the daily clean-up get their
+rights on the new tables only when their files run after it; the IT panel
+does not read them):
+
+```sh
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/artikel.sql
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/backup-role.sql
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/purge-role.sql   # drafts after 12 months, rejected and old versions after 90 days, unused photos after 7 days
+```
+
+`artikel.sql` makes the schema `artikel` and gives the role `ppi_artikel` a
+random throwaway password made inside the database (run again, it keeps an
+existing role's password). Then:
+
+1. In the Neon console, **Roles > `ppi_artikel` > Reset password**. Copy the
+   new password straight into the next step; do not paste it anywhere else.
+2. Create the Secret Manager secret `ppi-ie-artikel-config` with one JSON
+   value, readable (Secret Manager accessor) only by the service account
+   `ppi-ie-artikel`:
+
+   ```json
+   {"dbUrl": "postgresql://ppi_artikel:PASSWORD@HOST/logto?sslmode=require",
+    "discordUrl": "https://discord.com/api/webhooks/ID/TOKEN"}
+   ```
+
+   All values are placeholders: `discordUrl` is a webhook of the board's
+   private Discord channel, made only for Tulis Artikel (it gets one fixed
+   line per article sent for review, never a name or title). The real
+   values go only into the secret, never into the repo, a chat or a log.
+   This is the 7th secret, one past Secret Manager's free six: its small
+   monthly cost was approved by the IT lead with the plan (26 Dec 2026,
+   task #artikel, guardrail MEM-15). Add no further secret without asking.
+
+The photos go into the bucket `ppi-ie-artikel-images` (europe-west1, public
+access prevention enforced, uniform bucket-level access, soft delete 7 days,
+versioning off), not into Neon; only the service account `ppi-ie-artikel`
+has rights on it, and the SSO backup does not copy it
+([backup-restore.md](backup-restore.md)). The bucket and the service are
+set up in [apps/artikel/docs/setup.md](../../artikel/docs/setup.md). After
+the merge, the release run's `sso-config apply` job creates the API resource "PPI
+Artikel review" and the app "PPI Artikel"; the admin then puts the app's ID
+into the Cloud Run setting `ARTIKEL_APP_ID` of `ppi-ie-artikel`.
+
 ## 9. Email and branding
 
 - [email.md](email.md): connect Brevo and switch sign-in to email codes.
