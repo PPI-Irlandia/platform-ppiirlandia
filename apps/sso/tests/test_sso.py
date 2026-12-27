@@ -2299,7 +2299,8 @@ class SsoTests(unittest.TestCase):
         try:
             connector = management(token, "POST", "/api/connectors", {
                 "connectorId": "simple-mail-transfer-protocol",
-                "config": {**SMTP_NOWHERE, "host": "127.0.0.1", "port": CATCHER_PORT},
+                "config": {**SMTP_NOWHERE, "host": "127.0.0.1", "port": CATCHER_PORT,
+                           "auth": {"user": "e2e-catcher", "pass": secrets.token_hex(8)}},
             })
             user = management(token, "POST", "/api/users", {"primaryEmail": address})
             # A sign-in code, as the sign-in page asks for it (sign-up is closed
@@ -2338,8 +2339,9 @@ class SsoTests(unittest.TestCase):
                 self.assertEqual(mail["Subject"], "Kode OTP PPI Irlandia Anda")
                 self.assertFalse(mail.is_multipart(), "HTML only: no plain-text part")
                 self.assertEqual(mail.get_content_type(), "text/html")
-                html = mail.get_content().replace("\r\n", "\n")
-                before, after = details["content"].replace("\r\n", "\n").split("{{code}}")
+                # Line ends as the template's; the last line end is the mail's own.
+                html = mail.get_content().replace("\r\n", "\n").rstrip("\n")
+                before, after = details["content"].replace("\r\n", "\n").rstrip("\n").split("{{code}}")
                 self.assertTrue(html.startswith(before), "the stored template, not the connector's")
                 self.assertTrue(html.endswith(after))
                 code = html[len(before):len(html) - len(after)]
@@ -2813,7 +2815,8 @@ SMTP_NOWHERE = {
     ],
 }
 # test_79a: a mail catcher that speaks just enough SMTP for Logto's connector
-# (nodemailer, no TLS offered, no login), run with `node -e` inside the core
+# (nodemailer, no TLS offered, any AUTH PLAIN login accepted: Logto drops an
+# empty `auth: {}` when it saves a connector), run with `node -e` inside the core
 # container on 127.0.0.1. Each email lands whole in CATCHER_DIR/<n>.eml. It
 # stops by itself after three minutes if the test cannot stop it.
 CATCHER_DIR = "/tmp/ppi-mail-catcher"
@@ -2824,7 +2827,7 @@ const dir = %(dir)r;
 fs.mkdirSync(dir, { recursive: true });
 let n = 0;
 net.createServer((s) => {
-  let buf = '', inData = false;
+  let buf = '', inData = false, authPending = false;
   s.write('220 catcher\\r\\n');
   s.on('data', (d) => {
     buf += d.toString('latin1');
@@ -2843,9 +2846,15 @@ net.createServer((s) => {
       }
       const eol = buf.indexOf('\\r\\n');
       if (eol < 0) return;
-      const verb = buf.slice(0, 4).toUpperCase();
+      const line = buf.slice(0, eol), verb = line.slice(0, 4).toUpperCase();
       buf = buf.slice(eol + 2);
-      if (verb === 'EHLO' || verb === 'HELO') s.write('250 catcher\\r\\n');
+      if (authPending) { authPending = false; s.write('235 ok\\r\\n'); }
+      else if (verb === 'EHLO') s.write('250-catcher\\r\\n250 AUTH PLAIN\\r\\n');
+      else if (verb === 'HELO') s.write('250 catcher\\r\\n');
+      else if (verb === 'AUTH') {
+        if (line.trim().split(/\\s+/).length > 2) s.write('235 ok\\r\\n');
+        else { authPending = true; s.write('334 \\r\\n'); }
+      }
       else if (verb === 'DATA') { inData = true; s.write('354 go on\\r\\n'); }
       else if (verb === 'QUIT') { s.end('221 bye\\r\\n'); return; }
       else s.write('250 ok\\r\\n');
