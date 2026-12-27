@@ -78,9 +78,9 @@
   },
   {
     "version": "1.11",
-    "effective": "2027-01-04",
-    "placeholders": { "[tanggal berlaku]": "4 Januari 2027" },
+    "effective": "2026-12-28",
+    "placeholders": { "[tanggal berlaku]": "28 Desember 2026" },
     "notice_sha256": "ed09f540a85cb45619bc4f885263bf9b317b10f32ad46aae36ba974c400356a1",
-    "page_sha256": "ecff85dd17ffb77b41f5a920d0415f27696d1a26f586d72a462603668623ffa5"
+    "page_sha256": "22b4bc20cbdcd5cd1b216ec2d6337cc245fde2ede829f492656f687a34c25225"
   }
 ]

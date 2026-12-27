@@ -157,8 +157,8 @@ so its sum does not change. Once merged, the date is final (v1.4's to
 v1.7's dates were final at their merge the same way).
 
 v1.11 (Jastip Market `jastip.ppiirlandia.com`: three section 3 rows, sections
-5 and 6) uses the same placeholder way: its date is **4 Januari 2027**
-(`2027-01-04`) until the merge day is known. Before merge, change it in the
+5 and 6) uses the same placeholder way: its date is **28 Desember 2026**
+(`2026-12-28`), the planned merge day. If the merge moves, change it in the
 same three places (the v1.11 entry of `versions.json` twice and the v1.11 row
 of "Riwayat versi" in `runtime/privacy/v1.11.html`), then update
 `page_sha256` and run `node apps/sso/tests/test_privacy.js`.
