@@ -2341,15 +2341,14 @@ class SsoTests(unittest.TestCase):
                 self.assertEqual(mail.get_content_type(), "text/html")
                 # Line ends as the template's; the last line end is the mail's own.
                 html = mail.get_content().replace("\r\n", "\n").rstrip("\n")
-                before, after = details["content"].replace("\r\n", "\n").rstrip("\n").split("{{code}}")
-                self.assertTrue(html.startswith(before), "the stored template, not the connector's")
-                self.assertTrue(html.endswith(after))
-                code = html[len(before):len(html) - len(after)]
-                self.assertRegex(code, r"^\d{6}$", "Logto put the code in")
-                self.assertEqual(
-                    query(f"select code from passcodes where tenant_id = 'default' and email = '{address}' and type = '{kind}'"),
-                    code, "the code Logto keeps for this account",
-                )
+                template = details["content"].replace("\r\n", "\n").rstrip("\n")
+                # One code box in the Indonesian section, one in the English.
+                self.assertEqual(template.count("{{code}}"), 2)
+                code = query(f"select code from passcodes where tenant_id = 'default' and email = '{address}' and type = '{kind}'")
+                self.assertRegex(code, r"^\d{6}$")
+                # The stored template, not the connector's, with the code Logto
+                # keeps for this account in both places.
+                self.assertEqual(html, template.replace("{{code}}", code))
                 self.assertIn('src="https://sso.test/ppi/brand/ppi-logo-main-email.png"', html)
                 self.assertNotIn("E2E", html)
         self.assertNotEqual(expected["SignIn"]["content"], expected["Generic"]["content"], "each email has its own template")

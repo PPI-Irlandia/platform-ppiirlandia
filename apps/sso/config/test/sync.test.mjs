@@ -420,24 +420,9 @@ describe('the code emails (email-templates.mjs)', () => {
   const visible = (html) => html.replace(/<style>[\s\S]*?<\/style>/, '').replace(/<[^>]+>/g, '\n').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
     .split('\n').map((l) => l.trim()).filter(Boolean);
 
-  test('the approved wording, word for word, Indonesian first with English below (IT lead, #design)', () => {
+  test('the approved wording, word for word: the full Indonesian section, then the full English section (IT lead, #design)', () => {
     assert.equal(SUBJECT, 'Kode OTP PPI Irlandia Anda');
     assert.deepEqual(CODE_EMAIL_TYPES, ['SignIn', 'Register', 'Generic']);
-    const common = [
-      'Perhimpunan Pelajar Indonesia di Republik Irlandia',
-      'Kode OTP Anda', 'Your OTP code',
-      'Halo,', 'Hello,',
-    ];
-    const tail = [
-      'Kode ini berlaku selama 10 menit.', 'This code expires in 10 minutes.',
-      'Demi keamanan akun Anda, jangan berikan kode ini kepada siapa pun. Pengurus dan tim IT PPI Irlandia tidak akan pernah meminta kode ini.',
-      'To keep your account safe, never share this code with anyone. PPI Irlandia board members and the IT team will never ask you for it.',
-    ];
-    const end = [
-      'Salam hangat,', 'Tim IT PPI Irlandia', 'Kind regards,', 'PPI Irlandia IT Team',
-      'Email ini dikirim otomatis oleh sistem akun PPI Irlandia (sso.ppiirlandia.com). Mohon tidak membalas email ini.',
-      'This is an automated email from the PPI Irlandia account system (sso.ppiirlandia.com). Please do not reply.',
-    ];
     const want = {
       SignIn: ['Gunakan kode berikut untuk masuk ke akun PPI Irlandia Anda:', 'Use the code below to sign in to your PPI Irlandia account:',
         'Jika Anda tidak merasa meminta kode ini, abaikan email ini. Tidak ada yang bisa masuk ke akun Anda tanpa kode tersebut.',
@@ -454,20 +439,51 @@ describe('the code emails (email-templates.mjs)', () => {
       assert.equal(subject, SUBJECT, type);
       assert.equal(contentType, 'text/html', type);
       const [intro, introEn, ignore, ignoreEn] = want[type];
+      const indonesian = [
+        'Kode OTP Anda', 'Halo,', intro, CODE,
+        'Kode ini berlaku selama 10 menit.',
+        'Demi keamanan akun Anda, jangan berikan kode ini kepada siapa pun. Pengurus dan tim IT PPI Irlandia tidak akan pernah meminta kode ini.',
+        ignore, 'Salam hangat,', 'Tim IT PPI Irlandia',
+      ];
+      const english = [
+        'Your OTP code', 'Hello,', introEn, CODE,
+        'This code expires in 10 minutes.',
+        'To keep your account safe, never share this code with anyone. PPI Irlandia board members and the IT team will never ask you for it.',
+        ignoreEn, 'Kind regards,', 'PPI Irlandia IT Team',
+      ];
+      // The footer stays as it was: both languages together.
+      const footer = [
+        'Email ini dikirim otomatis oleh sistem akun PPI Irlandia (sso.ppiirlandia.com). Mohon tidak membalas email ini.',
+        'This is an automated email from the PPI Irlandia account system (sso.ppiirlandia.com). Please do not reply.',
+      ];
       // The hidden preview line first, then every visible text in order.
       assert.deepEqual(visible(content), [
         SUBJECT,
         'Kode ini berlaku selama 10 menit. This code expires in 10 minutes.',
-        ...common, intro, introEn, CODE, ...tail, ignore, ignoreEn, ...end,
+        'Perhimpunan Pelajar Indonesia di Republik Irlandia',
+        ...indonesian, ...english, ...footer,
       ], type);
       assert.deepEqual(codeEmailTexts(type).intro, [intro, introEn], type);
     }
   });
 
-  test('email-safe and link-free: one {{code}}, no links, scripts or outside styles; the logo is the only image', () => {
+  test('a horizontal line between the two languages; the English section is marked as English', () => {
     for (const type of CODE_EMAIL_TYPES) {
       const { content } = renderCodeEmail(type, { logoUrl: LOGO });
-      assert.deepEqual(content.match(/\{\{[^}]*\}\}/g), ['{{code}}'], type);
+      const id = content.indexOf('Kode OTP Anda</h1>');
+      const line = content.indexOf('<tr><td class="pad sep" lang="en" style="padding:32px;border-top:1px solid #DBAA79">');
+      const en = content.indexOf('Your OTP code</h2>');
+      const footer = content.indexOf('<tr><td class="pad sep" style="padding:20px 32px 28px;border-top:1px solid #DBAA79">');
+      assert.ok(id > 0 && id < line && line < en && en < footer, `${type}: Indonesian, line, English, footer`);
+      assert.equal(content.match(/<h1[\s>]/g).length, 1, type);
+      assert.match(content, /\.sep\{border-color:#626D47!important\}/, `${type}: the line in the dark border colour`);
+    }
+  });
+
+  test('email-safe and link-free: one {{code}} per language, no links, scripts or outside styles; the logo is the only image', () => {
+    for (const type of CODE_EMAIL_TYPES) {
+      const { content } = renderCodeEmail(type, { logoUrl: LOGO });
+      assert.deepEqual(content.match(/\{\{[^}]*\}\}/g), ['{{code}}', '{{code}}'], type);
       assert.doesNotMatch(content, /<a[\s>]|href=|<script|<link|<form|<iframe|@import|javascript:|url\(/i, type);
       assert.deepEqual([...content.matchAll(/<img [^>]*>/g)].map((m) => m[0]),
         [`<img src="${LOGO}" width="38" height="56" alt="PPI Irlandia" style="display:block;width:38px;height:56px;border:0">`], type);

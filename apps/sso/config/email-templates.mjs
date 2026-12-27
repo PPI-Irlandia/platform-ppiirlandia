@@ -1,11 +1,14 @@
-// The emails that carry a one-time code (OTP), in Indonesian with the English
-// below each paragraph. sync.mjs sends them to Logto's email templates
-// (Management API /email-templates); Logto fills in {{code}} and the SMTP
-// connector sends them as HTML (docs/email.md).
+// The emails that carry a one-time code (OTP): the full Indonesian text, a
+// thin line, then the full English text, and one footer in both languages.
+// sync.mjs sends them to Logto's email templates (Management API
+// /email-templates); Logto fills in {{code}} and the SMTP connector sends them
+// as HTML (docs/email.md).
 //
 // Wording approved by the IT lead (task #design, 27 Dec 2026): subject
 // "Kode OTP PPI Irlandia Anda", heading "Kode OTP Anda", one email with both
-// languages. Never change a text here without that approval.
+// languages. Layout (task #design, 27 Dec 2026): each language as one full
+// section, a horizontal line between them, the footer unchanged. Never change
+// a text here without that approval.
 //
 // The look is Blast Mail's "Opsi 3" (apps/blast/server/email.js,
 // TEMPLATE_LOOK.newsletter): the gold band with the ochre edge, the official
@@ -15,9 +18,11 @@
 // tables for the layout, styles inline, at most 600 px wide. No links at all,
 // so members learn that a code email never asks them to click anything.
 //
-// Every text is escaped. The only placeholder is {{code}}: Logto's SMTP
-// connector replaces only the values it sends (code, locale, type), and a
-// stray {{...}} would reach members as typed.
+// Every text is escaped. The only placeholder is {{code}}, once in each
+// language section, so "the code below" / "kode berikut" is true in both.
+// Logto's SMTP connector replaces every {{code}} (connector-kit
+// replaceSendMessageHandlebars, a global regex) but only the values it sends
+// (code, locale, type), so a stray {{...}} would reach members as typed.
 
 /** The template types this file owns (Logto 1.47 TemplateType). */
 export const CODE_EMAIL_TYPES = Object.freeze(['SignIn', 'Register', 'Generic']);
@@ -100,14 +105,30 @@ export function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
-const ID_STYLE = `margin:0;font-family:${BODY_FONT};font-size:16px;line-height:1.6;color:${C.text}`;
-const EN_STYLE = `margin:2px 0 16px;font-family:${BODY_FONT};font-size:14px;line-height:1.5;color:${C.text}`;
+const P_STYLE = `margin:0 0 16px;font-family:${BODY_FONT};font-size:16px;line-height:1.6;color:${C.text}`;
 
-/** One Indonesian paragraph with its English below, smaller. */
-function pair([id, en], { strong = false } = {}) {
-  const wrap = (t) => (strong ? `<strong>${escapeHtml(t)}</strong>` : escapeHtml(t));
-  return `<p class="t" style="${ID_STYLE}">${wrap(id)}</p>
-<p class="t" lang="en" style="${EN_STYLE}">${wrap(en)}</p>`;
+function p(text, { strong = false } = {}) {
+  const body = strong ? `<strong>${escapeHtml(text)}</strong>` : escapeHtml(text);
+  return `<p class="t" style="${P_STYLE}">${body}</p>`;
+}
+
+/**
+ * One language in full: heading, greeting, intro, the code, then the notes
+ * and the sign-off. i = 0 for Indonesian, 1 for English.
+ */
+function section(t, i) {
+  const tag = i === 0 ? 'h1' : 'h2';
+  return `<${tag} class="t" style="margin:0 0 24px;font-family:${HEAD_FONT};font-size:26px;line-height:1.25;font-weight:800;color:${C.text}">${escapeHtml(t.heading[i])}</${tag}>
+${p(t.hello[i])}
+${p(t.intro[i])}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px"><tr>
+<td align="center" class="box" style="padding:20px 12px;background:${C.bg};border:2px solid ${C.accent};border-radius:8px">
+<span class="t code" style="font-family:${LABEL_FONT};font-size:34px;line-height:1.2;font-weight:700;letter-spacing:8px;color:${C.text}">${CODE}</span>
+</td></tr></table>
+${p(t.expires[i], { strong: true })}
+${p(t.safety[i])}
+${p(t.ignore[i])}
+<p class="t" style="margin:8px 0 0;font-family:${BODY_FONT};font-size:16px;line-height:1.6;color:${C.text}">${escapeHtml(t.regards[i])}<br><strong>${escapeHtml(t.team[i])}</strong></p>`;
 }
 
 // Dark mode: classes override the inline light colours. Clients that ignore
@@ -117,6 +138,7 @@ const DARK_RULES = [
   `.card{background:${C.darkSurface}!important;border-color:${C.darkBorder}!important}`,
   `.box{background:${C.darkBg}!important;border-color:${C.accent}!important}`,
   `.t,.t *,.f,.f *{color:${C.darkText}!important}`,
+  `.sep{border-color:${C.darkBorder}!important}`,
 ].join('');
 
 const STYLES = [
@@ -157,21 +179,12 @@ ${STYLES}
 <td style="vertical-align:middle;font-family:${LABEL_FONT};font-size:14px;line-height:1.4;font-weight:700;color:${BAND.text}">${escapeHtml(BANNER_NAME)}</td>
 </tr></table></td></tr>
 <tr><td class="pad" style="padding:32px">
-<h1 class="t" style="margin:0;font-family:${HEAD_FONT};font-size:26px;line-height:1.25;font-weight:800;color:${C.text}">${escapeHtml(t.heading[0])}</h1>
-<p class="t" lang="en" style="margin:4px 0 24px;font-family:${HEAD_FONT};font-size:16px;line-height:1.4;font-weight:700;color:${C.text}">${escapeHtml(t.heading[1])}</p>
-${pair(t.hello)}
-${pair(t.intro)}
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px"><tr>
-<td align="center" class="box" style="padding:20px 12px;background:${C.bg};border:2px solid ${C.accent};border-radius:8px">
-<span class="t code" style="font-family:${LABEL_FONT};font-size:34px;line-height:1.2;font-weight:700;letter-spacing:8px;color:${C.text}">${CODE}</span>
-</td></tr></table>
-${pair(t.expires, { strong: true })}
-${pair(t.safety)}
-${pair(t.ignore)}
-<p class="t" style="margin:8px 0 0;font-family:${BODY_FONT};font-size:16px;line-height:1.6;color:${C.text}">${escapeHtml(t.regards[0])}<br><strong>${escapeHtml(t.team[0])}</strong></p>
-<p class="t" lang="en" style="margin:2px 0 0;font-family:${BODY_FONT};font-size:14px;line-height:1.5;color:${C.text}">${escapeHtml(t.regards[1])}<br>${escapeHtml(t.team[1])}</p>
+${section(t, 0)}
 </td></tr>
-<tr><td class="pad" style="padding:20px 32px 28px;border-top:1px solid ${C.border}">
+<tr><td class="pad sep" lang="en" style="padding:32px;border-top:1px solid ${C.border}">
+${section(t, 1)}
+</td></tr>
+<tr><td class="pad sep" style="padding:20px 32px 28px;border-top:1px solid ${C.border}">
 <p class="f" style="margin:0 0 6px;font-family:${BODY_FONT};font-size:13px;line-height:1.5;color:${C.text}">${escapeHtml(t.footer[0])}</p>
 <p class="f" lang="en" style="margin:0;font-family:${BODY_FONT};font-size:12px;line-height:1.5;color:${C.text}">${escapeHtml(t.footer[1])}</p>
 </td></tr>

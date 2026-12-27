@@ -104,9 +104,11 @@ lead (task #design); do not change a text without that approval.
   official logo and the full PPI name, a cream card, a dark version, the
   code large in Courier Prime. No links at all: members learn that a code
   email never asks them to click anything.
-- **One email, both languages:** each Indonesian paragraph with its English
-  below it. Subject `Kode OTP PPI Irlandia Anda`, heading `Kode OTP Anda` /
-  `Your OTP code`.
+- **One email, both languages:** the full Indonesian text first (heading
+  `Kode OTP Anda`, the code, the notes, the sign-off), a thin line, then the
+  full English text (heading `Your OTP code`, the same code again), then one
+  footer in both languages. Subject `Kode OTP PPI Irlandia Anda`. Logto puts
+  the code in every `{{code}}`, so both code boxes show the same code.
 - **Three templates:** `SignIn` (signing in), `Register` (creating an
   account) and `Generic` (confirming a change to the account). Logto looks
   for a template in the member's language, then the same type in the sign-in
@@ -130,8 +132,9 @@ lead (task #design); do not change a text without that approval.
   sign-in codes, and PPI looks only at totals in Brevo
   ([data-map.md](data-map.md), Brevo).
 - **Checked in CI:** `npm test` in `config/` checks every text word for word,
-  the single `{{code}}`, no links and the logo; the end-to-end tests store
+  the order (Indonesian, line, English, footer), one `{{code}}` per
+  language, no links and the logo; the end-to-end tests store
   them in a real Logto 1.47, then ask for a sign-in code and a Generic code
   through a mail catcher inside the test container and check that each email
-  is the stored template with the real code in it (`tests/test_sso.py`,
+  is the stored template with the real code in both places (`tests/test_sso.py`,
   test_72 and test_79a).
