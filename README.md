@@ -15,6 +15,7 @@ CI only runs when files in its folder change.
 | PDF Tool (merge, split and edit PDFs in the browser) | [apps/pdf](apps/pdf) | https://pdf.ppiirlandia.com |
 | Blast Mail (announcements by email, board and IT only) | [apps/blast](apps/blast) | https://blast.ppiirlandia.com |
 | Tulis Artikel (members write articles, the board reviews them) | [apps/artikel](apps/artikel) | https://artikel.ppiirlandia.com |
+| Jastip Market (members offer to carry items between Ireland and abroad, the board reviews each new post) | [apps/jastip](apps/jastip) | https://jastip.ppiirlandia.com |
 
 Deployments happen only after a human merges to `main`: one `release` run
 per merge deploys only the apps whose service files changed (never for

@@ -26,6 +26,12 @@
       "url": "https://it.ppiirlandia.com/"
     },
     {
+      "id": "jastip",
+      "name": "Jastip Market",
+      "description": "Buka jastip atau cari titipan barang antara Irlandia dan negara lain",
+      "url": "https://jastip.ppiirlandia.com/"
+    },
+    {
       "id": "pdf",
       "name": "PDF Tool",
       "description": "Gabung, pisah, dan olah PDF langsung di browser",

@@ -228,17 +228,36 @@ test('v1.9 added Blast Mail and the Brevo email note (sections 3, 5, 6 and 9, no
 });
 
 test('v1.10 added Tulis Artikel (sections 3, 5 and 6; the name consent is asked in the artikel app, not here): a v1.9 reader is asked the acknowledgement, nothing else', () => {
-  assert.equal(NOTICE_VERSION, '1.10');
   const before = {
     ...readBefore('1.9'),
     display: { ...readBefore('1.9').display, programmeLength: 'under_1_year' },
   };
   assert.deepEqual(whatToAsk(before), { firstTime: false, acknowledge: true, details: false, programme: false, items: [] });
   const done = applyChanges(before, { acknowledge: true }, T2);
-  assert.deepEqual(done.noticeRead, { version: '1.10', at: T2 });
+  assert.deepEqual(done.noticeRead, { version: NOTICE_VERSION, at: T2 });
   assert.deepEqual(whatToAsk(done), { firstTime: false, acknowledge: false, details: false, programme: false, items: [] });
   // Versions compare as numbers: "1.10" is newer than "1.9", so a v1.9
   // reader is asked once, and nothing else comes back.
+  assert.equal(whatToAsk({ ...done, noticeRead: { version: '1.9', at: T1 } }).acknowledge, true);
+  // No consent box: earlier answers keep their own version and time.
+  assert.deepEqual(done.consents, before.consents);
+  assert.equal(done.phone, before.phone);
+  assert.deepEqual(done.display, before.display);
+  assert.ok(!('requests' in done));
+});
+
+test('v1.11 added Jastip Market (sections 3, 5 and 6; the contact consent is asked in the jastip app, not here): a v1.10 reader is asked the acknowledgement, nothing else', () => {
+  assert.equal(NOTICE_VERSION, '1.11');
+  const before = {
+    ...readBefore('1.10'),
+    display: { ...readBefore('1.10').display, programmeLength: 'under_1_year' },
+  };
+  assert.deepEqual(whatToAsk(before), { firstTime: false, acknowledge: true, details: false, programme: false, items: [] });
+  const done = applyChanges(before, { acknowledge: true }, T2);
+  assert.deepEqual(done.noticeRead, { version: '1.11', at: T2 });
+  assert.deepEqual(whatToAsk(done), { firstTime: false, acknowledge: false, details: false, programme: false, items: [] });
+  // Versions compare as numbers: "1.11" is newer than "1.10" and "1.9".
+  assert.equal(whatToAsk({ ...done, noticeRead: { version: '1.10', at: T1 } }).acknowledge, true);
   assert.equal(whatToAsk({ ...done, noticeRead: { version: '1.9', at: T1 } }).acknowledge, true);
   // No consent box: earlier answers keep their own version and time.
   assert.deepEqual(done.consents, before.consents);

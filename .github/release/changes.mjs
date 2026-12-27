@@ -310,6 +310,37 @@ export const TARGETS = [
       'assets/ui/icons/*.svg',
       '.github/workflows/artikel-deploy.yml',
     ],
+  },  {
+    id: 'jastip',
+    output: 'jastip',
+    label: 'Jastip Market (jastip-deploy)',
+    include: [
+      'apps/jastip/Dockerfile',
+      'apps/jastip/.dockerignore',
+      'apps/jastip/package.json',
+      'apps/jastip/package-lock.json',
+      'apps/jastip/server/**',
+      'apps/jastip/web/**',
+      'apps/jastip/deploy/**',
+      'apps/jastip/data/**', // data/cities.tsv, the city list
+      'assets/brand/ppi-8bit-sky-blue.svg', // favicon
+      'assets/brand/ppi-8bit-coral.svg', // loading animation
+      'assets/brand/ppi-8bit-tangerine.svg',
+      'assets/brand/ppi-8bit-sunshine.svg',
+      'assets/brand/ppi-8bit-lime.svg',
+      'assets/brand/ppi-8bit-mint.svg',
+      'assets/brand/ppi-8bit-teal.svg',
+      'assets/brand/ppi-8bit-indigo.svg',
+      'assets/brand/ppi-8bit-violet.svg',
+      'assets/brand/ppi-8bit-magenta.svg',
+      'assets/brand/ppi-8bit-pink.svg',
+      'assets/brand/ppi-logo-main.svg', // header logo
+      'assets/ui/ppi.css', // design foundation (assets/ui/README.md)
+      'assets/ui/theme.js',
+      'assets/ui/fonts/*.woff2',
+      'assets/ui/icons/*.svg',
+      '.github/workflows/jastip-deploy.yml',
+    ],
   },
 ];
 

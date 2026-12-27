@@ -25,7 +25,8 @@ notice v1.7); the link pages' tables in schema `tree` and their role
 ([`sql/tree.sql`](../sql/tree.sql), section 3b, notice v1.8); Blast Mail's tables in
 schema `blast` and their role ([`sql/blast.sql`](../sql/blast.sql), section 3c,
 notice v1.9); Tulis Artikel's tables in schema `artikel` and their role
-([`sql/artikel.sql`](../sql/artikel.sql), section 3d, notice v1.10). Next: the pendataan form
+([`sql/artikel.sql`](../sql/artikel.sql), section 3d, notice v1.10); Jastip Market's tables in
+schema `jastip` and their role ([`sql/jastip.sql`](../sql/jastip.sql), section 3e, notice v1.11). Next: the pendataan form
 (v1.2 B1, D) on the platform. Later: B2 and the rest of the lifecycle jobs.
 
 ## Three places, three owners
@@ -621,6 +622,75 @@ Who may do what:
   daily clean-up** deletes as above. The photo files are not in the backup
   ([backup-restore.md](backup-restore.md)).
 
+## 3e. Neon, schema `jastip`: Jastip Market (notice v1.11)
+
+Members' jastip posts at `jastip.ppiirlandia.com` (a member travelling
+between Ireland and another country offers to carry items), reviewed once by
+the board ([`sql/jastip.sql`](../sql/jastip.sql), [apps/jastip](../../jastip), its own
+[data map](../../jastip/docs/data-map.md) has every column). New data items
+since notice v1.11 (section 3: the posts, their changes and the poster's
+account ID, legitimate interest; the poster's name and contact, consent; the
+review and take-down log, reports and the daily contact count, legitimate
+interest; section 5: only signed-in members see posts, contacts only on
+request, at most 20 a day, no record of who contacted whom, reporters
+hidden; section 6: retention). Posting and browsing need `app:jastip` (every
+role); the review needs `jastip:review` of the API resource
+`https://jastip.ppiirlandia.com/api` (role `board` only,
+[settings-as-code.md](settings-as-code.md)). Six tables:
+
+- **`jastip.posts`**: one row per post: the route (two GeoNames cities with
+  their country; exactly one end is Ireland), "Terima barang sampai" and
+  "Barang diserahkan", fee, maximum and remaining weight, details, its state
+  (`draft`, `submitted`, `revision`, `rejected`, `approved`, `closed`,
+  `removed`), times, the poster's account ID (`author_id`), the name the
+  database copies from Logto at submission (never typed), and the time and
+  notice version of the poster's two ticks (customs and airline rules; name
+  and contact shown to signed-in members).
+- **`jastip.contacts`**: the poster's WhatsApp number and/or email, one row
+  per post.
+- **`jastip.changes`**: what the poster changed after approval, old and new
+  value, for the board; for the contact only that it changed, never the
+  number or address.
+- **`jastip.decisions`**: the review log: sent, withdrawn, revision,
+  rejected, approved, closed, taken down; the reason where one is needed,
+  who decided (account ID) and when.
+- **`jastip.reports`**: members' reports (reason, note, the reporter's
+  account ID, handled time and board member). The reporter is never shown to
+  the poster or the board.
+- **`jastip.contact_counts`**: how many contacts a member opened on one Irish
+  day (a number), never which post.
+
+Kept (notice v1.11 section 6, deleted by `jastip.purge_expired()`, which
+`purge_expired()` in [`sql/purge-role.sql`](../sql/purge-role.sql) runs):
+
+- **Closed ("Tutup") or taken down:** the contact is deleted and the name
+  hidden at once (a rejected post's contact too).
+- **After "Terima barang sampai":** the post leaves the market and moves to
+  "Riwayat jastip saya"; unsent drafts and "Perlu revisi" are deleted.
+- **30 days after "Barang diserahkan":** the contact and the copy of the name.
+- **6 months after "Barang diserahkan":** the details, fee, change log, review
+  log and reports. The short history (route, dates, maximum weight, status)
+  stays until the member deletes it.
+- **Daily contact counts:** after their day.
+- **Account deleted** (database key, inside Logto's own delete): every post
+  and its rows at once. A suspended account, or one that lost `app:jastip`,
+  leaves the market at once (checked on every read).
+
+Who may do what:
+
+- **The app's role `ppi_jastip`:** reads no table directly; reads and changes
+  them only through the `jastip.*` functions, which check the account ID and
+  the rules (only the poster's own posts; the board's functions never on the
+  reviewer's own post; limits on drafts, open posts, contacts and reports).
+  A contact comes only from `jastip.reveal` (counted, 20 a day) and the
+  poster's own post; the board never sees a contact, only whether there is a
+  number or an email. From Logto it reads only the poster's own name
+  (`jastip.whoami`, copied at submission) and whether a poster may still use
+  the app (role, suspension). Its connections are limited to 3. The app
+  checks `jastip:review` before any board function.
+- **The IT panel** has no access. **The backup** reads every table; **the
+  daily clean-up** deletes as above.
+
 ## 4. Which app gets what (MEM-06)
 
 | App | Gets | Never gets |
@@ -634,6 +704,7 @@ Who may do what:
 | IT panel, link pages (notice v1.8 section 5) | Every page and reserved name, with the owner's or assignee's name and sign-in email for misuse cases; hides and unhides a page with a reason, reserves, assigns and unreserves names, each logged | Editing, adding or deleting a page or link; deleting a name that has a page |
 | Blast Mail, Logto app "PPI Blast" (`blast.ppiirlandia.com`, [apps/blast](../../blast), `app:blast`, roles `board` and `it` only) | The sender's account ID from their own sign-in; their own name and sign-in email (`blast.whoami`); the `blast` tables through `ppi_blast` (section 3c) | Other members' names, emails or `customData`; Neon `ppi` tables; the stop list's content; open or click data (Brevo keeps it, the app never fetches it) |
 | Tulis Artikel, Logto app "PPI Artikel" (`artikel.ppiirlandia.com`, [apps/artikel](../../artikel), `app:artikel`, every role; `artikel:review`, role `board` only) | The writer's account ID from their own sign-in; their own name, university and level (`artikel.whoami`, for the name choice); the `artikel` tables through `ppi_artikel` (section 3d); for the board, the real writer and the deciders of an article under review (`artikel.review_names`) | Other members' names, emails or `customData`; phone, county; other Neon `ppi` data; the original photo file name or its location and camera data (removed in the browser before upload) |
+| Jastip Market, Logto app "PPI Jastip" (`jastip.ppiirlandia.com`, [apps/jastip](../../jastip), `app:jastip`, every role; `jastip:review`, role `board` only) | The member's account ID from their own sign-in; their own name (`jastip.whoami`, copied onto a post at submission); the `jastip` tables through `ppi_jastip` (section 3e); a poster's name and contact only when a member presses the contact button (counted, 20 a day) | Other members' emails or `customData`; phone, county; Neon `ppi` data; for the board, any poster's contact; who contacted whom; a reporter's identity |
 | Lifecycle job ([`tools/lifecycle/`](../tools/lifecycle/README.md), GitHub Actions) | Users, roles and `customData` (Management API), the `ppi` tables through `ppi_lifecycle` | Anything outside its tasks; it never reads `ppi.member_stats` |
 | KPU import tool (IT lead's computer, MEM-13) | Creates or updates accounts (name, campus email, role), `ppi.members` / `ppi.member_emails` rows, and `customData.display` | Phone, county, any other `customData` key; the file never leaves that computer |
 | Any later app | Only what its own row in [data-map.md](data-map.md) lists | The rest |

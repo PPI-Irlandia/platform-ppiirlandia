@@ -522,6 +522,49 @@ the merge, the release run's `sso-config apply` job creates the API resource "PP
 Artikel review" and the app "PPI Artikel"; the admin then puts the app's ID
 into the Cloud Run setting `ARTIKEL_APP_ID` of `ppi-ie-artikel`.
 
+### 8i. Jastip Market (notice v1.11)
+
+Jastip Market's tables and their role, then the service `ppi-ie-jastip`:
+[apps/jastip/docs/setup.md](../../jastip/docs/setup.md). Run after the
+Reviewer's PASS and before the merge. As `logto` with `psql`, NOT in the
+Neon console, in this order (the backup and the daily clean-up get their
+rights on the new tables only when their files run after it; the IT panel
+does not read them):
+
+```sh
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/jastip.sql
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/backup-role.sql
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/purge-role.sql   # unsent drafts after the receive date, contacts after 30 days, details after 6 months
+```
+
+`jastip.sql` makes the schema `jastip` and gives the role `ppi_jastip` a
+random throwaway password made inside the database (run again, it keeps an
+existing role's password). Then:
+
+1. In the Neon console, **Roles > `ppi_jastip` > Reset password**. Copy the
+   new password straight into the next step; do not paste it anywhere else.
+2. Create the Secret Manager secret `ppi-ie-jastip-config` with one JSON
+   value, readable (Secret Manager accessor) only by the service account
+   `ppi-ie-jastip`:
+
+   ```json
+   {"dbUrl": "postgresql://ppi_jastip:PASSWORD@HOST/logto?sslmode=require",
+    "discordUrl": "https://discord.com/api/webhooks/ID/TOKEN"}
+   ```
+
+   All values are placeholders: `discordUrl` is a webhook of the board's
+   private Discord channel, made only for Jastip Market (it gets one fixed
+   line per post sent for review or reported, never a name, route or
+   contact). The real values go only into the secret, never into the repo,
+   a chat or a log. This is the 8th secret: its small monthly cost was
+   approved by the IT lead with the plan (27 Dec 2026, task #jastip,
+   guardrail MEM-15). Add no further secret without asking.
+
+Jastip Market has no bucket. After the merge, the release run's
+`sso-config apply` job creates the API resource "PPI Jastip review" and the
+app "PPI Jastip"; the admin then puts the app's ID into the Cloud Run
+setting `JASTIP_APP_ID` of `ppi-ie-jastip`.
+
 ## 9. Email and branding
 
 - [email.md](email.md): connect Brevo and switch sign-in to email codes.

@@ -41,16 +41,19 @@ Rules the script enforces:
   console. Today all five roles list them, so every app tick on the
   dashboard's resource comes from the file: every role has the PDF Tool
   (`app:pdf`), the QR app (`app:qr`), the link shortener (`app:shortlink`),
-  the link pages (`app:tree`) and Tulis Artikel (`app:artikel`), board also
-  `app:2fauth`, Blast Mail (`app:blast`) and the article review
-  (`artikel:review` of the API resource "PPI Artikel review",
-  `https://artikel.ppiirlandia.com/api`), it also `app:blast`, `app:it` and
+  the link pages (`app:tree`), Tulis Artikel (`app:artikel`) and Jastip
+  Market (`app:jastip`), board also `app:2fauth`, Blast Mail (`app:blast`),
+  the article review (`artikel:review` of the API resource "PPI Artikel
+  review", `https://artikel.ppiirlandia.com/api`) and the jastip review
+  (`jastip:review` of the API resource "PPI Jastip review",
+  `https://jastip.ppiirlandia.com/api`), it also `app:blast`, `app:it` and
   `it:panel`, and `alumni-network` only the PDF Tool, the QR app, the link
-  shortener, the link pages and Tulis Artikel, which IT named for it
-  (MEM-08)
+  shortener, the link pages, Tulis Artikel and Jastip Market, which IT named
+  for it (MEM-08)
   ([access-rules.md](../../platform/docs/access-rules.md)). Every role
-  other than board lists the review resource empty, so a console tick of
-  `artikel:review` on another role is removed (IT lead, task #artikel).
+  other than board lists both review resources empty, so a console tick of
+  `artikel:review` or `jastip:review` on another role is removed (IT lead,
+  tasks #artikel and #jastip).
 - **Account API:** every field the file does not name is set to `Off`, also
   fields a newer Logto adds. Only `customData` and `email` may be anything
   but `Off` (members change only their own consents, phone, county and

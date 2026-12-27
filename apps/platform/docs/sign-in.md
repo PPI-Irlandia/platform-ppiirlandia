@@ -2,11 +2,11 @@
 
 How PPI's member apps sign members in and out: the platform dashboard
 (`/`), the account pages (`/akun/`), the QR app, the IT panel, Link Pendek,
-Pohon Link, PDF Tool, Blast Mail and Tulis Artikel. The code is one module,
-`web/signin.js`, copied into `apps/platform`, `apps/qr`, `apps/it`,
-`apps/shortlink`, `apps/tree`, `apps/pdf`, `apps/blast` and `apps/artikel`
-(each app is built on its own). Each app's `tests/unit/signin.test.js`
-checks that the eight copies are identical; the end-to-end suite in
+Pohon Link, PDF Tool, Blast Mail, Tulis Artikel and Jastip Market. The code
+is one module, `web/signin.js`, copied into `apps/platform`, `apps/qr`,
+`apps/it`, `apps/shortlink`, `apps/tree`, `apps/pdf`, `apps/blast`,
+`apps/artikel` and `apps/jastip` (each app is built on its own). Each app's
+`tests/unit/signin.test.js` checks that the nine copies are identical; the end-to-end suite in
 [`tests/signin`](../../../tests/signin) checks the whole flow against a real
 Logto.
 

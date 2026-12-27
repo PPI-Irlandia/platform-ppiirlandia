@@ -200,7 +200,8 @@ that changes the database:
    select count(*) from tree.pages;
    select count(*) from blast.blasts;
    select count(*) from artikel.articles;
-   select count(*) from pg_tables where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast', 'artikel');
+   select count(*) from jastip.posts;
+   select count(*) from pg_tables where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast', 'artikel', 'jastip');
    ```
 
    Compare with the same counts on production (they may differ by the

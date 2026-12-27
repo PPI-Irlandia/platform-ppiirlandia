@@ -11,8 +11,8 @@ data may be imported until the blockers below are cleared.
 
 ## Blockers before any real member data
 
-1. ~~**Lawful basis**~~: decided in the approved privacy notice (now v1.10; section 3 gained the short links in v1.7, the link pages in v1.8, Blast Mail in v1.9 and Tulis Artikel in v1.10),
-   written into [docs/data-map.md](docs/data-map.md#lawful-basis-privacy-notice-v110-3).
+1. ~~**Lawful basis**~~: decided in the approved privacy notice (now v1.11; section 3 gained the short links in v1.7, the link pages in v1.8, Blast Mail in v1.9, Tulis Artikel in v1.10 and Jastip Market in v1.11),
+   written into [docs/data-map.md](docs/data-map.md#lawful-basis-privacy-notice-v111-3).
 2. ~~**Privacy notice**~~: the newest version at
    `https://sso.ppiirlandia.com/ppi/privacy`, every version at
    `/ppi/privacy/v<version>` (see [Privacy notice versions](#privacy-notice-versions)).
@@ -91,6 +91,7 @@ admin ──IAP──────> ppi-ie-sso-admin (super-sso.ppiirlandia.com) 
 | `sql/tree.sql` | The link pages' tables `tree.names`, `tree.pages` and `tree.links` (a personal page goes with its account; an organisation page stays and only its assignee ID goes; old handles blocked 90 days, then deleted by the daily clean-up) and their limited role `ppi_tree`, which changes pages only through four checked functions ([apps/tree](../tree), notice v1.8, [member-data.md](docs/member-data.md#3b-neon-schema-tree-link-pages-notice-v18)); run in this order: `tree.sql`, then `it-panel.sql`, `backup-role.sql` and `purge-role.sql` again |
 | `sql/blast.sql` | Blast Mail's tables `blast.blasts`, `blast.recipients`, `blast.daily_usage` and `blast.stop_list` (keyed fingerprints only, never addresses) and their limited role `ppi_blast`, which changes them only through checked functions ([apps/blast](../blast), notice v1.9, [member-data.md](docs/member-data.md#3c-neon-schema-blast-blast-mail-notice-v19)); run in this order: `blast.sql`, then `backup-role.sql` and `purge-role.sql` again ([setup 8g](docs/setup.md#8g-blast-mail-notice-v19)) |
 | `sql/artikel.sql` | Tulis Artikel's tables `artikel.articles`, `artikel.versions`, `artikel.images`, `artikel.decisions` and `artikel.image_trash`, the view `artikel.feed` for the future website (opened to no role yet), and their limited role `ppi_artikel`, which changes them only through checked functions; a deleted account's unpublished articles go, live ones stay as "Anggota PPI Irlandia" ([apps/artikel](../artikel), notice v1.10, [member-data.md](docs/member-data.md#3d-neon-schema-artikel-tulis-artikel-notice-v110)); run in this order: `artikel.sql`, then `backup-role.sql` and `purge-role.sql` again ([setup 8h](docs/setup.md#8h-tulis-artikel-notice-v110)) |
+| `sql/jastip.sql` | Jastip Market's tables `jastip.posts`, `jastip.contacts`, `jastip.changes`, `jastip.decisions`, `jastip.reports` and `jastip.contact_counts`, and their limited role `ppi_jastip`, which reads and changes them only through checked functions (never the contacts table directly; it also checks the poster still has `app:jastip`); a deleted account's posts go at once ([apps/jastip](../jastip), notice v1.11, [member-data.md](docs/member-data.md#3e-neon-schema-jastip-jastip-market-notice-v111)); run in this order: `jastip.sql`, then `backup-role.sql` and `purge-role.sql` again ([setup 8i](docs/setup.md#8i-jastip-market-notice-v111)) |
 | `tools/import/` | KPU import tool, run only by the IT lead on their own computer (MEM-13, [README](tools/import/README.md)) |
 | `config/logto.yaml` | Logto apps, API resources, roles, sign-in page, sign-in page texts, Account API settings and webhooks, as code ([settings-as-code.md](docs/settings-as-code.md)) |
 | `docs/institutions.json` | The one list of higher-education institutions in Ireland: official names (the university field offers only these; the import tool maps KPU names to them) and email domains (self sign-ups outside them are flagged for IT; the list never verifies anyone, MEM-14). Official sources inside; changes by pull request, approved by the IT lead |
@@ -154,6 +155,13 @@ new `sha256sum apps/sso/runtime/privacy/v1.8.html` in `page_sha256` and run
 `node apps/sso/tests/test_privacy.js`. `v1.8.md` keeps "[tanggal berlaku]",
 so its sum does not change. Once merged, the date is final (v1.4's to
 v1.7's dates were final at their merge the same way).
+
+v1.11 (Jastip Market `jastip.ppiirlandia.com`: three section 3 rows, sections
+5 and 6) uses the same placeholder way: its date is **4 Januari 2027**
+(`2027-01-04`) until the merge day is known. Before merge, change it in the
+same three places (the v1.11 entry of `versions.json` twice and the v1.11 row
+of "Riwayat versi" in `runtime/privacy/v1.11.html`), then update
+`page_sha256` and run `node apps/sso/tests/test_privacy.js`.
 
 ## Tests
 

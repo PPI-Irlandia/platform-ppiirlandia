@@ -9,11 +9,11 @@ their roles has its permission.
 
 | Role | Who | Apps now (all set in `logto.yaml`) |
 | --- | --- | --- |
-| `student` | Active Indonesian students in Ireland | Tulis Artikel (`app:artikel`), Kode QR (`app:qr`), Link Pendek (`app:shortlink`), Pohon Link (`app:tree`), PDF Tool (`app:pdf`) |
-| `alumni` | Former students (limited apps) | Tulis Artikel (`app:artikel`), Kode QR (`app:qr`), Link Pendek (`app:shortlink`), Pohon Link (`app:tree`), PDF Tool (`app:pdf`) |
-| `alumni-network` | Jaringan Alumni (MEM-08: only apps IT names) | Tulis Artikel (`app:artikel`), Kode QR (`app:qr`), Link Pendek (`app:shortlink`), Pohon Link (`app:tree`), PDF Tool (`app:pdf`) |
-| `board` | PPI Irlandia board | 2FAuth (`app:2fauth`), Blast Mail (`app:blast`), Tulis Artikel (`app:artikel`, reviews with `artikel:review`), Kode QR (`app:qr`), Link Pendek (`app:shortlink`), Pohon Link (`app:tree`), PDF Tool (`app:pdf`) |
-| `it` | PPI IT team | IT panel (`app:it`), Blast Mail (`app:blast`), Tulis Artikel (`app:artikel`), Kode QR (`app:qr`), Link Pendek (`app:shortlink`), Pohon Link (`app:tree`), PDF Tool (`app:pdf`) |
+| `student` | Active Indonesian students in Ireland | Tulis Artikel (`app:artikel`), Jastip Market (`app:jastip`), Kode QR (`app:qr`), Link Pendek (`app:shortlink`), Pohon Link (`app:tree`), PDF Tool (`app:pdf`) |
+| `alumni` | Former students (limited apps) | Tulis Artikel (`app:artikel`), Jastip Market (`app:jastip`), Kode QR (`app:qr`), Link Pendek (`app:shortlink`), Pohon Link (`app:tree`), PDF Tool (`app:pdf`) |
+| `alumni-network` | Jaringan Alumni (MEM-08: only apps IT names) | Tulis Artikel (`app:artikel`), Jastip Market (`app:jastip`), Kode QR (`app:qr`), Link Pendek (`app:shortlink`), Pohon Link (`app:tree`), PDF Tool (`app:pdf`) |
+| `board` | PPI Irlandia board | 2FAuth (`app:2fauth`), Blast Mail (`app:blast`), Tulis Artikel (`app:artikel`, reviews with `artikel:review`), Jastip Market (`app:jastip`, reviews with `jastip:review`), Kode QR (`app:qr`), Link Pendek (`app:shortlink`), Pohon Link (`app:tree`), PDF Tool (`app:pdf`) |
+| `it` | PPI IT team | IT panel (`app:it`), Blast Mail (`app:blast`), Tulis Artikel (`app:artikel`), Jastip Market (`app:jastip`), Kode QR (`app:qr`), Link Pendek (`app:shortlink`), Pohon Link (`app:tree`), PDF Tool (`app:pdf`) |
 
 All five roles list their app permissions in `apps/sso/config/logto.yaml`,
 so a tick made in the console on **PPI Platform apps** is removed at the next
@@ -87,6 +87,12 @@ it from everyone.
   (`https://artikel.ppiirlandia.com/api`), held by the role `board` only (set
   in `logto.yaml`). The other four roles list no permission there. Opening
   the app needs `app:artikel` (all five roles); `artikel.ppiirlandia.com`
+  checks both on the server.
+- Reviewing posts in Jastip Market is a separate permission, `jastip:review`,
+  on its own API resource **PPI Jastip review**
+  (`https://jastip.ppiirlandia.com/api`), held by the role `board` only (set
+  in `logto.yaml`). The other four roles list no permission there. Opening
+  the app needs `app:jastip` (all five roles); `jastip.ppiirlandia.com`
   checks both on the server.
 - Leave **Allow token exchange** off for the "PPI Platform" app in Logto
   (the end-to-end tests turn it on, only in their own test Logto).

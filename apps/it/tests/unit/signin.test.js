@@ -1,7 +1,7 @@
 // web/signin.js with a fake Logto client, storage and window (no network).
 // The same test file is in apps/platform, apps/qr, apps/it, apps/shortlink,
-// apps/tree, apps/pdf, apps/blast and apps/artikel, like the module itself;
-// the first test checks that all copies are identical.
+// apps/tree, apps/pdf, apps/blast, apps/artikel and apps/jastip, like the
+// module itself; the first test checks that all copies are identical.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -13,9 +13,9 @@ import {
 } from '../../web/signin.js';
 
 const repo = new URL('../../../../', import.meta.url);
-const APPS = ['platform', 'qr', 'it', 'shortlink', 'tree', 'pdf', 'blast', 'artikel'];
+const APPS = ['platform', 'qr', 'it', 'shortlink', 'tree', 'pdf', 'blast', 'artikel', 'jastip'];
 
-test('the module and this test are identical in the platform, QR, IT, shortlink, tree, PDF, Blast Mail and Tulis Artikel apps', () => {
+test('the module and this test are identical in the platform, QR, IT, shortlink, tree, PDF, Blast Mail, Tulis Artikel and Jastip Market apps', () => {
   for (const file of ['web/signin.js', 'tests/unit/signin.test.js']) {
     const copies = APPS.map((app) => readFileSync(new URL(`apps/${app}/${file}`, repo), 'utf8'));
     for (const [i, copy] of copies.entries()) assert.equal(copy, copies[0], `apps/${APPS[i]}/${file} differs from apps/platform/${file}`);
