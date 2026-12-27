@@ -127,6 +127,14 @@ GitHub Actions (daily) ──OIDC token──> POST /jobs/cleanup: deletes remov
   included (they go off the website).
 - **Take down:** the writer at any time ("Turunkan dari website"), the board only with a
   reason.
+- **Typo fix** by the board ("Perbaiki salah ketik"): words only, at most
+  200 characters changed, no new or joined lines, no format or link change,
+  pasted as plain text. The form warns as soon as a change breaks this and
+  switches "Simpan perbaikan" off; "Kirim kembali ke penulis" prepares a
+  "Perlu revisi" decision instead. The server checks the same rule.
+- **Page width:** 720 px for reading; from 1024 px the writer's editor and
+  the typo-fix form get about 1100 px, and the text box starts at 60% of
+  the screen height (at least 16rem) and can be made taller by its corner.
 
 ## Known limits
 
@@ -146,7 +154,8 @@ Writing (`app:artikel`):
 - `GET /api/me`: `{name, university, level, options: {name, full},
   websiteLive}`, the caller's own name options.
 - `GET /api/articles`: `{articles: [...]}`, the caller's own, with
-  `deleteOn` for old drafts.
+  `deleteOn` for old drafts and `sent` (when last sent for review, or
+  null).
 - `POST /api/articles` `{language}`: a new draft; `{id}`.
 - `GET /api/articles/<id>`, `PUT /api/articles/<id>` `{rev, title, summary,
   category, language, cover, content}` (JSON, max. 256 KB): `{rev}`.
@@ -165,7 +174,9 @@ Review (`artikel:review`, board only):
   log).
 - `POST /api/review/<id>/decide` `{version, decision: revision | rejected
   | approved, reason}`.
-- `POST /api/review/<id>/fix` `{version, title, summary, content}`.
+- `POST /api/review/<id>/fix` `{version, title, summary, content}`; too
+  big: `400 fix_too_big` `{limit, reason: size | structure}` (the log keeps
+  the reason, never the text).
 - `POST /api/review/<id>/publish`, `POST /api/review/<id>/takedown`
   `{reason}`.
 - `GET /api/review/images/<photo>`.

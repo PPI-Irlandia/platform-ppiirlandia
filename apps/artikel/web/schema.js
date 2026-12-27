@@ -102,6 +102,9 @@ const SafeLink = Link.extend({
   shouldAutoLink: (url) => allowedHref(url),
 });
 
+/** The typo-fix editor: links stay as they are, none are made. */
+const FixLink = SafeLink.configure({ autolink: false, linkOnPaste: false });
+
 const SafeListItem = ListItem.extend({
   content: 'paragraph (paragraph | bulletList | orderedList)*',
 });
@@ -169,8 +172,11 @@ export const Figure = Node.create({
   },
 });
 
-/** The editor's extensions. `figureView` draws a photo (web/editor.js). */
-export function extensions({ figureView } = {}) {
+/**
+ * The editor's extensions. `figureView` draws a photo (web/editor.js);
+ * `textOnly` is the typo-fix editor (no automatic links, no added lines).
+ */
+export function extensions({ figureView, textOnly = false } = {}) {
   return [
     StarterKit.configure({
       code: false,
@@ -182,8 +188,12 @@ export function extensions({ figureView } = {}) {
       listItem: false,
       orderedList: false,
       heading: { levels: [2, 3] },
+      // The writer's editor keeps an empty line after a photo or table at
+      // the end; the typo-fix form adds no line (that would count as a
+      // change of structure on the first key press).
+      ...(textOnly ? { trailingNode: false } : {}),
     }),
-    SafeLink,
+    textOnly ? FixLink : SafeLink,
     SafeListItem,
     SafeOrderedList,
     SafeBlockquote,

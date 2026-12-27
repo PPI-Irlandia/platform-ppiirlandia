@@ -254,9 +254,16 @@ test('the clean-up job: POST with the workflow\'s GitHub token only', async () =
 test('logs carry codes and article numbers only: no token, account, title or name', async () => {
   await api('/api/me', { bearer: `Bearer ${await token('fake-secret-id1', { scope: '' })}` });
   await api('/api/articles/1', { method: 'PUT', sub: 'fake-secret-id2', body: { ...DRAFT, rev: 1, title: ' Rahasia Contoh' } });
+  // A typo fix that adds a line: the reason is logged, the words are not.
+  const added = structuredClone(DRAFT.content);
+  added.content.push({ type: 'paragraph', content: [{ type: 'text', text: 'Rahasia baris baru' }] });
+  const fix = await api('/api/review/1/fix', { method: 'POST', review: true, sub: 'fake-secret-id3',
+    body: { version: 4, title: DRAFT.title, summary: DRAFT.summary, content: added } });
+  assert.deepEqual([fix.status, fix.body], [400, { error: 'fix_too_big', limit: 200, reason: 'structure' }]);
   const text = JSON.stringify(logged);
   assert.ok(logged.some((l) => l.event === 'token_rejected' && /app:artikel/.test(l.reason)));
   assert.ok(logged.some((l) => l.event === 'refused' && l.error === 'bad_content' && l.reason === 'title'));
+  assert.ok(logged.some((l) => l.event === 'refused' && l.error === 'fix_too_big' && l.reason === 'structure'));
   for (const secret of ['fake-secret-id', 'fake-writer', 'fake-board', 'eyJ', 'Rahasia', 'Judul Artikel', 'Penulis Contoh', 'webhooks']) {
     assert.ok(!text.includes(secret), secret);
   }

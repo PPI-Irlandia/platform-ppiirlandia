@@ -64,3 +64,17 @@ test('figureIds: every photo once, in order, also inside lists and quotes', () =
   assert.deepEqual(figureIds({ type: 'doc', content: [p()] }), []);
   assert.deepEqual(figureIds(null), []);
 });
+
+test('the typo-fix editor: same document rules, no automatic links', () => {
+  const fixParts = extensions({ textOnly: true });
+  const link = (parts) => parts.find((e) => e.name === 'link');
+  assert.deepEqual([link(fixParts).options.autolink, link(fixParts).options.linkOnPaste], [false, false]);
+  assert.equal(link(extensions()).options.autolink, true);
+  // No empty line added after a photo or table at the end.
+  const kit = (parts) => parts.find((e) => e.name === 'starterKit');
+  assert.equal(kit(fixParts).options.trailingNode, false);
+  assert.notEqual(kit(extensions()).options.trailingNode, false);
+  // The same schema, so a fix saves the same kind of document.
+  assert.deepEqual(Object.keys(getSchema(fixParts).nodes), Object.keys(schema.nodes));
+  assert.deepEqual(Object.keys(getSchema(fixParts).marks), Object.keys(schema.marks));
+});

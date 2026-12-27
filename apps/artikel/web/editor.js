@@ -58,7 +58,8 @@ export function figureIds(doc) {
  * @param {HTMLElement} options.element      where the editor goes
  * @param {object} options.content           Tiptap JSON (checked)
  * @param {boolean} [options.editable]
- * @param {boolean} [options.textOnly]       a typo fix: words only, no photo buttons
+ * @param {boolean} [options.textOnly]       a typo fix: words only, no photo buttons,
+ *   no automatic links or Markdown-style shortcuts, pasted as plain text
  * @param {(id: string) => Promise<string>} options.photo   a blob: URL for a photo
  * @param {object} options.texts             TEXTS from labels.js
  * @param {() => void} [options.onChange]    the content changed (by the member)
@@ -150,15 +151,26 @@ export function createEditor({
 
   editor = new Editor({
     element,
-    extensions: extensions({ figureView }),
+    extensions: extensions({ figureView, textOnly }),
     content,
     editable,
     injectCSS: false,
+    // A typo fix changes words only: no "**", "- " or "> " shortcuts.
+    enableInputRules: !textOnly,
+    enablePasteRules: !textOnly,
     editorProps: {
       attributes: { ...attributes, 'aria-multiline': 'true', 'aria-readonly': String(!editable), class: 'editor-body', spellcheck: 'true' },
       // Photos pasted or dropped in go through the photo dialog (alt text).
-      handlePaste: (view, event) => {
-        if (textOnly) return false;
+      // A typo fix: pasted as plain text (ProseMirror then asks again with
+      // plain = true). A pasted line break still becomes a new line, which
+      // the typo-fix form warns about.
+      handlePaste: (view, event, slice, plain) => {
+        if (textOnly) {
+          if (plain) return false;
+          const text = event.clipboardData?.getData('text/plain') ?? '';
+          if (text) view.pasteText(text, event);
+          return true;
+        }
         const files = fileList(event.clipboardData?.files);
         if (!files.length) return false;
         onFiles(files);

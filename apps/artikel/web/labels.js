@@ -43,6 +43,10 @@ export const APPROVED = Object.freeze({
   peopleAgree: 'Orang yang tampak di foto sudah setuju fotonya ditampilkan.',
   websiteNotLive: 'Artikel ini akan tayang di website PPI Irlandia, yang saat ini masih dalam tahap pengembangan. Artikel akan tayang setelah website selesai dan artikel lulus tinjauan pengurus PPI Irlandia.',
   websiteLive: 'Artikel ini akan tayang setelah lulus tinjauan pengurus PPI Irlandia.',
+  // The typo-fix form (task #artikel, live test of 27 Dec 2026).
+  fixOnly: 'Hanya untuk memperbaiki salah ketik. Untuk perubahan besar, kirim kembali ke penulis.',
+  fixWarning: 'Ini hanya untuk perbaikan kecil. Untuk menambah baris, mengubah format, atau perubahan besar, harap kirim kembali ke penulis.',
+  fixSendBack: 'Kirim kembali ke penulis',
   deleteWarning: (date) => `Draf ini akan dihapus pada ${date} karena tidak diubah selama hampir 12 bulan.`,
 });
 
@@ -219,7 +223,6 @@ export const TEXTS = Object.freeze({
   fix: 'Perbaiki salah ketik',
   fixHelp: `Hanya teks, paling banyak ${LIMITS.fix} karakter. Foto, format, dan susunan tidak dapat diubah. Penulis melihat setiap perubahan.`,
   fixCount: (n) => `${n} dari ${LIMITS.fix} karakter diubah.`,
-  fixTooBig: 'Perubahan ini lebih dari perbaikan salah ketik. Minta revisi kepada penulis.',
   fixSave: 'Simpan perbaikan',
   fixSaved: 'Perbaikan disimpan. Penulis dapat melihat perubahannya.',
   publish: 'Tayangkan',

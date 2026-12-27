@@ -132,6 +132,7 @@ describe('store.js and articles.js on artikel.sql', { skip: ADMIN_URL === '' ? '
     const { id } = await articles.create(WRITER, { language: 'id' });
     let mine = await articles.get(WRITER, id);
     assert.equal(mine.state, 'draft');
+    assert.equal(mine.sent, null, 'a draft was never sent');
     assert.equal(mine.rev, 1);
     assert.equal(mine.deleteOn.warn, false);
 
@@ -162,6 +163,10 @@ describe('store.js and articles.js on artikel.sql', { skip: ADMIN_URL === '' ? '
 
     const listed = (await articles.reviewList(BOARD)).find((a) => a.id === id);
     assert.equal(listed.state, 'submitted');
+    // When it was sent: a real time (not 1 Jan 1970), the same for the writer.
+    assert.ok(listed.sent instanceof Date && Math.abs(Date.now() - listed.sent.getTime()) < 60_000, String(listed.sent));
+    assert.equal(mine.sent.getTime(), listed.sent.getTime());
+    const firstSent = listed.sent;
     assert.equal(listed.byline, 'anon');
     assert.equal(listed.own, false);
     let seen = await articles.reviewGet(BOARD, id);
@@ -188,6 +193,9 @@ describe('store.js and articles.js on artikel.sql', { skip: ADMIN_URL === '' ? '
     mine = await articles.submit(WRITER, id, { rev, byline: 'full', nameConsent: true, ...TICKS });
     assert.equal(mine.state, 'submitted');
     assert.deepEqual([mine.bylineName, mine.bylineUniversity, mine.bylineLevel], ['Fake Writer', 'Trinity College Dublin', 'S2']);
+    // Sent again: the time moves to this submission.
+    const secondSent = (await articles.reviewList(BOARD)).find((a) => a.id === id).sent;
+    assert.ok(secondSent > firstSent);
 
     // A typo fix by the board: both versions kept, the writer sees it.
     seen = await articles.reviewGet(BOARD2, id);
@@ -198,7 +206,10 @@ describe('store.js and articles.js on artikel.sql', { skip: ADMIN_URL === '' ? '
     assert.equal(seen.fixes.length, 1);
     assert.notEqual(seen.review.id, before.id);
     assert.deepEqual(seen.review.images, [image]);
+    // A typo fix is not a new submission: the sent time stays.
+    assert.equal((await articles.reviewList(BOARD)).find((a) => a.id === id).sent.getTime(), secondSent.getTime());
     mine = await articles.get(WRITER, id);
+    assert.equal(mine.sent.getTime(), secondSent.getTime());
     assert.equal(mine.fixes.length, 1);
     assert.equal(mine.fixes[0].before.content.content[0].content[0].text, 'Isi artikel yang sudah diperbaiki dengan sumber foto.');
     assert.equal(mine.fixes[0].after.content.content[0].content[0].text, 'Isi artikel yang sudah diperbaiki dengan sumber foto ini.');

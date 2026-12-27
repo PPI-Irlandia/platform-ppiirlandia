@@ -51,6 +51,7 @@ import time
 import unittest
 import urllib.parse
 import zlib
+from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -589,11 +590,207 @@ def cleanup() -> None:
     run("docker", "network", "rm", NET, check=False)
 
 
-def screens_plan(logins: dict[str, dict], shots: Path, photo: Path) -> dict:
+# The article the board fixes in the browser (made up): a paragraph, a list,
+# a table and a photo, sent for review by another member.
+FIX_PARAGRAPH = "Fake tulisan dengan salah ket di sini."
+FIX_ITEM = "Fake poin pert"
+FIX_CELLS = ("Fake sel satu", "Fake sel dua")
+
+
+def fix_target_content(photo: str) -> dict:
+    # The cells as the editor writes them (a typo fix compares every attribute).
+    cell = lambda text: {"type": "tableCell", "attrs": {"colspan": 1, "rowspan": 1, "colwidth": None}, "content": paragraphs(text)}  # noqa: E731
+    return {"type": "doc", "content": [
+        *paragraphs(FIX_PARAGRAPH),
+        {"type": "bulletList", "content": [{"type": "listItem", "content": paragraphs(FIX_ITEM)}]},
+        {"type": "table", "content": [{"type": "tableRow", "content": [cell(t) for t in FIX_CELLS]},
+                                      {"type": "tableRow", "content": [cell("Fake sel tiga"), cell("Fake sel empat")]}]},
+        {"type": "figure", "attrs": {"id": photo, "alt": "Fake foto untuk perbaikan", "caption": None}},
+    ]}
+
+
+def fix_steps(target: str) -> list[dict]:
+    """The board's typo-fix form on `target`, as a board member uses it: one
+    letter, one word, a list item and a table cell are saved (the photo
+    stays); a new line (Enter), bold (Ctrl+B) and more than 200 characters
+    show the warning and turn "Simpan perbaikan" off, until undone; "Kirim
+    kembali ke penulis" closes the form for a revision; a refusal shows next
+    to the save button. The page is wider while the form is open."""
+    by_id = lambda element: f"document.getElementById('{element}')"  # noqa: E731
+    editor = "#fix-editor .ProseMirror"
+    photo = ("[...document.querySelectorAll('#review-article img')].some((i) => i.src.startsWith('blob:') && i.complete"
+             " && i.naturalWidth > 0)")
+
+    def cursor(selector: str, find: str, select: bool = False) -> list[dict]:
+        """The cursor after `find` (or `find` selected) in the first text of
+        `selector` that has it, as a click or a drag would put it."""
+        start = "i" if select else f"i + {len(find)}"
+        return [{"run": f"""(() => {{
+          for (const el of document.querySelectorAll({json.dumps(selector)})) {{
+            el.closest('.ProseMirror').focus();
+            const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            for (let n = walk.nextNode(); n; n = walk.nextNode()) {{
+              const i = n.data.indexOf({json.dumps(find)});
+              if (i < 0) continue;
+              const r = document.createRange();
+              r.setStart(n, {start});
+              r.setEnd(n, i + {len(find)});
+              const s = getSelection();
+              s.removeAllRanges();
+              s.addRange(r);
+              return true;
+            }}
+          }}
+          throw new Error('no text ' + {json.dumps(find)});
+        }})()""", "what": f"cursor at {find}"}, {"sleep": 200}]
+
+    open_form = [
+        {"click": "#fix-open"},
+        {"wait": f"!{by_id('fix-card')}.hidden && !!document.querySelector('{editor}')"
+                 " && !!document.querySelector('#fix-editor figure img')", "what": "fix form with the photo"},
+    ]
+    allowed = (f"{by_id('fix-warning')}.hidden && !{by_id('fix-save')}.disabled"
+               f" && /^\\d+ dari 200 karakter diubah\\.$/.test({by_id('fix-count')}.textContent)"
+               f" && {by_id('fix-save')}.getAttribute('aria-describedby') === 'fix-count'")
+    warned = (f"!{by_id('fix-warning')}.hidden && {by_id('fix-save')}.disabled && {by_id('fix-count')}.textContent === ''"
+              f" && {by_id('fix-save')}.getAttribute('aria-describedby') === 'fix-warning-text'")
+
+    def saves(shown: str) -> list[dict]:
+        return [
+            {"wait": allowed, "what": "a small fix: no warning, save on", "timeoutMs": 5000},
+            {"click": "#fix-save"},
+            {"wait": f"{by_id('fix-card')}.hidden && !{by_id('fix-status')}.hidden"
+                     f" && {by_id('fix-status')}.textContent.includes('Perbaikan disimpan')"
+                     f" && {by_id('review-article')}.textContent.includes({json.dumps(shown)})",
+             "what": f"saved, shown next to the form: {shown}"},
+            {"wait": photo, "what": "the photo is still there after the fix"},
+            {"expect": "document.activeElement.id === 'fix-open'", "what": "focus back on Perbaiki salah ketik"},
+        ]
+
+    def refused_until_undone() -> list[dict]:
+        return [
+            {"click": "#fix-save"},
+            {"sleep": 300},
+            {"expect": f"!{by_id('fix-card')}.hidden && {by_id('fix-status')}.hidden && {by_id('fix-error')}.hidden",
+             "what": "the switched-off save button sends nothing"},
+        ]
+
+    undone = [
+        # A click on the switched-off button may take the focus away.
+        {"run": "document.querySelector('#fix-editor .ProseMirror').focus(), true"},
+        {"key": "undo"},
+        {"wait": f"{by_id('fix-warning')}.hidden && !{by_id('fix-save')}.disabled", "what": "the warning goes after undo",
+         "timeoutMs": 5000},
+        {"click": "#fix-cancel"},
+        {"wait": f"{by_id('fix-card')}.hidden", "what": "form closed"},
+    ]
+    return [
+        {"go": "/tinjauan", "ready": f"!{by_id('app')}.hidden && !{by_id('review-list')}.hidden"
+                                     " && !!document.querySelector('#review-articles a.item-title')"},
+        {"run": "[...document.querySelectorAll('#review-articles a.item-title')]"
+                f".find((a) => a.textContent === {json.dumps(target)}).id = 'fix-target'"},
+        # "Dikirim" with the real day (it once said 1 Jan 1970).
+        {"expect": "(() => { const meta = document.getElementById('fix-target').closest('li').querySelector('.item-meta').textContent;"
+                   " return meta.startsWith('Dikirim ') && meta.includes(String(new Date().getFullYear())) && !meta.includes('1970'); })()",
+         "what": "the list shows when it was sent"},
+        {"click": "#fix-target"},
+        {"wait": f"!{by_id('review')}.hidden && !{by_id('decide-card')}.hidden && {photo}", "what": "review page with the photo"},
+        # One letter.
+        *open_form,
+        # From 1024 px: a wider page and a text box of at least 60% of the screen.
+        {"expect": "Math.abs(document.querySelector('main.container').getBoundingClientRect().width - 1100) < 1"
+                   " && document.getElementById('fix-editor').getBoundingClientRect().height >= Math.floor(innerHeight * 0.6) - 1"
+                   " && getComputedStyle(document.getElementById('fix-editor')).resize === 'vertical'",
+         "what": "wide page and a tall, resizable text box at 1280 px"},
+        *cursor(f"{editor} > p", "salah ket"),
+        {"insert": "ik"},
+        *saves("salah ketik di sini."),
+        {"expect": "document.querySelector('main.container').getBoundingClientRect().width <= 720",
+         "what": "the reading page is 720 px again once the form is closed"},
+        # One word.
+        *open_form,
+        *cursor(f"{editor} > p", "tulisan", select=True),
+        {"insert": "catatan"},
+        *saves("Fake catatan dengan"),
+        # A list item.
+        *open_form,
+        *cursor(f"{editor} li p", "pert"),
+        {"insert": "ama"},
+        *saves("Fake poin pertama"),
+        # A table cell.
+        *open_form,
+        *cursor(f"{editor} td", "dua", select=True),
+        {"insert": "kedua"},
+        *saves("Fake sel kedua"),
+        # Pasted as plain text, and no automatic links (pasted or typed).
+        *open_form,
+        *cursor(f"{editor} > p", "Fake "),
+        {"run": "(() => { const dt = new DataTransfer();"
+                " dt.setData('text/html', '<b>kuat</b> <a href=\"https://example.org\">https://example.org</a> ');"
+                " dt.setData('text/plain', 'kuat https://example.org ');"
+                " document.querySelector('#fix-editor .ProseMirror').dispatchEvent("
+                "new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); return true; })()"},
+        {"insert": "www.example.org "},
+        {"wait": f"{allowed} && document.querySelector('{editor} > p').textContent.startsWith('Fake kuat https://example.org www.example.org ')",
+         "what": "pasted and typed", "timeoutMs": 5000},
+        {"expect": f"!document.querySelector('{editor} strong') && !document.querySelector('{editor} a')",
+         "what": "no bold and no link from a paste or a typed address"},
+        {"click": "#fix-cancel"},
+        {"wait": f"{by_id('fix-card')}.hidden", "what": "form closed"},
+        # Refused by the server (a title too short): the error shows next to
+        # the save button too, and the form stays open.
+        *open_form,
+        {"run": f"{by_id('fix-title-input')}.focus()"},
+        {"key": "selectAll"},
+        {"type": "#fix-title-input", "text": "abc"},
+        {"wait": allowed, "what": "a short title is a small change", "timeoutMs": 5000},
+        {"click": "#fix-save"},
+        {"wait": f"!{by_id('fix-error')}.hidden && {by_id('fix-error')}.textContent.trim().length > 0"
+                 f" && !{by_id('fix-card')}.hidden && {by_id('fix-status')}.hidden && !{by_id('fix-save')}.disabled",
+         "what": "the refusal next to the save button"},
+        {"click": "#fix-cancel"},
+        {"wait": f"{by_id('fix-card')}.hidden && {by_id('fix-error')}.hidden", "what": "form closed, error gone"},
+        # A new line: warning, no save, gone after undo.
+        *open_form,
+        *cursor(f"{editor} > p", "di sini."),
+        {"key": "enter"},
+        {"wait": warned, "what": "warning after a new line", "timeoutMs": 5000},
+        *refused_until_undone(),
+        {"shoot": "fix-warning", "widths": [360, 1280]},
+        *cursor(f"{editor} > p", "di sini."),
+        *undone,
+        # Bold (Ctrl+B): warning, no save, gone after undo.
+        *open_form,
+        *cursor(f"{editor} > p", "catatan", select=True),
+        {"key": "bold"},
+        {"wait": f"{warned} && !!document.querySelector('{editor} strong')", "what": "warning after Ctrl+B", "timeoutMs": 5000},
+        *refused_until_undone(),
+        *undone,
+        # 200 characters may change; 201 may not.
+        *open_form,
+        *cursor(f"{editor} > p", "di sini."),
+        {"insert": " " + "x" * 199},
+        {"wait": f"{allowed} && {by_id('fix-count')}.textContent === '200 dari 200 karakter diubah.'", "what": "200 characters: allowed",
+         "timeoutMs": 5000},
+        {"insert": "x"},
+        {"wait": warned, "what": "201 characters: warning", "timeoutMs": 5000},
+        *refused_until_undone(),
+        # "Kirim kembali ke penulis": the form closes, "Perlu revisi" is
+        # chosen, the cursor is in the reason box; nothing is sent.
+        {"click": "#fix-send-back"},
+        {"wait": f"{by_id('fix-card')}.hidden && {by_id('decide-revision')}.checked"
+                 f" && document.activeElement === {by_id('decide-reason')} && {by_id('decide-reason')}.value === ''"
+                 f" && {by_id('review-status')}.hidden", "what": "back to the decision: Perlu revisi, cursor in the reason"},
+    ]
+
+
+def screens_plan(logins: dict[str, dict], shots: Path, photo: Path, fix_target: str) -> dict:
     """The design run for screens.mjs: a writer writes (autosave, the
-    toolbar, a cover photo with camera data), sends it for review through
-    the name dialog; a writer without study level sees "full" switched off;
-    a board member fixes a typo; the writer sees the change."""
+    toolbar, a cover photo with camera data, a wide page with a toolbar that
+    stays in sight), sends it for review through the name dialog; a writer
+    without study level sees "full" switched off; a board member fixes a
+    typo, then works through the typo-fix form on `fix_target` (fix_steps);
+    the writer sees the change."""
     by_id = lambda element: f"document.getElementById('{element}')"  # noqa: E731
     title = "Belajar di Irlandia: catatan pertama"
     fixed = "Belajar di Irlandia: Catatan Pertama"
@@ -629,6 +826,17 @@ def screens_plan(logins: dict[str, dict], shots: Path, photo: Path) -> dict:
         {"reload": edit, "what": "editor after a reload"},
         {"expect": f"{by_id('title')}.value === {json.dumps(title)} && {by_id('category')}.value === 'opini'"
                    " && !!document.querySelector('#editor .ProseMirror strong')", "what": "the autosaved article after a reload"},
+        # From 1024 px: a wider page, the text box at least 60% of the screen
+        # and resizable, and the toolbar stays in sight while the page scrolls.
+        {"expect": "Math.abs(document.querySelector('main.container').getBoundingClientRect().width - 1100) < 1"
+                   " && document.getElementById('editor').getBoundingClientRect().height >= Math.floor(innerHeight * 0.6) - 1"
+                   " && getComputedStyle(document.getElementById('editor')).resize === 'vertical'",
+         "what": "wide page and a tall, resizable text box at 1280 px"},
+        {"run": "document.body.style.paddingBottom = '100vh';"
+                " window.scrollTo(0, scrollY + document.querySelector('#edit .editor-frame').getBoundingClientRect().top + 200); true"},
+        {"expect": "Math.abs(document.querySelector('#edit .editor-bar').getBoundingClientRect().top) < 1",
+         "what": "the toolbar stays at the top while the page scrolls"},
+        {"run": "document.body.style.paddingBottom = ''; window.scrollTo(0, 0); true"},
         {"shoot": "editor", "widths": [360, 1280]},
         {"click": "#submit-open"},
         {"wait": f"{by_id('byline-dialog')}.open", "what": "submit dialog"},
@@ -672,6 +880,7 @@ def screens_plan(logins: dict[str, dict], shots: Path, photo: Path) -> dict:
         {"click": "#fix-save"},
         {"wait": f"{diff}('review-fixes-card')", "what": "the fix shown as a change on the review page"},
         {"shoot": "review-diff", "widths": [360, 1280]},
+        *fix_steps(fix_target),
     ]
     author = [
         {"wait": home, "what": "home"},
@@ -689,7 +898,8 @@ def screens_plan(logins: dict[str, dict], shots: Path, photo: Path) -> dict:
         "widths": list(WIDTHS),
         "themes": list(THEMES),
         # A writer's page asks for the review list once; only the board may.
-        "allow": ["^/api/review 403$"],
+        # The typo-fix form's refusal test gets one 400 (a title too short).
+        "allow": ["^/api/review 403$", "^/api/review/\\d+/fix 400$"],
         "people": [
             {"user": logins["writer"], "steps": writer},
             {"user": logins["no-level"], "steps": no_level},
@@ -987,7 +1197,7 @@ class ArtikelTests(unittest.TestCase):
         got = own("fake-student", article)
         self.assertEqual(sorted(got), OWN_KEYS)
         self.assertEqual((got["state"], got["title"], got["language"], got["sent"], got["live"], got["log"], got["fixes"], got["images"]),
-                         ("draft", "", "id", False, False, [], [], []))
+                         ("draft", "", "id", None, False, [], [], []))
         self.assertFalse(got["deleteOn"]["warn"])
         listed = call("fake-student", "/api/articles")[1]["articles"]  # type: ignore[index]
         self.assertEqual([a["id"] for a in listed], [article])
@@ -1132,8 +1342,11 @@ class ArtikelTests(unittest.TestCase):
             "Fake isi artikel: kalimat pertama yang dibuat-buat.", "Fake paragraf kedua.", figures=((figure, "Fake foto kampus"),))))
         status, got = submit("fake-student", article, "full")
         self.assertEqual(status, 200, got)
-        self.assertEqual((got["state"], got["byline"], got["bylineName"], got["bylineUniversity"], got["bylineLevel"], got["sent"]),  # type: ignore[index]
-                         ("submitted", "full", "Fake Penulis Siswa", "Fake University Dublin", "S2", True))
+        self.assertEqual((got["state"], got["byline"], got["bylineName"], got["bylineUniversity"], got["bylineLevel"]),  # type: ignore[index]
+                         ("submitted", "full", "Fake Penulis Siswa", "Fake University Dublin", "S2"))
+        # When it was sent: a real time (the list once showed 1 Jan 1970).
+        sent_at = datetime.fromisoformat(got["sent"].replace("Z", "+00:00"))  # type: ignore[index]
+        self.assertLess(abs((datetime.now(timezone.utc) - sent_at).total_seconds()), 300, got["sent"])  # type: ignore[index]
         first_version = got["reviewVersion"]  # type: ignore[index]
         self.assertIsInstance(first_version, int)
 
@@ -1205,6 +1418,10 @@ class ArtikelTests(unittest.TestCase):
                          ("typo_fix", version, fixed_title))
         self.assertEqual([(f["before"]["title"], f["after"]["title"]) for f in after["fixes"]], [(title, fixed_title)])  # type: ignore[index]
         fixed_version = after["review"]["id"]  # type: ignore[index]
+        # A typo fix is not a new submission: the list keeps the sent time.
+        listed = [a for a in board("fake-board-2", "/api/review")[1]["articles"] if a["id"] == article]  # type: ignore[index]
+        self.assertEqual([a["sent"] for a in listed], [own("fake-student", article)["sent"]])
+        self.assertIsNotNone(listed[0]["sent"])
         # The old version is no longer the one under review.
         self.assertEqual(board("fake-board-2", f"/api/review/{article}/fix", {**fix, "title": "Fake judul artikel lain"}, "POST"),
                          (409, {"error": "wrong_state"}))
@@ -1213,9 +1430,9 @@ class ArtikelTests(unittest.TestCase):
         self.assertEqual(board("fake-board-2", f"/api/review/{article}/fix", fix, "POST"),
                          (400, {"error": "bad_request", "reason": "no_change"}))
         self.assertEqual(board("fake-board-2", f"/api/review/{article}/fix", {**fix, "summary": ("Fake " + "ringkasan baru " * 18).strip()}, "POST"),
-                         (400, {"error": "fix_too_big", "limit": 200}))
+                         (400, {"error": "fix_too_big", "limit": 200, "reason": "size"}))
         self.assertEqual(board("fake-board-2", f"/api/review/{article}/fix", {**fix, "content": doc("Fake tanpa foto")}, "POST"),
-                         (400, {"error": "fix_too_big", "limit": 200}), "a fix never removes a photo")
+                         (400, {"error": "fix_too_big", "limit": 200, "reason": "structure"}), "a fix never removes a photo")
         mine = own("fake-student", article)
         self.assertEqual((mine["title"], mine["state"], mine["reviewVersion"]), (fixed_title, "submitted", fixed_version))
         self.assertEqual(len(mine["fixes"]), 1)
@@ -1512,7 +1729,15 @@ class ArtikelTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="artikel-plan-") as tmp:
             photo = Path(tmp) / "kamera.jpg"
             photo.write_bytes(with_exif(JPEG))  # camera data the page must drop
-            plan = screens_plan(logins, shots, photo)
+            # The article for the typo-fix form: a list, a table and a photo,
+            # sent by another member (the board cannot fix their own).
+            fixer = new_article("fake-desain-tanpa-jenjang")
+            fix_photo = uploaded("fake-desain-tanpa-jenjang", fixer, png())
+            fix_title = "Fake artikel untuk perbaikan kecil"
+            saved("fake-desain-tanpa-jenjang", fixer, complete(fix_title, content=fix_target_content(fix_photo)))
+            status, body = submit("fake-desain-tanpa-jenjang", fixer, "anon", consent=False)
+            self.assertEqual(status, 200, body)
+            plan = screens_plan(logins, shots, photo, fix_title)
             S.titles += plan.pop("titles")
             plan_file = Path(tmp) / "plan.json"
             plan_file.write_text(json.dumps(plan))  # made-up logins of this run only
@@ -1522,9 +1747,11 @@ class ArtikelTests(unittest.TestCase):
         result = json.loads(res.stdout)
         self.assertIsNone(result["failure"])
         self.assertEqual(result["problems"], [], "no CSP violation, console error or failed request")
-        self.assertTrue(all(re.match(r"^/api/review 403", a) for a in result["allowed"]), result["allowed"])
+        self.assertTrue(all(re.match(r"^/api/review 403", a) for a in result["allowed"] if "/fix" not in a), result["allowed"])
+        self.assertEqual([a for a in result["allowed"] if "/fix" in a], [f"/api/review/{fixer}/fix 400"], "one refused fix")
 
-        expected = {"home": len(WIDTHS) * 2, "editor": 4, "submit-dialog": 4, "submit-dialog-no-level": 1, "review-diff": 4, "author-diff": 4}
+        expected = {"home": len(WIDTHS) * 2, "editor": 4, "submit-dialog": 4, "submit-dialog-no-level": 1, "review-diff": 4,
+                    "fix-warning": 4, "author-diff": 4}
         self.assertEqual({k: len(v) for k, v in result["screens"].items()}, expected)
         for name, shots_of in result["screens"].items():
             for shot in shots_of:
@@ -1570,6 +1797,20 @@ class ArtikelTests(unittest.TestCase):
         self.assertTrue(cover.startswith(b"\xff\xd8"))  # type: ignore[union-attr]
         for marker in (b"Exif", FAKE_EXIF_TEXT, b"GPS"):
             self.assertNotIn(marker, cover, "camera data must not reach the bucket")
+
+        # The typo-fix form: four small fixes saved, the photo kept, nothing
+        # else sent (the "Kirim kembali" button only prepares a decision).
+        fixed = own("fake-desain-tanpa-jenjang", fixer)
+        self.assertEqual((fixed["state"], len(fixed["fixes"]), fixed["title"]), ("submitted", 4, fix_title))
+        def texts(node: dict) -> list[str]:
+            return [node["text"]] if node.get("type") == "text" else [t for child in node.get("content", []) for t in texts(child)]
+        blocks = fixed["content"]["content"]
+        self.assertEqual([b["type"] for b in blocks], ["paragraph", "bulletList", "table", "figure"])
+        self.assertEqual(texts(fixed["content"]), ["Fake catatan dengan salah ketik di sini.", "Fake poin pertama",
+                                                   "Fake sel satu", "Fake sel kedua", "Fake sel tiga", "Fake sel empat"])
+        self.assertEqual(blocks[3]["attrs"]["id"], fix_photo)
+        self.assertNotIn("marks", json.dumps(fixed["content"]), "no bold or link was saved")
+        self.assertNotIn("revision", [entry["decision"] for entry in fixed["log"]])
 
     # ------------------------------------------------------------ the app --
     def test_70_page_config_and_headers(self) -> None:

@@ -321,7 +321,7 @@ test('blocked storage: the theme still follows the device and switches for this 
 // --------------------------------------------------- Tulis Artikel page --
 test('every button is a .btn with one of the guideline\'s styles', () => {
   const buttons = [...html.matchAll(/<button\b[^>]*>/g)].map((m) => m[0]);
-  assert.equal(buttons.length, 48);
+  assert.equal(buttons.length, 49);
   for (const tag of buttons) assert.match(tag, /class="btn( btn-(secondary|tertiary|danger)\b[^"]*)?"/, tag);
   for (const tag of buttons) assert.match(tag, /type="(button|submit)"/, tag);
   // Buttons the script builds: every h('button', …) names a .btn class.
@@ -356,6 +356,17 @@ test('every button is a .btn with one of the guideline\'s styles', () => {
   assert.deepEqual([...tableTools.matchAll(/>([^<>]+)<\/button>/g)].map((m) => m[1]), ['Tambah baris', 'Tambah kolom', 'Hapus baris', 'Hapus kolom', 'Hapus tabel']);
   // Phones: the toolbar stays one row that scrolls sideways.
   assert.match(appCss, /@media \(max-width: 639px\) \{\s*\.editor-bar \{\s*flex-wrap: nowrap;\s*overflow-x: auto;/);
+  // A bigger writing area: from 1024 px the writer's page (and the typo
+  // form) is 1100 px wide; the box starts at 60% of the screen, at least
+  // 16rem, and is resized by its corner with no maximum from 640 px. Phones:
+  // no handle, up to 70% of the screen. The toolbar stays in sight.
+  assert.match(appCss, /@media \(min-width: 1024px\) \{\s*main\.container\.wide \{\s*max-width: 1100px;/);
+  assert.match(appCss, /\.editor-bar \{[^}]*position: sticky;\s*top: 0;/);
+  assert.match(appCss, /\n\.editor \{[^}]*min-height: 16rem;/);
+  assert.doesNotMatch(appCss.match(/\n\.editor \{[^}]*\}/)[0], /max-height/);
+  assert.match(appCss, /@media \(max-width: 639px\) \{\s*\.editor \{\s*max-height: 70vh;\s*resize: none;/);
+  assert.match(appCss, /@media \(min-width: 640px\) \{\s*\.editor \{\s*height: max\(16rem, 60vh\);\s*max-height: none;\s*resize: vertical;/);
+  assert.match(mainJs, /setWide\(view === 'edit'\)/);
   // The focus ring shows on the frame while Tiptap's text box has focus.
   assert.match(appCss, /\.editor-frame:has\(\.editor-body:focus\) \{\s*outline: 3px solid var\(--focus\);/);
 });

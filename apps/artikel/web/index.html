@@ -234,6 +234,7 @@
 
         <section id="fix-card" class="card" aria-labelledby="fix-title" hidden>
           <h3 id="fix-title">Perbaiki salah ketik</h3>
+          <p id="fix-only" class="alert alert-info"><span class="icon icon-info" aria-hidden="true"></span><span class="alert-body">Hanya untuk memperbaiki salah ketik. Untuk perubahan besar, kirim kembali ke penulis.</span></p>
           <p class="help">Hanya teks, paling banyak 200 karakter. Foto, format, dan susunan tidak dapat diubah. Penulis melihat setiap perubahan.</p>
           <div class="field">
             <label for="fix-title-input">Judul</label>
@@ -250,11 +251,22 @@
             </div>
             <p id="fix-count" class="help" role="status"></p>
           </div>
+          <!-- Shown while the change is more than a typo (web/main.js updateFixCount). -->
+          <div id="fix-warning" class="alert alert-warning" hidden>
+            <span class="icon icon-warning" aria-hidden="true"></span>
+            <div class="alert-body">
+              <p id="fix-warning-text" role="alert">Ini hanya untuk perbaikan kecil. Untuk menambah baris, mengubah format, atau perubahan besar, harap kirim kembali ke penulis.</p>
+              <button id="fix-send-back" type="button" class="btn btn-secondary">Kirim kembali ke penulis</button>
+            </div>
+          </div>
           <div class="actions">
-            <button id="fix-save" type="button" class="btn">Simpan perbaikan</button>
+            <button id="fix-save" type="button" class="btn" aria-describedby="fix-count">Simpan perbaikan</button>
             <button id="fix-cancel" type="button" class="btn btn-secondary">Batal</button>
           </div>
+          <p id="fix-error" class="alert alert-danger" role="alert" hidden><span class="icon icon-danger" aria-hidden="true"></span><span class="alert-body"></span></p>
         </section>
+        <!-- After a save the form closes; the answer stays where it was. -->
+        <p id="fix-status" class="alert alert-success" role="status" hidden><span class="icon icon-success" aria-hidden="true"></span><span class="alert-body"></span></p>
 
         <div class="actions review-actions">
           <button id="publish" type="button" class="btn" hidden>Tayangkan</button>

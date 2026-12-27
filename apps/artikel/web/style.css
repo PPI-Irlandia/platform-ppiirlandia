@@ -19,6 +19,14 @@ main.container {
   padding-block: var(--space-6) var(--space-7);
 }
 
+/* From 1024 px the writer and the typo-fix form get a wider page (about
+   1100 px, inside the guideline's 1200 maximum); web/main.js setWide(). */
+@media (min-width: 1024px) {
+  main.container.wide {
+    max-width: 1100px;
+  }
+}
+
 /* The header link back to the platform: underlined text, 44 px to tap. */
 .site-header nav a:not(.btn) {
   display: inline-flex;
@@ -503,6 +511,10 @@ main.container {
 }
 
 .editor-bar {
+  /* Stays at the top of the screen while the writer scrolls the page. */
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -609,7 +621,9 @@ main.container {
 
 /* The page: scrolls inside the frame; the text box fills it. */
 .editor {
-  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  min-height: 16rem;
   overflow: auto;
   border-end-start-radius: var(--radius-control);
   border-end-end-radius: var(--radius-control);
@@ -618,8 +632,29 @@ main.container {
   cursor: text;
 }
 
+/* Phones: full width, grows with the text up to 70% of the screen, no
+   handle to drag. */
+@media (max-width: 639px) {
+  .editor {
+    max-height: 70vh;
+    resize: none;
+  }
+}
+
+/* From 640 px: at least 60% of the screen high, and taller or shorter by
+   dragging the bottom right corner (down to 16rem, no maximum). The box is
+   always as wide as the page, so it never gets wider than the page. */
+@media (min-width: 640px) {
+  .editor {
+    height: max(16rem, 60vh);
+    max-height: none;
+    resize: vertical;
+  }
+}
+
 /* Tiptap's base rules (its own style tag is off: style-src 'self'). */
 .editor-body {
+  flex: 1 0 auto;
   min-height: 16rem;
   padding: var(--space-3) var(--space-4);
   line-height: 1.6;
