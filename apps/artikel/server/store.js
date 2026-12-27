@@ -26,8 +26,14 @@ export const SQL_ERRORS = Object.freeze({
 /** An article as the board may see it: sent at least once, or live. */
 const VISIBLE = "(a.state <> 'draft' or a.live_version_id is not null)";
 
+/** When the writer last sent the article for review (null: never). A typo
+ * fix makes a new version but is not a new submission, so this is the last
+ * "submitted" entry of the log, not the review version's time. */
+const SENT_AT = `(select max(d.decided_at) from artikel.decisions d
+  where d.article_id = a.id and d.decision = 'submitted') as sent_at`;
+
 const LIST_COLUMNS = `a.id, a.state, a.rev, a.title, a.category, a.language, a.updated_at, a.decided_at,
-  a.live_at, a.byline_mode, a.review_version_id`;
+  a.live_at, a.byline_mode, a.review_version_id, ${SENT_AT}`;
 
 function listItem(row) {
   return {
@@ -42,7 +48,7 @@ function listItem(row) {
     live: row.live_at !== null,
     liveAt: row.live_at,
     byline: row.byline_mode,
-    sent: row.review_version_id !== null,
+    sent: row.sent_at ?? null,
   };
 }
 
@@ -118,7 +124,7 @@ export function createStore(database, { Pool = pg.Pool } = {}) {
      * the typo fixes and the photos. null if it is not theirs.
      */
     async getOwn(account, id) {
-      const a = await one(`select a.*, (select title from artikel.versions where id = a.live_version_id) as live_title
+      const a = await one(`select a.*, (select title from artikel.versions where id = a.live_version_id) as live_title, ${SENT_AT}
         from artikel.articles a where a.id = $1 and a.author_id = $2`, [id, account]);
       if (!a) return null;
       const log = await all(`select decision, reason, decided_at, decided_by = $2 as mine from artikel.decisions

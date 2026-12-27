@@ -276,8 +276,15 @@ async function tryApi(errorId, work) {
 }
 
 const VIEWS = ['home', 'edit', 'review-list', 'review'];
+/** From 1024 px the page is wider (style.css main.container.wide) for the
+ * writer and for the typo-fix form; reading views stay at 720 px. */
+function setWide(on) {
+  document.querySelector('main.container')?.classList.toggle('wide', on);
+}
+
 function show(view, focus) {
   for (const name of VIEWS) byId(name).hidden = name !== view;
+  setWide(view === 'edit');
   const board = view.startsWith('review');
   byId(board ? 'tab-review' : 'tab-mine').setAttribute('aria-current', 'page');
   byId(board ? 'tab-mine' : 'tab-review').removeAttribute('aria-current');
@@ -948,6 +955,9 @@ function closeFix() {
   fixEd = null;
   old?.destroy();
   byId('fix-card').hidden = true;
+  byId('fix-warning').hidden = true;
+  say('fix-error', '');
+  setWide(!byId('edit').hidden);
 }
 
 function renderReview(article) {
@@ -1000,16 +1010,20 @@ async function openReview(id) {
   }
   say('review-status', '');
   say('review-error', '');
+  say('fix-status', '');
   renderReview(article);
   show('review', 'review-title');
 }
 
-/** Runs a board action: shows the answer, or the error in words. */
-async function reviewAction(button, work, done) {
-  say('review-status', '');
-  say('review-error', '');
+/**
+ * Runs a board action: shows the answer, or the error in words, at the top
+ * of the page and, with `near` ({ status, error } element ids), also next to
+ * the button that started it.
+ */
+async function reviewAction(button, work, done, near = null) {
+  for (const id of ['review-status', 'review-error', 'fix-status', 'fix-error']) say(id, '');
   await busy(button, async () => {
-    await tryApi('review-error', async () => {
+    try {
       const answer = await work();
       if (answer?.deleted) {
         await go('/tinjauan');
@@ -1018,7 +1032,12 @@ async function reviewAction(button, work, done) {
       }
       renderReview(answer);
       say('review-status', done, 'success');
-    });
+      if (near) say(near.status, done, 'success');
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      say('review-error', errorText(error.body), 'danger');
+      if (near) say(near.error, errorText(error.body), 'danger');
+    }
   });
 }
 
@@ -1030,16 +1049,35 @@ function fixDraft() {
   };
 }
 
+/**
+ * After every change: the count, or (a new or joined line, a format, a link,
+ * or more than LIMITS.fix characters: fixSize says Infinity or more) the
+ * warning with "Simpan perbaikan" off. Undoing the change brings both back.
+ */
 function updateFixCount() {
   if (!fixEd || !reviewing?.review) return;
   const changed = fixSize(reviewing.review, fixDraft());
-  byId('fix-count').textContent = changed > LIMITS.fix ? TEXTS.fixTooBig : TEXTS.fixCount(changed);
+  const tooBig = changed > LIMITS.fix;
+  byId('fix-warning').hidden = !tooBig;
+  byId('fix-save').disabled = tooBig;
+  byId('fix-save').setAttribute('aria-describedby', tooBig ? 'fix-warning-text' : 'fix-count');
+  byId('fix-count').textContent = tooBig ? '' : TEXTS.fixCount(changed);
+}
+
+/** "Kirim kembali ke penulis": the form closes, "Perlu revisi" is chosen and
+ * the reason box has the cursor. Nothing is sent until "Kirim keputusan". */
+function sendBack() {
+  closeFix();
+  byId('decide-revision').checked = true;
+  byId('decide-reason').focus();
 }
 
 function openFix() {
   const version = reviewing?.review;
   if (!version) return;
   closeFix();
+  say('fix-status', '');
+  setWide(true);
   byId('fix-title-input').value = version.title ?? '';
   byId('fix-summary').value = version.summary ?? '';
   fixEd = createEditor({
@@ -1072,10 +1110,19 @@ function setUpReview() {
   byId('fix-open').addEventListener('click', openFix);
   byId('fix-cancel').addEventListener('click', closeFix);
   for (const id of ['fix-title-input', 'fix-summary']) byId(id).addEventListener('input', updateFixCount);
-  byId('fix-save').addEventListener('click', (event) => {
-    if (!fixEd) return;
+  byId('fix-send-back').addEventListener('click', sendBack);
+  byId('fix-save').addEventListener('click', async (event) => {
+    if (!fixEd || event.currentTarget.disabled) return;
     const body = { version: reviewing.review.id, ...fixDraft() };
-    reviewAction(event.currentTarget, () => call(`/api/review/${reviewing.id}/fix`, { method: 'POST', body, review: true }), TEXTS.fixSaved);
+    await reviewAction(event.currentTarget, () => call(`/api/review/${reviewing.id}/fix`, { method: 'POST', body, review: true }),
+      TEXTS.fixSaved, { status: 'fix-status', error: 'fix-error' });
+    if (fixEd) {
+      // Refused: the form stays open, the answer under the button.
+      updateFixCount();
+    } else if (!byId('fix-status').hidden) {
+      // Saved: the form is closed; the focus goes back to its button.
+      if (!byId('decide-card').hidden) byId('fix-open').focus();
+    }
   });
   byId('publish').addEventListener('click', (event) => reviewAction(event.currentTarget,
     () => call(`/api/review/${reviewing.id}/publish`, { method: 'POST', review: true }), TEXTS.published));

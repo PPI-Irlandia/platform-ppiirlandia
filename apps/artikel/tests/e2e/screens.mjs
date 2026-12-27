@@ -270,8 +270,10 @@ class Tab {
     }
   }
 
-  async key(key, code, keyCode, { modifiers = 0, commands } = {}) {
-    await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: keyCode, modifiers, ...(commands ? { commands } : {}) });
+  async key(key, code, keyCode, { modifiers = 0, commands, text } = {}) {
+    await this.send('Input.dispatchKeyEvent', {
+      type: 'keyDown', key, code, windowsVirtualKeyCode: keyCode, modifiers, ...(commands ? { commands } : {}), ...(text ? { text } : {}),
+    });
     await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode, modifiers });
   }
 
@@ -563,9 +565,12 @@ async function toggle(tab, plan, step) {
   return { before, clicked, reloaded, file, measure: m };
 }
 
+// Ctrl+A, Ctrl+Z, Ctrl+B and Enter, as a keyboard sends them.
 const KEYS = {
-  selectAll: ['a', 'KeyA', 65, ['selectAll']],
-  undo: ['z', 'KeyZ', 90, ['undo']],
+  selectAll: { key: 'a', code: 'KeyA', keyCode: 65, modifiers: 2, commands: ['selectAll'] },
+  undo: { key: 'z', code: 'KeyZ', keyCode: 90, modifiers: 2, commands: ['undo'] },
+  bold: { key: 'b', code: 'KeyB', keyCode: 66, modifiers: 2 },
+  enter: { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' },
 };
 
 async function runStep(tab, plan, step, result) {
@@ -573,10 +578,12 @@ async function runStep(tab, plan, step, result) {
   if ('reload' in step) return tab.reload(step.reload, step.what ?? 'reload');
   if ('click' in step) return tab.click(step.click);
   if ('type' in step) return tab.type(step.type, step.text);
+  // Typed where the cursor is (a "run" step put it there).
+  if ('insert' in step) return tab.send('Input.insertText', { text: step.insert });
   if ('upload' in step) return tab.upload(step.upload, step.file);
   if ('key' in step) {
-    const [key, code, keyCode, commands] = KEYS[step.key];
-    return tab.key(key, code, keyCode, { modifiers: 2, commands });
+    const { key, code, keyCode, ...options } = KEYS[step.key];
+    return tab.key(key, code, keyCode, options);
   }
   if ('set' in step) {
     const ok = await tab.eval(`(() => { const el = document.querySelector(${js(step.set)}); if (!el) return false;

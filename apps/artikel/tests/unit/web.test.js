@@ -52,12 +52,15 @@ test('the approved texts, word for word (task #artikel, 26 Dec 2026)', () => {
   assert.equal(APPROVED.websiteNotLive, 'Artikel ini akan tayang di website PPI Irlandia, yang saat ini masih dalam tahap pengembangan. Artikel akan tayang setelah website selesai dan artikel lulus tinjauan pengurus PPI Irlandia.');
   assert.equal(APPROVED.websiteLive, 'Artikel ini akan tayang setelah lulus tinjauan pengurus PPI Irlandia.');
   assert.equal(APPROVED.deleteWarning('26 Januari 2027'), 'Draf ini akan dihapus pada 26 Januari 2027 karena tidak diubah selama hampir 12 bulan.');
+  assert.equal(APPROVED.fixOnly, 'Hanya untuk memperbaiki salah ketik. Untuk perubahan besar, kirim kembali ke penulis.');
+  assert.equal(APPROVED.fixWarning, 'Ini hanya untuk perbaikan kecil. Untuk menambah baris, mengubah format, atau perubahan besar, harap kirim kembali ke penulis.');
+  assert.equal(APPROVED.fixSendBack, 'Kirim kembali ke penulis');
   assert.equal(TEXTS.title, 'Tulis Artikel');
 });
 
 test('the page shows the approved texts as they are', () => {
   const html = web('index.html');
-  for (const key of ['anonNote', 'revealNote', 'ownWork', 'photoRights', 'peopleAgree']) {
+  for (const key of ['anonNote', 'revealNote', 'ownWork', 'photoRights', 'peopleAgree', 'fixOnly', 'fixWarning', 'fixSendBack']) {
     assert.ok(html.includes(`>${escape(APPROVED[key])}<`), key);
   }
   for (const [slug, name] of Object.entries(APPROVED.categories)) assert.ok(html.includes(`<option value="${slug}">${escape(name)}</option>`), slug);

@@ -364,7 +364,11 @@ export function createArticles({
       if (!before) throw new ArtikelError(409, 'wrong_state');
       const changed = fixSize(before, after);
       if (changed === 0) throw new ArtikelError(400, 'bad_request', { reason: 'no_change' });
-      if (changed > LIMITS.fix) throw new ArtikelError(400, 'fix_too_big', { limit: LIMITS.fix });
+      // The log says why (a line, a format or a link changed, or too many
+      // characters), never the text.
+      if (changed > LIMITS.fix) {
+        throw new ArtikelError(400, 'fix_too_big', { limit: LIMITS.fix, reason: changed === Infinity ? 'structure' : 'size' });
+      }
       await db.fix(account, id, version, after);
       log('fixed', { article: id, characters: changed });
       return review(account, id);

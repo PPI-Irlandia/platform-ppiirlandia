@@ -208,10 +208,16 @@ test('fix: a small change of words only', async () => {
   body.content.content[1].content[0].text = 'Isi artikel contoh, ditulis oleh anggota rekaan!';
   await articles.fix('b', 1, body);
   assert.equal(store.called('fix').length, 1);
-  await assert.rejects(articles.fix('b', 1, { ...body, summary: 'x'.repeat(260) }), refused(400, 'fix_too_big'));
+  // The reason (for the log and the page) says which rule: too many
+  // characters ("size"), or a line, a format or a link changed ("structure").
+  await assert.rejects(articles.fix('b', 1, { ...body, summary: 'x'.repeat(260) }), refused(400, 'fix_too_big', 'size'));
   const added = structuredClone(body);
   added.content.content.push({ type: 'paragraph', content: [{ type: 'text', text: 'baru' }] });
-  await assert.rejects(articles.fix('b', 1, added), refused(400, 'fix_too_big'));
+  await assert.rejects(articles.fix('b', 1, added), refused(400, 'fix_too_big', 'structure'));
+  const bold = structuredClone(body);
+  bold.content.content[1].content[0].marks = [{ type: 'bold' }];
+  await assert.rejects(articles.fix('b', 1, bold), refused(400, 'fix_too_big', 'structure'));
+  await assert.rejects(articles.fix('b', 1, added), (error) => error.extra.limit === 200);
   await assert.rejects(articles.fix('b', 1, { ...body, title: 'abc' }), refused(400, 'bad_content', 'title'));
   const old = make({ answers: { reviewVersion: async () => null } });
   await assert.rejects(old.articles.fix('b', 1, body), refused(409, 'wrong_state'));
