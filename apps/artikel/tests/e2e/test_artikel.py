@@ -493,7 +493,14 @@ def job(jwt: str | None, method: str = "POST", headers: dict | None = None) -> t
 
 def delete_account(user: str) -> None:
     """The member deletes their account (Logto removes the user row)."""
-    mgmt("DELETE", f"/users/{S.users[user]}")
+    try:
+        mgmt("DELETE", f"/users/{S.users[user]}")
+    except AssertionError as err:
+        # Show why: the database's and Logto's last error lines (fake data only).
+        def tail(name: str) -> str:
+            lines = [l for l in logs(name).splitlines() if re.search(r"ERROR|DETAIL|CONTEXT|STATEMENT|error", l)]
+            return "\n".join(lines[-30:])
+        raise AssertionError(f"{err}\n--- {DB} ---\n{tail(DB)}\n--- {SSO} ---\n{tail(SSO)}") from err
 
 
 def logs(name: str) -> str:
