@@ -643,6 +643,8 @@ def screens_plan(logins: dict[str, dict], shots: Path, names: dict[str, str]) ->
     ])
     poster = [
         {"wait": market, "what": "the market"},
+        {"click": "#tab-mine"},
+        {"wait": f"{mine_ready} && location.pathname === '/saya'", "what": "Jastip saya"},
         {"click": "#new-post"},
         {"wait": f"{edit} && location.pathname === '/buka'", "what": "the empty form"},
         # Saving with nothing filled in: the two dates, next to the fields;
