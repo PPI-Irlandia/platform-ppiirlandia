@@ -32,6 +32,10 @@ customPhrases:
       verify_your_identity: "Verifikasi E2E"
       enter_verification_code_description: "Kode E2E dikirim ke {{identifier}}."
 
+# The code emails (texts from config/email-templates.mjs).
+emailTemplates:
+  logoUrl: https://sso.test/ppi/brand/ppi-logo-main-email.png
+
 resources:
   - name: E2E apps
     indicator: https://apps.sso.test/api

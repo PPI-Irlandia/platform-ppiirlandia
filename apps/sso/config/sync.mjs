@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Applies logto.yaml (apps, API resources and permissions, roles, sign-in
-// page settings, custom sign-in page texts, Account API switches, webhooks)
-// to Logto through its Management API.
+// page settings, custom sign-in page texts, the code emails, Account API
+// switches, webhooks) to Logto through its Management API.
 // Never touches users, their data or role assignments, logs, connectors or
-// console accounts. Never reads, prints or changes a webhook's signing key
+// console accounts (the email connector and its SMTP key stay in the
+// console; only the email texts come from here). Never reads, prints or changes a webhook's signing key
 // (Logto makes it; IT copies it from the console).
 //
 //   node sync.mjs --validate          check the file only (no network)
@@ -20,6 +21,8 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { parse as parseYaml } from 'yaml';
+
+import { CODE_EMAIL_TYPES, renderCodeEmail } from './email-templates.mjs';
 
 /** The Management API resource of Logto OSS (one tenant, "default"). */
 export const MANAGEMENT_API = 'https://default.logto.app/api';
@@ -73,6 +76,8 @@ export const HOOK_EVENTS = Object.freeze([
  * resolves on the internet).
  */
 const hookHostOk = (host) => host === 'ppiirlandia.com' || host.endsWith('.ppiirlandia.com') || host.endsWith('.test');
+/** Members' email apps load the logo, so it comes from PPI's own site only. */
+const ownHostOk = hookHostOk;
 const MAX_FILE_BYTES = 256 * 1024;
 const REQUEST_MS = 30_000;
 
@@ -348,6 +353,21 @@ function checkCustomPhrases(c, v, path) {
   return out;
 }
 
+/**
+ * The code emails (email-templates.mjs): only the logo's address is set in
+ * the file. The PNG must be on PPI's own site (members' email apps load it,
+ * and with it their IP address goes to that host), over https.
+ */
+function checkEmailTemplates(c, v, path) {
+  if (!c.keys(v, path, ['logoUrl'], ['logoUrl'])) return undefined;
+  const logoUrl = c.url(v.logoUrl, `${path}.logoUrl`);
+  if (logoUrl === undefined) return undefined;
+  const u = new URL(logoUrl);
+  if (!ownHostOk(u.hostname)) return c.fail(`${path}.logoUrl`, 'must be on ppiirlandia.com: members\' email apps load it');
+  if (!u.pathname.endsWith('.png') || u.search) return c.fail(`${path}.logoUrl`, 'must be a .png file without ?query (most email apps do not show SVG)');
+  return { logoUrl };
+}
+
 /** Parses and checks logto.yaml. Throws ConfigError listing every problem. */
 export function loadConfig(text) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_FILE_BYTES) throw new ConfigError(['file is empty or larger than 256 kB']);
@@ -358,13 +378,14 @@ export function loadConfig(text) {
     throw new ConfigError([`not readable YAML: ${String(error.message).split('\n')[0]}`]);
   }
   const c = new Checker();
-  c.keys(raw, 'file', ['signInExperience', 'customPhrases', 'accountCenter', 'resources', 'roles', 'applications', 'hooks', 'remove']);
+  c.keys(raw, 'file', ['signInExperience', 'customPhrases', 'emailTemplates', 'accountCenter', 'resources', 'roles', 'applications', 'hooks', 'remove']);
   if (!isObject(raw)) throw new ConfigError(c.problems);
 
-  const config = { signInExperience: undefined, customPhrases: undefined, accountCenter: undefined, resources: [], roles: [], applications: [], hooks: undefined, remove: { applications: [], roles: [], resources: [], permissions: [] } };
+  const config = { signInExperience: undefined, customPhrases: undefined, emailTemplates: undefined, accountCenter: undefined, resources: [], roles: [], applications: [], hooks: undefined, remove: { applications: [], roles: [], resources: [], permissions: [] } };
 
   if (raw.signInExperience !== undefined) config.signInExperience = checkSignInExperience(c, raw.signInExperience, 'signInExperience');
   if (raw.customPhrases !== undefined) config.customPhrases = checkCustomPhrases(c, raw.customPhrases, 'customPhrases');
+  if (raw.emailTemplates !== undefined) config.emailTemplates = checkEmailTemplates(c, raw.emailTemplates, 'emailTemplates');
   if (raw.accountCenter !== undefined) config.accountCenter = checkAccountCenter(c, raw.accountCenter, 'accountCenter');
 
   config.resources = (c.list(raw.resources ?? [], 'resources', (r, p) => {
@@ -609,9 +630,10 @@ export async function sync(config, api, { apply = false, selfAppId } = {}) {
     api.get('/resources?includeScopes=true'),
     api.getAll('/roles'),
   ]);
-  const sie = config.signInExperience ? await api.get('/sign-in-exp') : undefined;
+  const sie = config.signInExperience || config.emailTemplates ? await api.get('/sign-in-exp') : undefined;
   const account = config.accountCenter ? await api.get('/account-center') : undefined;
   const phrases = config.customPhrases ? await api.get('/custom-phrases') : undefined;
+  const templates = config.emailTemplates ? await api.get('/email-templates') : undefined;
   // Without page settings Logto answers all webhooks. Only name, events,
   // config.url and enabled are read; the signing key in the answer is not.
   const hooks = config.hooks ? await api.get('/hooks') : undefined;
@@ -800,6 +822,35 @@ export async function sync(config, api, { apply = false, selfAppId } = {}) {
     }
     for (const p of phrases) {
       if (!Object.hasOwn(config.customPhrases, p.languageTag)) unmanaged.push(`sign-in page texts ${p.languageTag}`);
+    }
+  }
+
+  // 4c. Code emails (email-templates.mjs), stored under the sign-in page's
+  //     fallback language only. Logto looks for a template in the member's
+  //     language first, then the same type in the fallback language, then
+  //     Generic in the fallback language, and only then uses the connector's
+  //     own (console) text. So these three reach every member in every
+  //     language, and every other code email (adding or changing an email,
+  //     confirming it is you) gets Generic. The file owns each of them whole:
+  //     a reply-to or sender set in the console is removed. Other templates
+  //     are listed, never changed. Texts are never printed, only names.
+  if (config.emailTemplates) {
+    const tag = config.signInExperience?.languageInfo?.fallbackLanguage ?? sie.languageInfo?.fallbackLanguage;
+    if (typeof tag !== 'string' || !LANGUAGE.test(tag)) throw new SyncError('the sign-in page has no fallback language in Logto, so the code emails cannot be placed; set signInExperience.languageInfo.fallbackLanguage in logto.yaml');
+    for (const type of CODE_EMAIL_TYPES) {
+      const details = renderCodeEmail(type, config.emailTemplates);
+      const cur = templates.find((x) => x.languageTag === tag && x.templateType === type);
+      const put = () => api.call('PUT', '/email-templates', { templates: [{ languageTag: tag, templateType: type, details }] });
+      if (!cur) {
+        change('+', `code email ${type} (${tag})`, put);
+      } else if (!same(cur.details, details)) {
+        const fields = [...new Set([...Object.keys(details), ...Object.keys(isObject(cur.details) ? cur.details : {})])]
+          .filter((k) => !same(details[k], cur.details?.[k])).sort();
+        change('~', `code email ${type} (${tag}): ${fields.join(', ')}`, put);
+      }
+    }
+    for (const t of templates) {
+      if (t.languageTag !== tag || !CODE_EMAIL_TYPES.includes(t.templateType)) unmanaged.push(`code email ${t.templateType} (${t.languageTag})`);
     }
   }
 

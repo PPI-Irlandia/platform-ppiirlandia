@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { ACCOUNT_FIELDS, ConfigError, FONT_FILES, IT_ONLY_PERMISSIONS, IT_PANEL_API, IT_ROLE, DEFAULT_FILE, LogtoApi, checkEndpoint, loadConfig, main, merge, same, sync } from '../sync.mjs';
+import { CODE, CODE_EMAIL_TYPES, SUBJECT, codeEmailTexts, renderCodeEmail } from '../email-templates.mjs';
 import { APP_ID, APP_SECRET, FakeLogto, HOOK_KEY, TOKEN } from './fake-logto.mjs';
 
 const ENDPOINT = 'https://sso.example.test';
@@ -398,11 +399,93 @@ roles:
     for (const tag of ['en', 'id-ID']) assert.ok(customPhrases[tag].step_up.enter_verification_code_description.includes('{{identifier}}'), tag);
   });
 
+  test('the code emails use the official logo PNG from the SSO itself (task #design)', async () => {
+    const { emailTemplates } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    assert.deepEqual(emailTemplates, { logoUrl: 'https://sso.ppiirlandia.com/ppi/brand/ppi-logo-main-email.png' });
+    // The same file Blast Mail sends (assets/brand/README.md), served by run.js.
+    const runJs = await readFile(new URL('../../runtime/run.js', import.meta.url), 'utf8');
+    assert.ok(runJs.includes("'/ppi/brand/ppi-logo-main-email.png': ['PPI_BRAND_LOGO_EMAIL', 'image/png', '55cdd207f197c868fa5b0a5b4e73aadfa2634e6e8515345c1fbbfe857be576bc']"));
+  });
+
   test('--validate needs no network or settings', async () => {
     const r = await cli(['--validate'], { env: {} });
     assert.equal(r.code, 0);
     assert.match(r.out, /valid/);
     assert.equal(r.fake.calls.length, 0);
+  });
+});
+
+describe('the code emails (email-templates.mjs)', () => {
+  const LOGO = 'https://sso.ppiirlandia.com/ppi/brand/ppi-logo-main-email.png';
+  const visible = (html) => html.replace(/<style>[\s\S]*?<\/style>/, '').replace(/<[^>]+>/g, '\n').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+    .split('\n').map((l) => l.trim()).filter(Boolean);
+
+  test('the approved wording, word for word, Indonesian first with English below (IT lead, #design)', () => {
+    assert.equal(SUBJECT, 'Kode OTP PPI Irlandia Anda');
+    assert.deepEqual(CODE_EMAIL_TYPES, ['SignIn', 'Register', 'Generic']);
+    const common = [
+      'Perhimpunan Pelajar Indonesia di Republik Irlandia',
+      'Kode OTP Anda', 'Your OTP code',
+      'Halo,', 'Hello,',
+    ];
+    const tail = [
+      'Kode ini berlaku selama 10 menit.', 'This code expires in 10 minutes.',
+      'Demi keamanan akun Anda, jangan berikan kode ini kepada siapa pun. Pengurus dan tim IT PPI Irlandia tidak akan pernah meminta kode ini.',
+      'To keep your account safe, never share this code with anyone. PPI Irlandia board members and the IT team will never ask you for it.',
+    ];
+    const end = [
+      'Salam hangat,', 'Tim IT PPI Irlandia', 'Kind regards,', 'PPI Irlandia IT Team',
+      'Email ini dikirim otomatis oleh sistem akun PPI Irlandia (sso.ppiirlandia.com). Mohon tidak membalas email ini.',
+      'This is an automated email from the PPI Irlandia account system (sso.ppiirlandia.com). Please do not reply.',
+    ];
+    const want = {
+      SignIn: ['Gunakan kode berikut untuk masuk ke akun PPI Irlandia Anda:', 'Use the code below to sign in to your PPI Irlandia account:',
+        'Jika Anda tidak merasa meminta kode ini, abaikan email ini. Tidak ada yang bisa masuk ke akun Anda tanpa kode tersebut.',
+        'If you did not request this code, you can ignore this email. No one can sign in to your account without it.'],
+      Register: ['Gunakan kode berikut untuk menyelesaikan pembuatan akun PPI Irlandia Anda:', 'Use the code below to finish creating your PPI Irlandia account:',
+        'Jika Anda tidak merasa meminta kode ini, abaikan email ini. Tidak ada akun yang dibuat tanpa kode ini.',
+        'If you did not request this code, you can ignore this email. No account is created without it.'],
+      Generic: ['Gunakan kode berikut untuk mengonfirmasi perubahan pada akun PPI Irlandia Anda:', 'Use the code below to confirm a change to your PPI Irlandia account:',
+        'Jika Anda tidak merasa meminta kode ini, abaikan email ini. Tidak ada perubahan yang dibuat tanpa kode ini.',
+        'If you did not request this code, you can ignore this email. No change is made without it.'],
+    };
+    for (const type of CODE_EMAIL_TYPES) {
+      const { subject, content, contentType } = renderCodeEmail(type, { logoUrl: LOGO });
+      assert.equal(subject, SUBJECT, type);
+      assert.equal(contentType, 'text/html', type);
+      const [intro, introEn, ignore, ignoreEn] = want[type];
+      // The hidden preview line first, then every visible text in order.
+      assert.deepEqual(visible(content), [
+        SUBJECT,
+        'Kode ini berlaku selama 10 menit. This code expires in 10 minutes.',
+        ...common, intro, introEn, CODE, ...tail, ignore, ignoreEn, ...end,
+      ], type);
+      assert.deepEqual(codeEmailTexts(type).intro, [intro, introEn], type);
+    }
+  });
+
+  test('email-safe and link-free: one {{code}}, no links, scripts or outside styles; the logo is the only image', () => {
+    for (const type of CODE_EMAIL_TYPES) {
+      const { content } = renderCodeEmail(type, { logoUrl: LOGO });
+      assert.deepEqual(content.match(/\{\{[^}]*\}\}/g), ['{{code}}'], type);
+      assert.doesNotMatch(content, /<a[\s>]|href=|<script|<link|<form|<iframe|@import|javascript:|url\(/i, type);
+      assert.deepEqual([...content.matchAll(/<img [^>]*>/g)].map((m) => m[0]),
+        [`<img src="${LOGO}" width="38" height="56" alt="PPI Irlandia" style="display:block;width:38px;height:56px;border:0">`], type);
+      assert.deepEqual([...content.matchAll(/https?:\/\/[^\s"'<)]+/g)].map((m) => m[0]), [LOGO], `${type}: no other address`);
+      // Blast Mail's Opsi 3 look: gold band, ochre edge, cream card, 600 px.
+      assert.ok(content.includes('background:#E5C160;border-bottom:8px solid #C28700'), type);
+      assert.ok(content.includes('max-width:600px;background:#FFFAF5;border:1px solid #DBAA79;border-radius:12px'), type);
+      assert.match(content, /@media \(prefers-color-scheme:dark\)\{body,\.bg\{background:#1F1D15!important\}/, type);
+      assert.match(content, /font-family:'Courier Prime', 'Courier New', monospace;font-size:34px;[^"]*">\{\{code\}\}</, `${type}: the code in Courier Prime`);
+      assert.match(content, /^<!DOCTYPE html>\n<html lang="id">/, type);
+      assert.ok(Buffer.byteLength(content) < 20_000, `${type}: small enough for Gmail (no clipping)`);
+    }
+  });
+
+  test('the logo address is escaped; an unknown type is refused', () => {
+    const { content } = renderCodeEmail('SignIn', { logoUrl: 'https://sso.test/a.png?x="><b>' });
+    assert.ok(content.includes('src="https://sso.test/a.png?x=&quot;&gt;&lt;b&gt;"'));
+    assert.throws(() => renderCodeEmail('ForgotPassword', { logoUrl: LOGO }), /unknown code email type ForgotPassword/);
   });
 });
 
@@ -460,6 +543,14 @@ describe('loadConfig refuses bad files', () => {
     'account API avatar editable': ['accountCenter:\n  enabled: true\n  fields: {avatar: Edit}\n', /fields\.avatar: must be Off: members change only their own customData, sign-in email and name/],
     'account API phone readable': ['accountCenter:\n  enabled: true\n  fields: {phone: ReadOnly}\n', /fields\.phone: must be Off/],
     'account API password editable': ['accountCenter:\n  enabled: true\n  fields: {password: Edit}\n', /fields\.password: must be Off/],
+    'code emails not a mapping': ['emailTemplates: x\n', /emailTemplates: must be a mapping/],
+    'code emails without logo': ['emailTemplates: {}\n', /emailTemplates\.logoUrl: is required/],
+    'code emails other setting': ['emailTemplates: {logoUrl: "https://sso.ppiirlandia.com/a.png", subject: x}\n', /emailTemplates\.subject: unknown setting/],
+    'code email logo over http': ['emailTemplates: {logoUrl: "http://sso.ppiirlandia.com/a.png"}\n', /emailTemplates\.logoUrl: must start with https/],
+    'code email logo elsewhere': ['emailTemplates: {logoUrl: "https://cdn.example.com/a.png"}\n', /emailTemplates\.logoUrl: must be on ppiirlandia\.com/],
+    'code email logo look-alike host': ['emailTemplates: {logoUrl: "https://evilppiirlandia.com/a.png"}\n', /emailTemplates\.logoUrl: must be on ppiirlandia\.com/],
+    'code email logo SVG': ['emailTemplates: {logoUrl: "https://sso.ppiirlandia.com/a.svg"}\n', /emailTemplates\.logoUrl: must be a \.png file/],
+    'code email logo query': ['emailTemplates: {logoUrl: "https://sso.ppiirlandia.com/a.png?v=1"}\n', /emailTemplates\.logoUrl: must be a \.png file/],
     'texts not a mapping': ['customPhrases: [en]\n', /customPhrases: must map a language tag to its texts/],
     'texts bad language tag': ['customPhrases:\n  "id_ID":\n    description: {enter_passcode: x}\n', /customPhrases\.id_ID: must be a language tag/],
     'texts empty language': ['customPhrases:\n  en: {}\n', /customPhrases\.en: must map a group/],
@@ -739,6 +830,53 @@ remove:
         return true;
       });
     }
+  });
+
+  test('code emails: three placed under the fallback language, texts never printed, then nothing changes', async () => {
+    const fake = new FakeLogto();
+    fake.sie.languageInfo.fallbackLanguage = 'en';
+    // Others are listed and kept: another language, and a type the file does not own.
+    fake.emailTemplates.push({ tenantId: 'default', id: 'eml1', languageTag: 'de', templateType: 'SignIn', details: { subject: 'Code', content: 'Ihr Code {{code}}' } });
+    fake.emailTemplates.push({ tenantId: 'default', id: 'eml2', languageTag: 'en', templateType: 'ForgotPassword', details: { subject: 'Reset', content: '{{code}}' } });
+    fake.emailTemplates.push({ tenantId: 'default', id: 'eml3', languageTag: 'en', templateType: 'Generic', details: { subject: 'Old', content: 'Old {{code}}', contentType: 'text/plain', replyTo: 'someone@example.test' } });
+    const config = loadConfig('emailTemplates:\n  logoUrl: https://sso.test/ppi/brand/ppi-logo-main-email.png\n');
+    const checked = await run(fake, config);
+    const text = checked.lines.join('\n');
+    assert.match(text, /\+ code email SignIn \(en\)\n\+ code email Register \(en\)\n~ code email Generic \(en\): content, contentType, replyTo, subject/);
+    assert.match(text, /left as they are: code email SignIn \(de\); code email ForgotPassword \(en\)/);
+    assert.doesNotMatch(text, /Kode|OTP|someone@/, 'texts and addresses are not printed');
+    assert.deepEqual(fake.writes(), []);
+
+    await run(fake, config, { apply: true });
+    assert.deepEqual(fake.writes(), ['PUT /api/email-templates', 'PUT /api/email-templates', 'PUT /api/email-templates']);
+    for (const type of CODE_EMAIL_TYPES) {
+      const t = fake.emailTemplates.find((x) => x.languageTag === 'en' && x.templateType === type);
+      assert.deepEqual(t.details, renderCodeEmail(type, config.emailTemplates), type);
+    }
+    assert.equal(fake.emailTemplates.find((x) => x.id === 'eml3').details.replyTo, undefined, 'the file owns Generic whole');
+    assert.equal(fake.emailTemplates.find((x) => x.id === 'eml1').details.content, 'Ihr Code {{code}}');
+    assert.equal(fake.emailTemplates.length, 5);
+
+    const again = await run(fake, config, { apply: true });
+    assert.equal(again.changes, 0, again.lines.join('\n'));
+    const other = new FakeLogto();
+    await run(other, loadConfig(SAMPLE), { apply: true });
+    assert.ok(!other.calls.some((c) => c.includes('/email-templates')), 'a file without code emails never asks');
+  });
+
+  test('code emails follow the fallback language, also one the file changes in the same run', async () => {
+    const fake = new FakeLogto();
+    fake.sie.languageInfo.fallbackLanguage = 'id';
+    await run(fake, loadConfig('emailTemplates:\n  logoUrl: https://sso.test/l.png\n'), { apply: true });
+    assert.deepEqual(fake.emailTemplates.map((t) => `${t.templateType} ${t.languageTag}`), ['SignIn id', 'Register id', 'Generic id']);
+    const moved = new FakeLogto();
+    const result = await run(moved, loadConfig('signInExperience:\n  languageInfo: {fallbackLanguage: id}\nemailTemplates:\n  logoUrl: https://sso.test/l.png\n'), { apply: true });
+    assert.match(result.lines.join('\n'), /~ sign-in experience: languageInfo\n\+ code email SignIn \(id\)/);
+    assert.deepEqual(moved.writes(), ['PATCH /api/sign-in-exp', 'PUT /api/email-templates', 'PUT /api/email-templates', 'PUT /api/email-templates']);
+    const none = new FakeLogto();
+    delete none.sie.languageInfo;
+    await assert.rejects(run(none, loadConfig('emailTemplates:\n  logoUrl: https://sso.test/l.png\n'), { apply: true }), /no fallback language/);
+    assert.deepEqual(none.writes(), []);
   });
 
   test('account API: email Edit is allowed and applied', async () => {

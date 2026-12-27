@@ -43,6 +43,8 @@ export class FakeLogto {
     };
     // Sign-in page texts per language, as Logto stores them.
     this.customPhrases = [];
+    // Email templates (Logto 1.47 email_templates), one per language and type.
+    this.emailTemplates = [];
     this.hooks = [];
     this.fetch = this.fetch.bind(this);
   }
@@ -219,6 +221,29 @@ export class FakeLogto {
         if (cur) cur.translation = body;
         else this.customPhrases.push({ tenantId: 'default', id: id('phr'), languageTag: tag, translation: body });
         return json(201, this.customPhrases.find((x) => x.languageTag === tag));
+      }
+    }
+    // Email templates: PUT upserts each by (language, type), as Logto does.
+    if (p[0] === 'email-templates' && p.length === 1) {
+      if (method === 'GET') return json(200, this.emailTemplates);
+      if (method === 'PUT') {
+        const types = ['SignIn', 'Register', 'ForgotPassword', 'OrganizationInvitation', 'Generic', 'UserPermissionValidation', 'BindNewIdentifier', 'MfaVerification', 'BindMfa'];
+        const ok = (t) => t && typeof t.languageTag === 'string' && types.includes(t.templateType) && t.details
+          && typeof t.details.subject === 'string' && typeof t.details.content === 'string'
+          && [undefined, 'text/html', 'text/plain'].includes(t.details.contentType)
+          && Object.keys(t.details).every((k) => ['subject', 'content', 'contentType', 'replyTo', 'sendFrom'].includes(k));
+        if (!Array.isArray(body?.templates) || !body.templates.length || !body.templates.every(ok)) return json(400, { code: 'guard.invalid_input' });
+        const saved = body.templates.map((t) => {
+          const cur = this.emailTemplates.find((x) => x.languageTag === t.languageTag && x.templateType === t.templateType);
+          if (cur) {
+            cur.details = t.details;
+            return cur;
+          }
+          const row = { tenantId: 'default', id: id('eml'), languageTag: t.languageTag, templateType: t.templateType, details: t.details, createdAt: 1 };
+          this.emailTemplates.push(row);
+          return row;
+        });
+        return json(200, saved);
       }
     }
     // Webhooks: Logto makes the signing key and sends it in the POST answer.

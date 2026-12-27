@@ -9,10 +9,11 @@ const net = require('node:net');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
-// The real logo and fonts, split into settings the way render_env.sh does.
+// The real logos and fonts, split into settings the way render_env.sh does.
 const ROOT = path.join(__dirname, '..', '..', '..');
 const ASSETS = {
   PPI_BRAND_LOGO_MAIN: ['/ppi/brand/ppi-logo-main.svg', 'assets/brand/ppi-logo-main.svg'],
+  PPI_BRAND_LOGO_EMAIL: ['/ppi/brand/ppi-logo-main-email.png', 'assets/brand/ppi-logo-main-email.png'],
   PPI_FONT_DM_SANS_700: ['/ppi/fonts/dm-sans-700.woff2', 'assets/ui/fonts/dm-sans-700.woff2'],
   PPI_FONT_DM_SANS_800: ['/ppi/fonts/dm-sans-800.woff2', 'assets/ui/fonts/dm-sans-800.woff2'],
   PPI_FONT_INTER_400: ['/ppi/fonts/inter-400.woff2', 'assets/ui/fonts/inter-400.woff2'],
@@ -159,16 +160,16 @@ const tests = {
     assert.strictEqual(call('/ppi/brand/ppi-8bit-sky-blue.svg', 'GET', 'super-sso.example.test').status, 421);
     assert.strictEqual(run.BRAND_PATH, '/ppi/brand/ppi-8bit-sky-blue.svg');
   },
-  async 'the official logo and the four fonts are served byte for byte, from their parts'() {
+  async 'the official logo (SVG and the email PNG) and the four fonts are served byte for byte, from their parts'() {
     assert.ok(PARTS.PPI_FONT_INTER_400_2 && PARTS.PPI_FONT_INTER_600_2, 'the Inter fonts need two parts');
     for (const [name, [url, file]] of Object.entries(ASSETS)) {
       const out = call(url);
       assert.strictEqual(out.status, 200, url);
       assert.ok(Buffer.isBuffer(out.raw) && out.raw.equals(fileOf(name)), `${url} is ${file}`);
-      assert.strictEqual(out.headers['content-type'], url.endsWith('.svg') ? 'image/svg+xml' : 'font/woff2');
+      assert.strictEqual(out.headers['content-type'], url.endsWith('.svg') ? 'image/svg+xml' : url.endsWith('.png') ? 'image/png' : 'font/woff2');
       assert.strictEqual(out.headers['x-content-type-options'], 'nosniff');
       assert.match(out.headers['content-security-policy'], /^default-src 'none'; style-src 'unsafe-inline';/);
-      assert.match(out.headers['cache-control'], url.endsWith('.svg') ? /max-age=3600$/ : /max-age=2592000$/);
+      assert.match(out.headers['cache-control'], url.endsWith('.woff2') ? /max-age=2592000$/ : /max-age=3600$/);
       assert.strictEqual(call(url, 'HEAD').body, '');
       assert.strictEqual(call(url, 'POST').status, 405);
       assert.strictEqual(call(url, 'GET', 'super-sso.example.test').status, 421);
@@ -191,14 +192,14 @@ const tests = {
       logs.length = 0;
       const files = run.pinnedFiles(env);
       assert.ok(!files.has('/ppi/fonts/inter-400.woff2'), why);
-      assert.strictEqual(files.size, 4, why);
+      assert.strictEqual(files.size, 5, why);
       assert.ok(files.get('/ppi/fonts/inter-600.woff2').body.equals(fileOf('PPI_FONT_INTER_600')), why);
       assert.ok(files.get('/ppi/brand/ppi-logo-main.svg').body.equals(fileOf('PPI_BRAND_LOGO_MAIN')), why);
       assert.deepStrictEqual(logs.map((l) => l.trim()), [`ppi-run: PPI_FONT_INTER_400 ${{ 'a part missing': 'not the pinned file', 'first part missing': 'missing' }[why] || why}, /ppi/fonts/inter-400.woff2 not served`], why);
     }
     logs.length = 0;
     const noLogo = run.pinnedFiles({ ...PARTS, PPI_BRAND_LOGO_MAIN_1: Buffer.from('<svg/>').toString('base64') });
-    assert.ok(!noLogo.has('/ppi/brand/ppi-logo-main.svg') && noLogo.size === 4);
+    assert.ok(!noLogo.has('/ppi/brand/ppi-logo-main.svg') && noLogo.size === 5);
     assert.match(logs.join(''), /^ppi-run: PPI_BRAND_LOGO_MAIN not the pinned file/);
     logs.length = 0;
   },
@@ -494,6 +495,7 @@ Object.assign(tests, {
       'a missing first font part': [{ PPI_FONT_INTER_400_1: undefined }, 'PPI_FONT_INTER_400'],
       'a non-base64 font part': [{ PPI_FONT_DM_SANS_700_1: '%%% not base64 %%%' }, 'PPI_FONT_DM_SANS_700'],
       'a tampered logo': [{ PPI_BRAND_LOGO_MAIN_1: tamper(PARTS.PPI_BRAND_LOGO_MAIN_1) }, 'PPI_BRAND_LOGO_MAIN'],
+      'a tampered email logo': [{ PPI_BRAND_LOGO_EMAIL_1: tamper(PARTS.PPI_BRAND_LOGO_EMAIL_1) }, 'PPI_BRAND_LOGO_EMAIL'],
     };
     for (const [why, [changes, broken]] of Object.entries(cases)) {
       const { port, child, stderr } = await startRunJs(changes);

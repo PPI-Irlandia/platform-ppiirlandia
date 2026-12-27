@@ -120,6 +120,7 @@ change how we take Logto updates (today: a new digest of the stock image).
 So the logo and fonts go in Cloud Run settings too: `render_env.sh` (core
 only) splits each file into base64 parts of at most 30000 characters (Cloud
 Run allows 32 KiB per setting): `PPI_BRAND_LOGO_MAIN_1`,
+`PPI_BRAND_LOGO_EMAIL_1` (the code emails' logo PNG, [email.md](email.md#4-the-code-emails)),
 `PPI_FONT_DM_SANS_700_1`, `PPI_FONT_DM_SANS_800_1`, `PPI_FONT_INTER_400_1`
 and `_2`, `PPI_FONT_INTER_600_1` and `_2`. `run.js` joins the parts at start
 and serves a file only if it matches the SHA-256 pinned in `run.js`

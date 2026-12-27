@@ -48,9 +48,10 @@ replace `SMTP_KEY`:
 - `requireTLS: true` on port 587: never send without STARTTLS (same as 2FAuth).
 - **Never** set `logger` or `debug` to `true`. They write the SMTP
   conversation, with recipient addresses, to Cloud Logging.
-- Logto insists on all four templates. Members only get `SignIn` (and
-  `Generic` for some account changes). Plain text only: no tracking pixels
-  or links in the email.
+- Logto insists on all four templates. Members do not get these: the HTML
+  code emails from the repo come first ([part 4](#4-the-code-emails)).
+  These plain-text ones are the backup, used only if the repo's templates
+  were deleted in Logto. Keep them plain text, without links.
 - Use **Send test email** with an IT team address, not a member's.
 
 The Brevo SMTP login above is an account identifier, not a secret (same as
@@ -89,3 +90,48 @@ password sign-in is off.
 
 Until the blockers in the [README](../README.md#blockers-before-any-real-member-data)
 are cleared, add test accounts only, with IT team addresses.
+
+## 4. The code emails
+
+Every email with a one-time code is HTML from this repo:
+[`config/email-templates.mjs`](../config/email-templates.mjs), sent to
+Logto by the `sso-config` workflow (`emailTemplates` in
+[`config/logto.yaml`](../config/logto.yaml),
+[settings-as-code.md](settings-as-code.md)). Wording approved by the IT
+lead (task #design); do not change a text without that approval.
+
+- **Look:** Blast Mail's "Opsi 3": the gold band with the ochre edge, the
+  official logo and the full PPI name, a cream card, a dark version, the
+  code large in Courier Prime. No links at all: members learn that a code
+  email never asks them to click anything.
+- **One email, both languages:** each Indonesian paragraph with its English
+  below it. Subject `Kode OTP PPI Irlandia Anda`, heading `Kode OTP Anda` /
+  `Your OTP code`.
+- **Three templates:** `SignIn` (signing in), `Register` (creating an
+  account) and `Generic` (confirming a change to the account). Logto looks
+  for a template in the member's language, then the same type in the sign-in
+  page's fallback language, then `Generic` in the fallback language, and
+  only then uses the connector's plain-text templates above. The script
+  stores the three under the fallback language, so they reach every member,
+  and every other code email (adding or changing a sign-in email, confirming
+  it is you before a change, **Send test email** in the console) gets
+  `Generic`.
+- **Logo:** `assets/brand/ppi-logo-main-email.png` (the same PNG Blast Mail
+  uses), served by the SSO itself at
+  `https://sso.ppiirlandia.com/ppi/brand/ppi-logo-main-email.png`
+  ([branding.md](branding.md#files-as-settings)). The release run deploys the
+  SSO before it applies `logto.yaml`, so the address works before the first
+  email uses it. An email app that loads images asks our own site for it,
+  as a browser does for the sign-in page; Cloud Run request logs are not
+  kept ([data-map.md](data-map.md)).
+- **Brevo tracking:** Brevo can count opens and clicks only in HTML emails,
+  so with these emails it now records whether a code email was opened (there
+  are no links to click). Privacy notice v1.10 part 5 already says this for
+  sign-in codes, and PPI looks only at totals in Brevo
+  ([data-map.md](data-map.md), Brevo).
+- **Checked in CI:** `npm test` in `config/` checks every text word for word,
+  the single `{{code}}`, no links and the logo; the end-to-end tests store
+  them in a real Logto 1.47, then ask for a sign-in code and a Generic code
+  through a mail catcher inside the test container and check that each email
+  is the stored template with the real code in it (`tests/test_sso.py`,
+  test_72 and test_79a).

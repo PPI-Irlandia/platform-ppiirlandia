@@ -15,6 +15,9 @@ run in order and share one set of containers.
 from __future__ import annotations
 
 import base64
+import email
+import email.message
+import email.policy
 import hashlib
 import http.client
 import json
@@ -390,7 +393,11 @@ class SsoTests(unittest.TestCase):
         # their base64 parts (PPI_BRAND_LOGO_MAIN_n, PPI_FONT_*_n) and checked
         # against the SHA-256 pinned in run.js: byte for byte the repo files.
         repo = APP_DIR.parent.parent / "assets"
-        files = {"/ppi/brand/ppi-logo-main.svg": (repo / "brand" / "ppi-logo-main.svg", "image/svg+xml", "max-age=3600")}
+        files = {
+            "/ppi/brand/ppi-logo-main.svg": (repo / "brand" / "ppi-logo-main.svg", "image/svg+xml", "max-age=3600"),
+            # The code emails' logo (config/email-templates.mjs, PPI_BRAND_LOGO_EMAIL_n).
+            "/ppi/brand/ppi-logo-main-email.png": (repo / "brand" / "ppi-logo-main-email.png", "image/png", "max-age=3600"),
+        }
         for font in ("dm-sans-700", "dm-sans-800", "inter-400", "inter-600"):
             files[f"/ppi/fonts/{font}.woff2"] = (repo / "ui" / "fonts" / f"{font}.woff2", "font/woff2", "max-age=2592000")
         for path, (file, content_type, cache) in files.items():
@@ -2063,6 +2070,18 @@ class SsoTests(unittest.TestCase):
             self.assertEqual(phrases["step_up"]["password"], "Password", lng)
             # every other text stays Logto's English
             self.assertEqual(phrases["action"]["enter_passcode"], "Enter verification code", lng)
+        # The code emails (config/email-templates.mjs): three templates under
+        # the sign-in page's fallback language (Logto's own "en" here), exactly
+        # as rendered from the file; their texts are never printed.
+        self.assertEqual(get_json(CORE_PORT, "/api/.well-known/sign-in-exp", CORE_HOST)["languageInfo"]["fallbackLanguage"], "en")
+        for kind in ("SignIn", "Register", "Generic"):
+            self.assertIn(f"+ code email {kind} (en)", out)
+        self.assertNotIn("Kode OTP", out)
+        stored = management(management_token(), "GET", "/api/email-templates")
+        self.assertEqual(
+            {(t["languageTag"], t["templateType"]): t["details"] for t in stored},
+            {("en", kind): details for kind, details in code_emails(HERE / "logto-e2e.yaml").items()},
+        )
 
     def test_73_config_second_run_changes_nothing(self) -> None:
         self.assertIn("No changes: Logto matches logto.yaml.", self.sync_ok("--apply"))
@@ -2109,6 +2128,10 @@ class SsoTests(unittest.TestCase):
         self.assertIn("step_up.verify_your_identity, step_up.enter_verification_code_description", out)
         self.assertIn('+ webhook "IT panel sign-up alert" (User.Data.Updated to https://it.ppiirlandia.com/hooks/logto)', out)
         self.assertIn('webhook "E2E hook"', out)
+        # The same emails, with the logo from sso.ppiirlandia.com instead of sso.test.
+        for kind in ("SignIn", "Register", "Generic"):
+            self.assertIn(f"~ code email {kind} (en): content", out)
+        self.assertNotIn("Kode OTP", out)
         self.assertNotIn("Example of a university email", out)
         self.assertNotIn("Verifikasi tambahan", out)
         self.assertNotIn("Active students", out)
@@ -2252,6 +2275,84 @@ class SsoTests(unittest.TestCase):
                     self.assertEqual(o["headlineText"], f"{register_titles[page['language']]}\n{hints[page['language']]}")
                     self.assertGreater(o["headline"]["height"], b["headline"]["height"], "the hint takes its own line")
                     self.assertLess(o["headline"]["bottom"], o["input"]["y"], "the hint is above the email field")
+
+    # ------------------------------------------------- the code emails sent --
+    def test_79a_code_emails_sent(self) -> None:
+        """Logto 1.47 sends the templates of test_72, not the connector's own:
+        a sign-in code (asked for in Indonesian, so it comes from the fallback
+        language) and a Generic code (Management API). For this test only, an
+        SMTP connector points at a small mail catcher inside the core container
+        (127.0.0.1, nothing leaves it), and one made-up account exists. The
+        connector's own templates say "E2E {{code}}" in plain text, so an email
+        that used them would fail. Everything is removed afterwards."""
+        address = "fake-code-" + secrets.token_hex(3) + "@example.com"
+        expected = code_emails(HERE / "logto-e2e.yaml")
+        token = management_token()
+        docker("exec", "-d", CORE, "node", "-e", SMTP_CATCHER)
+        for _ in range(50):
+            if docker("exec", CORE, "test", "-e", f"{CATCHER_DIR}/ready", check=False).returncode == 0:
+                break
+            time.sleep(0.2)
+        else:
+            self.fail("the mail catcher did not start")
+        connector = user = None
+        try:
+            connector = management(token, "POST", "/api/connectors", {
+                "connectorId": "simple-mail-transfer-protocol",
+                "config": {**SMTP_NOWHERE, "host": "127.0.0.1", "port": CATCHER_PORT,
+                           "auth": {"user": "e2e-catcher", "pass": secrets.token_hex(8)}},
+            })
+            user = management(token, "POST", "/api/users", {"primaryEmail": address})
+            # A sign-in code, as the sign-in page asks for it (sign-up is closed
+            # here, so Logto sends only to an existing account).
+            client_id = query("select id from applications where tenant_id = 'default' and name = 'E2E dashboard'")
+            browser = Browser()
+            status, headers, _ = browser.call("/oidc/auth?" + urllib.parse.urlencode({
+                "client_id": client_id, "redirect_uri": "https://dash.sso.test/callback", "response_type": "code",
+                "scope": "openid profile", "state": secrets.token_hex(8), "ui_locales": "id-ID",
+                "code_challenge": base64.urlsafe_b64encode(hashlib.sha256(secrets.token_bytes(32)).digest()).rstrip(b"=").decode(),
+                "code_challenge_method": "S256",
+            }))
+            self.assertIn(status, (302, 303), headers)
+            status, _, raw = browser.call("/api/experience", "PUT", {"interactionEvent": "SignIn"})
+            self.assertEqual(status, 204, raw[:300])
+            status, _, raw = browser.call("/api/experience/verification/verification-code", "POST", {
+                "identifier": {"type": "email", "value": address}, "interactionEvent": "SignIn",
+            })
+            self.assertEqual(status, 200, raw[:300])
+            sign_in = caught_email(1)
+            # A Generic code (adding or changing an email uses the same template).
+            management(token, "POST", "/api/verification-codes", {"email": address})
+            generic = caught_email(2)
+        finally:
+            if user:
+                management(token, "DELETE", f"/api/users/{user['id']}")
+            if connector:
+                management(token, "DELETE", f"/api/connectors/{connector['id']}")
+            docker("exec", CORE, "sh", "-c", f"kill $(cat {CATCHER_DIR}/pid); rm -rf {CATCHER_DIR}", check=False)
+
+        for kind, mail in (("SignIn", sign_in), ("Generic", generic)):
+            with self.subTest(kind=kind):
+                details = expected[kind]
+                self.assertEqual(mail["To"], address)
+                self.assertEqual(mail["From"], "no-reply@sso.test")
+                self.assertEqual(mail["Subject"], "Kode OTP PPI Irlandia Anda")
+                self.assertFalse(mail.is_multipart(), "HTML only: no plain-text part")
+                self.assertEqual(mail.get_content_type(), "text/html")
+                # Line ends as the template's; the last line end is the mail's own.
+                html = mail.get_content().replace("\r\n", "\n").rstrip("\n")
+                before, after = details["content"].replace("\r\n", "\n").rstrip("\n").split("{{code}}")
+                self.assertTrue(html.startswith(before), "the stored template, not the connector's")
+                self.assertTrue(html.endswith(after))
+                code = html[len(before):len(html) - len(after)]
+                self.assertRegex(code, r"^\d{6}$", "Logto put the code in")
+                self.assertEqual(
+                    query(f"select code from passcodes where tenant_id = 'default' and email = '{address}' and type = '{kind}'"),
+                    code, "the code Logto keeps for this account",
+                )
+                self.assertIn('src="https://sso.test/ppi/brand/ppi-logo-main-email.png"', html)
+                self.assertNotIn("E2E", html)
+        self.assertNotEqual(expected["SignIn"]["content"], expected["Generic"]["content"], "each email has its own template")
 
     def test_80_import_dry_run_changes_nothing(self) -> None:
         # The member roles from logto.yaml, and one account that already exists
@@ -2713,6 +2814,86 @@ SMTP_NOWHERE = {
         for usage in ("Register", "SignIn", "ForgotPassword", "Generic")
     ],
 }
+# test_79a: a mail catcher that speaks just enough SMTP for Logto's connector
+# (nodemailer, no TLS offered, any AUTH PLAIN login accepted: Logto drops an
+# empty `auth: {}` when it saves a connector), run with `node -e` inside the core
+# container on 127.0.0.1. Each email lands whole in CATCHER_DIR/<n>.eml. It
+# stops by itself after three minutes if the test cannot stop it.
+CATCHER_DIR = "/tmp/ppi-mail-catcher"
+CATCHER_PORT = 2525
+SMTP_CATCHER = """
+const net = require('net'), fs = require('fs');
+const dir = %(dir)r;
+fs.mkdirSync(dir, { recursive: true });
+let n = 0;
+net.createServer((s) => {
+  let buf = '', inData = false, authPending = false;
+  s.write('220 catcher\\r\\n');
+  s.on('data', (d) => {
+    buf += d.toString('latin1');
+    for (;;) {
+      if (inData) {
+        const end = buf.indexOf('\\r\\n.\\r\\n');
+        if (end < 0) return;
+        const mail = buf.slice(0, end + 2).replace(/\\r\\n\\.\\./g, '\\r\\n.');
+        buf = buf.slice(end + 5);
+        inData = false;
+        n += 1;
+        fs.writeFileSync(dir + '/' + n + '.tmp', mail, 'latin1');
+        fs.renameSync(dir + '/' + n + '.tmp', dir + '/' + n + '.eml');
+        s.write('250 ok\\r\\n');
+        continue;
+      }
+      const eol = buf.indexOf('\\r\\n');
+      if (eol < 0) return;
+      const line = buf.slice(0, eol), verb = line.slice(0, 4).toUpperCase();
+      buf = buf.slice(eol + 2);
+      if (authPending) { authPending = false; s.write('235 ok\\r\\n'); }
+      else if (verb === 'EHLO') s.write('250-catcher\\r\\n250 AUTH PLAIN\\r\\n');
+      else if (verb === 'HELO') s.write('250 catcher\\r\\n');
+      else if (verb === 'AUTH') {
+        if (line.trim().split(/\\s+/).length > 2) s.write('235 ok\\r\\n');
+        else { authPending = true; s.write('334 \\r\\n'); }
+      }
+      else if (verb === 'DATA') { inData = true; s.write('354 go on\\r\\n'); }
+      else if (verb === 'QUIT') { s.end('221 bye\\r\\n'); return; }
+      else s.write('250 ok\\r\\n');
+    }
+  });
+  s.on('error', () => {});
+}).listen(%(port)d, '127.0.0.1', () => {
+  fs.writeFileSync(dir + '/pid', String(process.pid));
+  fs.writeFileSync(dir + '/ready', '');
+});
+setTimeout(() => process.exit(0), 180000);
+""" % {"dir": CATCHER_DIR, "port": CATCHER_PORT}
+
+
+def caught_email(n: int) -> email.message.EmailMessage:
+    """The n-th email the catcher of test_79a received."""
+    path = f"{CATCHER_DIR}/{n}.eml"
+    for _ in range(50):
+        res = docker("exec", CORE, "cat", path, check=False)
+        if res.returncode == 0:
+            return email.message_from_string(res.stdout, policy=email.policy.default)
+        time.sleep(0.2)
+    raise AssertionError(f"no email number {n} arrived")
+
+
+def code_emails(yaml_file: Path) -> dict:
+    """The three code emails as sync.mjs puts them in Logto for this file
+    (config/email-templates.mjs), by kind: {subject, content, contentType}."""
+    script = (
+        "import { loadConfig } from './sync.mjs';"
+        "import { CODE_EMAIL_TYPES, renderCodeEmail } from './email-templates.mjs';"
+        "import { readFile } from 'node:fs/promises';"
+        "const c = loadConfig(await readFile(process.argv[1], 'utf8'));"
+        "process.stdout.write(JSON.stringify(Object.fromEntries(CODE_EMAIL_TYPES.map((t) => [t, renderCodeEmail(t, c.emailTemplates)]))));"
+    )
+    res = subprocess.run(["node", "--input-type=module", "-e", script, str(yaml_file)], cwd=APP_DIR / "config", capture_output=True, text=True, timeout=60, check=True)
+    return json.loads(res.stdout)
+
+
 # The section 10 widths of the board's design guideline, in both themes. Logto
 # picks its mobile layout from the device, not the width: 360 is a phone,
 # 768 and 1280 get the desktop layout.
@@ -2914,6 +3095,7 @@ def config_snapshot() -> str:
         " union all select 'c ' || tenant_id || ' ' || enabled || ' ' || fields::text from account_centers"
         " union all select 'cp ' || language_tag || ' ' || translation::text from custom_phrases where tenant_id = 'default'"
         " union all select 'h ' || name || ' ' || events::text || config::text || enabled || signing_key from hooks where tenant_id = 'default'"
+        " union all select 'm ' || language_tag || ' ' || template_type || ' ' || details::text from email_templates where tenant_id = 'default'"
         ") t"
     )
 
