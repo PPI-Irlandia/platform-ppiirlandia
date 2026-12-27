@@ -349,7 +349,8 @@ describe('artikel.sql', { skip: ADMIN_URL === '' ? 'ARTIKEL_TEST_DB is not set' 
     await owner('select count(*) from artikel.image_trash');
     const trashBefore = Number((await owner('select count(*) from artikel.image_trash'))[0].count);
 
-    await owner('delete from public.users where id = $1', [person]);
+    // As Logto's server does it: not as the owner (the triggers need owner rights).
+    await q('fake_logto_server', 'delete from public.users where id = $1', [person]);
 
     for (const gone of [draft, waiting, approved]) assert.equal(await article(gone.id), undefined);
     row = await article(live.id);

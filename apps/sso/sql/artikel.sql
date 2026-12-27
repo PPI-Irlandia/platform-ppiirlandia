@@ -838,11 +838,12 @@ begin
 end
 $$;
 
--- A deleted photo row: its object goes to the trash.
+-- A deleted photo row: its object goes to the trash. Owner rights (as the
+-- two triggers below), because it can run inside Logto's delete.
 create or replace function artikel.images_trash()
 returns trigger
 language plpgsql
-security invoker
+security definer
 set search_path = pg_catalog, pg_temp
 as $$
 begin
@@ -860,10 +861,14 @@ create or replace trigger images_trash after delete on artikel.images
 -- and the working copy goes back to the live version; after it, an article
 -- that is not live is deleted, and a live one keeps only its live version
 -- and its photos. Runs inside Logto's own delete, so it does nothing else.
+-- Owner rights: Logto's server does not run as role logto, and PostgreSQL
+-- runs the "after" trigger of the foreign key's update as the user who
+-- deleted the account, who cannot use the artikel schema. Nobody can call
+-- these functions directly (they return a trigger; no execute grants).
 create or replace function artikel.author_gone_before()
 returns trigger
 language plpgsql
-security invoker
+security definer
 set search_path = pg_catalog, pg_temp
 as $$
 declare
@@ -893,7 +898,7 @@ $$;
 create or replace function artikel.author_gone_after()
 returns trigger
 language plpgsql
-security invoker
+security definer
 set search_path = pg_catalog, pg_temp
 as $$
 begin

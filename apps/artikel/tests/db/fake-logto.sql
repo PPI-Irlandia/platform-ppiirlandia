@@ -16,3 +16,12 @@ create table public.users (
   primary_email text
 );
 alter table public.users owner to logto;
+-- Logto's server deletes accounts as a role that is not the table owner
+-- (like Logto's own tenant role): it may only read and delete users.
+do $$
+begin
+  if not exists (select 1 from pg_roles where rolname = 'fake_logto_server') then
+    create role fake_logto_server login;
+  end if;
+end $$;
+grant select, delete on public.users to fake_logto_server;
