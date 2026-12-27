@@ -25,6 +25,7 @@ pull request ─> CI (tests, file check) ─> human merges
 | User roles, their descriptions, and (if listed) their permissions | Machine-to-machine apps and roles, Logto's own Management API |
 | Sign-in page: sign-in mode, privacy and terms links, logo and favicon, colours, custom CSS (no external files), languages, sign-in and sign-up methods | Admin console accounts, MFA, IAP |
 | Sign-in page texts (`customPhrases`): only the texts the file names, per language; every other text stays Logto's own (English) | Languages the file does not name (listed, kept) |
+| Code emails (`emailTemplates`): the HTML emails for sign-in, sign-up and account changes (texts in `email-templates.mjs`, only the logo address in the file), [email.md](email.md#4-the-code-emails) | The email connector, its Brevo key and its plain-text backup templates; email templates of other languages or types (listed, kept) |
 | Account API (`accountCenter`): on or off, and which fields members may use about themselves | Other Account API settings (delete-account link, passkey origins, custom CSS) |
 | Webhooks (`hooks`): name, events, address, on or off | A webhook's signing key and custom headers; webhooks the file does not name (listed, kept) |
 
@@ -61,6 +62,13 @@ Rules the script enforces:
   gets `id-ID`). The texts are never printed, only which keys changed. A
   text may have line breaks (`\n`), as the register title does
   ([branding.md](branding.md#register-page-hint)), but no empty lines.
+- **Code emails:** the three templates `SignIn`, `Register` and `Generic`
+  are placed under the sign-in page's fallback language (read from Logto,
+  or from `signInExperience.languageInfo` if the file sets it) and replaced
+  whole, so a reply-to or sender set in the console is removed. The logo
+  must be a `.png` on `ppiirlandia.com` over https. Their texts are never
+  printed, only `+ code email SignIn (en)` and which fields changed
+  ([email.md](email.md#4-the-code-emails)).
 - **Webhooks** are matched by name. Each call carries the account's profile
   (name, email, custom data), so the address must be on `ppiirlandia.com`
   (or `*.test` in the tests); the script refuses any other host. Events must
@@ -183,7 +191,8 @@ step is changed; the output says how far it got), 2 bad file or settings.
 ## Tests
 
 - `npm test` in `apps/sso/config`: unit tests against a fake Logto (bad files,
-  idempotence, only listed items change, no secrets in the output).
+  idempotence, only listed items change, no secrets in the output), and the
+  code emails word for word.
 - `sh apps/sso/tests/run.sh` (tests 70+): the same script against the real
   Logto image with a made-up config app and `tests/logto-e2e.yaml`. Test 79
   opens the sign-in pages in Chrome ([branding.md](branding.md#checked-in-ci));

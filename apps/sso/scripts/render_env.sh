@@ -91,6 +91,9 @@ if [[ "$role" == core ]]; then
   # Logto image is the stock one, so these travel as settings too; run.js
   # serves them at /ppi/brand/ppi-logo-main.svg and /ppi/fonts/<name>.woff2.
   parts PPI_BRAND_LOGO_MAIN "$app_dir/../../assets/brand/ppi-logo-main.svg"
+  # The same logo as a PNG for the code emails (config/email-templates.mjs),
+  # at /ppi/brand/ppi-logo-main-email.png.
+  parts PPI_BRAND_LOGO_EMAIL "$app_dir/../../assets/brand/ppi-logo-main-email.png"
   parts PPI_FONT_DM_SANS_700 "$app_dir/../../assets/ui/fonts/dm-sans-700.woff2"
   parts PPI_FONT_DM_SANS_800 "$app_dir/../../assets/ui/fonts/dm-sans-800.woff2"
   parts PPI_FONT_INTER_400 "$app_dir/../../assets/ui/fonts/inter-400.woff2"

@@ -36,6 +36,7 @@ export const TARGETS = [
     include: [
       'apps/sso/config/logto.yaml',
       'apps/sso/config/sync.mjs',
+      'apps/sso/config/email-templates.mjs', // the code emails' texts
       'apps/sso/config/run-sync.sh',
       'apps/sso/config/package.json',
       'apps/sso/config/package-lock.json',
@@ -52,6 +53,7 @@ export const TARGETS = [
       'apps/sso/scripts/render_env.sh',
       'assets/brand/ppi-8bit-sky-blue.svg', // sign-in page favicon (render_env.sh)
       'assets/brand/ppi-logo-main.svg', // sign-in page logo (render_env.sh)
+      'assets/brand/ppi-logo-main-email.png', // the code emails' logo (render_env.sh)
       'assets/ui/fonts/dm-sans-*.woff2', // sign-in page fonts (render_env.sh)
       'assets/ui/fonts/inter-*.woff2',
       '.github/workflows/sso-deploy.yml',

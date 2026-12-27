@@ -153,6 +153,17 @@ customPhrases:
       verify_your_identity: "Verifikasi tambahan diperlukan"
       enter_verification_code_description: "Panel ini berisi data anggota yang sensitif, sehingga diperlukan verifikasi tambahan demi keamanan. Masukkan kode yang dikirim ke {{identifier}}. Jika belum memasang aplikasi authenticator (misalnya Google Authenticator), Anda akan diminta memasangnya setelah ini (cukup sekali)."
 
+# The emails that carry a one-time code (sign-in, sign-up and account
+# changes): HTML in Blast Mail's "Opsi 3" look, Indonesian with English below
+# each paragraph, wording approved by the IT lead (task #design). The texts
+# are in email-templates.mjs; here only the logo's address (the official logo
+# as a PNG, assets/brand/ppi-logo-main-email.png, served by the SSO itself).
+# The script places them under the sign-in page's fallback language, which
+# reaches every member (../docs/email.md). The SMTP connector, its Brevo key
+# and its plain-text backup templates stay in the console.
+emailTemplates:
+  logoUrl: https://sso.ppiirlandia.com/ppi/brand/ppi-logo-main-email.png
+
 accountCenter:
   # Logto's Account API: what signed-in members may read or change about
   # themselves (../docs/member-data.md). Every field not listed is Off; the

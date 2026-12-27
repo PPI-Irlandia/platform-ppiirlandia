@@ -205,7 +205,8 @@ const brandLogo = (env) => {
 const logo = brandLogo(process.env);
 
 // The sign-in page's official logo (assets/brand/ppi-logo-main.svg) and fonts
-// (assets/ui/fonts). render_env.sh puts each file in settings as base64, in
+// (assets/ui/fonts), and the same logo as a PNG for the code emails
+// (assets/brand/ppi-logo-main-email.png, config/email-templates.mjs). render_env.sh puts each file in settings as base64, in
 // parts of at most 30,000 characters: <NAME>_1, <NAME>_2 and so on (Cloud Run
 // allows 32 KiB per setting). Each is served only if its SHA-256 is the one
 // pinned here (assets/ui/fonts/SHA256SUMS), so no unchecked file is served.
@@ -216,6 +217,7 @@ const logo = brandLogo(process.env);
 // logo) with one log line naming it. It never stops Logto from starting.
 const PINNED = {
   '/ppi/brand/ppi-logo-main.svg': ['PPI_BRAND_LOGO_MAIN', 'image/svg+xml', 'e1dd0c715436922435a5dbc2583bcdbebb83369dd2236b590c731838debf7fca'],
+  '/ppi/brand/ppi-logo-main-email.png': ['PPI_BRAND_LOGO_EMAIL', 'image/png', '55cdd207f197c868fa5b0a5b4e73aadfa2634e6e8515345c1fbbfe857be576bc'],
   '/ppi/fonts/dm-sans-700.woff2': ['PPI_FONT_DM_SANS_700', 'font/woff2', '35c5efa0e5daa52ee5c6500f5be354bf751fb65c4e49e1d6806c6eb5883e8fe9'],
   '/ppi/fonts/dm-sans-800.woff2': ['PPI_FONT_DM_SANS_800', 'font/woff2', '094c859b70f10e1e010d293381f5cd032ef9929380e2dca97d12a574c2ef5c0a'],
   '/ppi/fonts/inter-400.woff2': ['PPI_FONT_INTER_400', 'font/woff2', '8909904ab6c872eb994093482a88a28eca2cd95912d7b6fecd72103b0dc07edc'],

@@ -67,7 +67,7 @@ runs:
           echo "The **apply** job will make Logto match logto.yaml."
           if [ -n "$BASE" ] && git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
             echo '```diff'
-            git diff --no-color "$BASE" HEAD -- apps/sso/config/logto.yaml
+            git diff --no-color "$BASE" HEAD -- apps/sso/config/logto.yaml apps/sso/config/email-templates.mjs
             echo '```'
           fi
         } >> "$GITHUB_STEP_SUMMARY"

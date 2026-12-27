@@ -104,6 +104,7 @@ test('each app is picked by its own service files only', () => {
   assert.deepEqual(picked(['apps/sso/runtime/run.js']), ['sso']);
   assert.deepEqual(picked(['apps/sso/deploy/image.txt']), ['sso']);
   assert.deepEqual(picked(['apps/sso/config/logto.yaml']), ['sso-config']);
+  assert.deepEqual(picked(['apps/sso/config/email-templates.mjs']), ['sso-config']);
   assert.deepEqual(picked(['apps/qr/package-lock.json']), ['qr']);
   assert.deepEqual(picked(['apps/shortlink/web/main.js']), ['shortlink']);
   assert.deepEqual(picked(['apps/shortlink/server/links.js']), ['shortlink']);
@@ -130,7 +131,7 @@ test('shared files pick every app that copies them', () => {
   assert.deepEqual(picked(['assets/brand/ppi-8bit-red.svg']), ['platform', 'qr']);
   assert.deepEqual(picked(['assets/brand/ppi-8bit-coral.svg']), ['artikel', 'blast', 'it', 'pdf', 'platform', 'qr', 'shortlink', 'tree']);
   assert.deepEqual(picked(['assets/brand/ppi-8bit-transparent.svg']), ['platform', 'qr']);
-  assert.deepEqual(picked(['assets/brand/ppi-logo-main-email.png']), ['blast']);
+  assert.deepEqual(picked(['assets/brand/ppi-logo-main-email.png']), ['blast', 'sso']);
   assert.deepEqual(picked(['assets/brand/ppi-logo-main.svg']), ['2fauth', 'artikel', 'blast', 'it', 'pdf', 'platform', 'qr', 'shortlink', 'sso', 'tree']);
   assert.deepEqual(picked(['assets/ui/ppi.css']), ['artikel', 'blast', 'it', 'pdf', 'platform', 'qr', 'shortlink', 'tree']);
   assert.deepEqual(picked(['assets/ui/theme.js']), ['artikel', 'blast', 'it', 'pdf', 'platform', 'qr', 'shortlink', 'tree']);

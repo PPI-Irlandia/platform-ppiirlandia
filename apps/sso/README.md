@@ -50,9 +50,11 @@ admin ──IAP──────> ppi-ie-sso-admin (super-sso.ppiirlandia.com) 
   - keep only the visitor address Cloud Run adds to `X-Forwarded-For`.
   - serve the privacy notice page, and the sign-in page's files: the
     favicon at `/ppi/brand/ppi-8bit-sky-blue.svg` (setting
-    `PPI_BRAND_LOGO`), the official logo at `/ppi/brand/ppi-logo-main.svg`
-    and four fonts at `/ppi/fonts/` (base64 parts in `PPI_BRAND_LOGO_MAIN_n`
-    and `PPI_FONT_*_n`, checked by SHA-256; from `assets/brand/` and
+    `PPI_BRAND_LOGO`), the official logo at `/ppi/brand/ppi-logo-main.svg`,
+    the same logo as a PNG for the code emails at
+    `/ppi/brand/ppi-logo-main-email.png` and four fonts at `/ppi/fonts/`
+    (base64 parts in `PPI_BRAND_LOGO_MAIN_n`, `PPI_BRAND_LOGO_EMAIL_n` and
+    `PPI_FONT_*_n`, checked by SHA-256; from `assets/brand/` and
     `assets/ui/fonts/`; [docs/branding.md](docs/branding.md)).
   - refuse JSON nested deeper than 32 or larger than 512 KB (and form bodies
     over 56 KB) before Logto parses it, without parsing it itself (SEC-15

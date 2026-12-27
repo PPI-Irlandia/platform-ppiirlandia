@@ -32,9 +32,12 @@ screens), 4,208 bytes, SHA-256
 `apps/blast` checks that fingerprint, refuses to start if it differs, and
 serves it at `blast.ppiirlandia.com/email/ppi-logo.png` with alt text "PPI
 Irlandia". Approved in principle by the IT lead (task #blastmail); the
-final look is checked in the pull request. If the SVG ever changes, make
-this file again from it at the same size and update both fingerprints.
-Changing it redeploys Blast Mail.
+final look is checked in the pull request. The SSO serves the same file at
+`sso.ppiirlandia.com/ppi/brand/ppi-logo-main-email.png` for the sign-in
+code emails (`apps/sso`, `PINNED` in `runtime/run.js`, task #design). If the
+SVG ever changes, make this file again from it at the same size and update
+all three fingerprints (`apps/blast` and `apps/sso`). Changing it redeploys
+Blast Mail and the SSO.
 
 ## The 8-bit set
 
