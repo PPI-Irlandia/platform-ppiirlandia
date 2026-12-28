@@ -1,0 +1,702 @@
+/*
+ * Jastip Market page. Built on the shared design foundation (/ui/ppi.css,
+ * assets/ui/README.md), which loads first and holds every colour, font and
+ * size. This file uses only its var(--…) names and the spacing scale
+ * (tests/unit/design.test.js checks it): no colour values. The header, the
+ * gate and the logo loader are the QR page's, unchanged.
+ */
+
+body {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* One column of cards, easy to read on a phone and on a wide screen. */
+main.container {
+  flex: 1;
+  max-width: 720px;
+  padding-block: var(--space-6) var(--space-7);
+}
+
+/* The header link back to the platform: underlined text, 44 px to tap. */
+.site-header nav a:not(.btn) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+}
+
+/* Phones: the nav gets its own row under the logo, so the link, "Keluar"
+   and the theme toggle stay on one line instead of leaving the toggle
+   alone on a third row. It still wraps when the text is zoomed. */
+@media (max-width: 639px) {
+  .site-header nav {
+    flex-basis: 100%;
+    margin-inline-start: 0;
+  }
+
+  .site-header nav a:not(.btn) {
+    padding: 0;
+    margin-inline-end: auto;
+  }
+}
+
+.card {
+  margin: 0 0 var(--space-5);
+}
+
+.card h2 {
+  font-size: var(--text-h3);
+}
+
+.help {
+  margin: 0;
+  font-size: var(--text-small);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+/* ---------- sign-in gate: loading, messages and their buttons ---------- */
+.gate {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-5);
+}
+
+.gate > p {
+  margin: 0;
+}
+
+/* "Memuat…" and "Sedang dimulai…": the 10 PPI 8-bit logos (the original
+   files in assets/brand, unaltered) take turns above the words, in the
+   middle of the screen. 128 px: 2 screen pixels per logo pixel, so the pixel
+   art stays sharp. A new colour every 400 ms, under 3 changes a second
+   (WCAG 2.3.1). With reduced motion ppi.css stops the animation, and the
+   coral logo stays still. The height leaves room for the header and footer
+   (svh: the phone's screen with its address bar shown). */
+.gate > p[role="status"] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  width: 100%;
+  min-height: calc(100vh - 18rem);
+  min-height: calc(100svh - 18rem);
+  margin: 0;
+  text-align: center;
+}
+
+.gate > p[role="status"]::before {
+  content: "";
+  flex: none;
+  width: 8rem;
+  height: 8rem;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  -webkit-mask: none;
+  mask: none;
+  background-color: transparent;
+  background-image:
+    url("/brand/ppi-8bit-coral.svg"),
+    url("/brand/ppi-8bit-tangerine.svg"),
+    url("/brand/ppi-8bit-sunshine.svg"),
+    url("/brand/ppi-8bit-lime.svg"),
+    url("/brand/ppi-8bit-mint.svg"),
+    url("/brand/ppi-8bit-teal.svg"),
+    url("/brand/ppi-8bit-indigo.svg"),
+    url("/brand/ppi-8bit-violet.svg"),
+    url("/brand/ppi-8bit-magenta.svg"),
+    url("/brand/ppi-8bit-pink.svg");
+  background-repeat: no-repeat;
+  background-size: 8rem 8rem;
+  background-position: 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem;
+  animation: ppi-logos 4s step-end infinite;
+}
+
+/* One step per logo: the logo in turn at 0 0, the others out of the box. */
+@keyframes ppi-logos {
+  10% { background-position: 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  20% { background-position: 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  30% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  40% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  50% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem; }
+  60% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem, 0 -8rem; }
+  70% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem, 0 -8rem; }
+  80% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0, 0 -8rem; }
+  90% { background-position: 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 -8rem, 0 0; }
+}
+
+/* ---------- the parts: "Cari jastip", "Jastip saya", "Tinjauan" (board) ---------- */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-5);
+  border-block-end: 1px solid var(--border);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border-block-end: 3px solid transparent;
+  text-decoration: none;
+}
+
+.tab:hover {
+  background: var(--surface-alt);
+}
+
+/* The part you are in: a thick line under it (also read out: aria-current). */
+.tab[aria-current="page"] {
+  border-block-end-color: var(--primary);
+  font-weight: 600;
+}
+
+/* ---------- choices: radio buttons and checkboxes, 44 px rows ---------- */
+.choices {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choices legend {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  font-weight: 600;
+}
+
+.choice,
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+}
+
+.check {
+  align-items: flex-start;
+}
+
+.check input {
+  margin: var(--space-3) 0 0;
+}
+
+.choice input,
+.check input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--primary);
+}
+
+.choice label,
+.check label {
+  cursor: pointer;
+}
+
+.check label {
+  display: block;
+  min-height: 44px;
+  padding: var(--space-2) 0 0;
+}
+
+/* ---------- views ---------- */
+.view > h2 {
+  font-size: var(--text-h2);
+  overflow-wrap: anywhere;
+}
+
+.hello {
+  margin: 0 0 var(--space-5);
+}
+
+.section-title {
+  margin: var(--space-6) 0 var(--space-3);
+  font-size: var(--text-h3);
+}
+
+.back {
+  margin: 0 0 var(--space-4);
+}
+
+.card p {
+  margin: 0 0 var(--space-3);
+}
+
+.card p:last-child {
+  margin: 0;
+}
+
+.card h3 {
+  margin: 0 0 var(--space-4);
+}
+
+.view > .alert,
+.view > .help {
+  margin: 0 0 var(--space-4);
+}
+
+/* Messages next to a button: under its row, never at the top of the page. */
+.actions + .alert,
+.actions + .help,
+form > .alert {
+  margin: var(--space-3) 0 var(--space-5);
+}
+
+.actions {
+  margin: 0 0 var(--space-4);
+}
+
+.reason-title {
+  font-weight: 600;
+}
+
+.reason-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A badge without a colour of its own ("Draf", "Ditolak", "Jastip Anda"):
+   a light fill and a clear edge, readable in both themes. */
+.badge:not(.badge-event):not(.badge-info):not(.badge-report) {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+.badge:empty {
+  display: none;
+}
+
+.status-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+}
+
+.status-line:empty {
+  display: none;
+}
+
+/* ---------- the market: filters and cards ---------- */
+.filters-title {
+  font-size: var(--text-body-lg);
+}
+
+.filters .field-row + .field-row,
+.filters .field-row + .field {
+  margin-block-start: var(--space-4);
+}
+
+.filters .actions {
+  margin: var(--space-4) 0 0;
+}
+
+.count {
+  margin: 0 0 var(--space-3);
+  font-weight: 600;
+}
+
+.cards {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A whole card is one link: the route is its name, the rest is read after. */
+.post-card {
+  position: relative;
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.post-card:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-alt);
+}
+
+.post-card:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.post-route {
+  margin: 0;
+  font-size: var(--text-h3);
+  overflow-wrap: anywhere;
+}
+
+.post-route a {
+  text-decoration: none;
+}
+
+.post-route a:focus-visible {
+  outline: none;
+}
+
+/* The link covers the card, so the whole card can be tapped. */
+.post-route a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.post-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.post-line .icon {
+  flex: none;
+}
+
+.post-line .label {
+  font-weight: 400;
+}
+
+.post-fee {
+  font-weight: 600;
+}
+
+/* ---------- facts of one post ---------- */
+.facts {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+}
+
+.facts > div {
+  display: grid;
+  gap: var(--space-1);
+}
+
+@media (min-width: 560px) {
+  .facts > div {
+    grid-template-columns: 12rem minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+}
+
+.facts dt {
+  font-weight: 600;
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.facts .details {
+  white-space: pre-wrap;
+}
+
+.author {
+  font-weight: 600;
+}
+
+/* ---------- contact ---------- */
+.contact-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.contact-list li {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+
+.contact-value {
+  overflow-wrap: anywhere;
+}
+
+/* ---------- my posts and the board's lists ---------- */
+.items,
+.log {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) 0;
+  border-top: 1px solid var(--border);
+}
+
+.item:last-child {
+  border-bottom: 1px solid var(--border);
+}
+
+.item-text {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.item-title {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.item-meta {
+  margin: 0;
+  font-size: var(--text-small);
+}
+
+.item-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.limits {
+  margin: 0 0 var(--space-4);
+}
+
+/* ---------- logs: decisions, changes, reports, other posts ---------- */
+.log-entry {
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--border);
+}
+
+.log-entry:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.log-line {
+  margin: 0;
+  font-size: var(--text-small);
+}
+
+.log-text {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Old value crossed out, new value underlined (also read out in words). */
+.change del {
+  text-decoration-thickness: 2px;
+}
+
+.change ins {
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+}
+
+/* ---------- the form ---------- */
+.form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  margin: 0 0 var(--space-5);
+}
+
+.form .field {
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+}
+
+.field-row {
+  display: grid;
+  gap: var(--space-5);
+}
+
+@media (min-width: 560px) {
+  .field-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.group {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.group legend {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  font: 700 var(--text-body-lg)/1.3 var(--font-header);
+}
+
+.group .field {
+  margin: 0;
+}
+
+.fee-row {
+  display: grid;
+  gap: var(--space-3);
+}
+
+@media (min-width: 560px) {
+  .fee-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr);
+  }
+}
+
+.textarea {
+  min-height: 6rem;
+  padding: var(--space-3) var(--space-4);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/* ---------- city picker: a text box with a list under it ---------- */
+.city-field {
+  position: relative;
+}
+
+.city-list {
+  margin: 0;
+  padding: var(--space-1) 0;
+  max-height: 16rem;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+}
+
+.city-list [role="option"] {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.city-list [role="option"]:hover,
+.city-list [role="option"][aria-selected="true"] {
+  background: var(--surface-alt);
+}
+
+/* The highlighted city: a line at the side too, not only a fill. */
+.city-list [role="option"][aria-selected="true"] {
+  box-shadow: inset 4px 0 0 var(--primary);
+  font-weight: 600;
+}
+
+.city-list .city-none {
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-small);
+}
+
+.chosen {
+  font-weight: 600;
+}
+
+/* ---------- dialogs ---------- */
+dialog {
+  width: calc(100% - var(--space-6));
+  max-width: 32rem;
+  max-height: calc(100vh - var(--space-6));
+  overflow-y: auto;
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-dialog);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-float);
+}
+
+dialog::backdrop {
+  background: var(--text);
+  opacity: 0.4;
+}
+
+dialog form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+dialog h2 {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-h3);
+}
+
+dialog form h2 {
+  margin: 0;
+}
+
+dialog p {
+  margin: 0 0 var(--space-4);
+}
+
+dialog form p {
+  margin: 0;
+}
+
+dialog .field {
+  margin: 0;
+}
+
+dialog .actions {
+  margin: 0;
+}
+
+/* ---------- footer: the GeoNames credit, small ---------- */
+.site-footer {
+  padding: var(--space-4) 0 var(--space-6);
+  border-block-start: 1px solid var(--border);
+}
+
+.credit {
+  margin: 0 auto;
+  font-size: var(--text-small);
+}
+
+/* ---------- icons (web/icons/, Lucide, served at /icons/) ---------- */
+.icon-plane { --icon: url("/icons/plane.svg"); }
+.icon-calendar { --icon: url("/icons/calendar.svg"); }
+.icon-weight { --icon: url("/icons/weight.svg"); }
+.icon-message-circle { --icon: url("/icons/message-circle.svg"); }
+.icon-mail { --icon: url("/icons/mail.svg"); }
+.icon-flag { --icon: url("/icons/flag.svg"); }
+.icon-plus { --icon: url("/icons/plus.svg"); }
+.icon-arrow-right { --icon: url("/icons/arrow-right.svg"); }
+.icon-arrow-left { --icon: url("/icons/arrow-left.svg"); }
+.icon-luggage { --icon: url("/icons/luggage.svg"); }
+.icon-pencil { --icon: url("/icons/pencil.svg"); }
+.icon-trash-2 { --icon: url("/icons/trash-2.svg"); }
+
+@media (max-width: 479px) {
+  .actions .btn {
+    width: 100%;
+  }
+}

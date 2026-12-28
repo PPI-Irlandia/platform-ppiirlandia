@@ -68,6 +68,16 @@ test('the committed apps.json and icons are valid', () => {
   assert.equal(artikel.name, 'Tulis Artikel');
   assert.equal(artikel.description, 'Tulis artikel untuk website PPI Irlandia, ditinjau pengurus sebelum tayang');
   assert.equal(artikel.url, 'https://artikel.ppiirlandia.com/');
+  // Jastip Market: all five roles hold app:jastip (sso/config), and
+  // jastip.ppiirlandia.com checks it again on every request; reviewing needs
+  // jastip:review (board only) on its own resource. The name is the IT
+  // lead's (task #jastip); the description is a draft for approval in the
+  // PR.
+  const jastip = apps.find((a) => a.id === 'jastip');
+  assert.equal(jastip.permission, 'app:jastip');
+  assert.equal(jastip.name, 'Jastip Market');
+  assert.equal(jastip.description, 'Buka jastip atau cari titipan barang antara Irlandia dan negara lain');
+  assert.equal(jastip.url, 'https://jastip.ppiirlandia.com/');
 });
 
 test('permission is always app:<id>', () => {

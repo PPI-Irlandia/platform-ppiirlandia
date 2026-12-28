@@ -4,9 +4,9 @@
 -- Run as role logto (the owner of Logto's tables), by the admin session, with
 -- psql, NOT in the Neon console (roles made there get neon_superuser powers,
 -- which can change every table), AFTER ppi-members.sql, shortlink.sql,
--- tree.sql, blast.sql and artikel.sql (run it again after shortlink.sql,
--- tree.sql, blast.sql or artikel.sql made their schema, or the backup stops:
--- it cannot read their tables):
+-- tree.sql, blast.sql, artikel.sql and jastip.sql (run it again after
+-- shortlink.sql, tree.sql, blast.sql, artikel.sql or jastip.sql made their
+-- schema, or the backup stops: it cannot read their tables):
 --
 --   psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/backup-role.sql
 --
@@ -29,8 +29,9 @@
 --   read every table and sequence in the schemas public (Logto, both
 --   tenants), ppi (member tables), shortlink (short links, once
 --   shortlink.sql made it), tree (tree pages, once tree.sql made it), blast
---   (Blast Mail, once blast.sql made it) and artikel (Tulis Artikel, once
---   artikel.sql made it), now and after Logto updates.
+--   (Blast Mail, once blast.sql made it), artikel (Tulis Artikel, once
+--   artikel.sql made it) and jastip (Jastip Market, once jastip.sql made
+--   it), now and after Logto updates.
 -- It cannot change, create or delete anything, cannot run the ppi
 -- functions, is not a member of any role, and every transaction it starts
 -- is read-only.
@@ -156,6 +157,22 @@ begin
   end if;
 end $$;
 
+-- Jastip Market (jastip.sql), when that schema exists: the posts, contacts,
+-- change and review logs, reports and daily contact counts.
+do $$
+begin
+  if to_regnamespace('jastip') is not null then
+    revoke all on all tables in schema jastip from ppi_sso_backup;
+    revoke all on all sequences in schema jastip from ppi_sso_backup;
+    revoke all on all functions in schema jastip from ppi_sso_backup;
+    grant usage on schema jastip to ppi_sso_backup;
+    grant select on all tables in schema jastip to ppi_sso_backup;
+    grant select on all sequences in schema jastip to ppi_sso_backup;
+    alter default privileges in schema jastip grant select on tables to ppi_sso_backup;
+    alter default privileges in schema jastip grant select on sequences to ppi_sso_backup;
+  end if;
+end $$;
+
 -- Checks: read everything, change nothing.
 do $$
 declare
@@ -236,4 +253,4 @@ end $$;
 
 commit;
 
-\echo 'Done: ppi_sso_backup can read every table (both Logto tenants, the ppi, shortlink, tree, blast and artikel schemas) and change nothing.'
+\echo 'Done: ppi_sso_backup can read every table (both Logto tenants, the ppi, shortlink, tree, blast, artikel and jastip schemas) and change nothing.'

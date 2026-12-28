@@ -1713,7 +1713,7 @@ class SsoTests(unittest.TestCase):
             else:
                 self.assertIn("Role ppi_blast exists; keeping its password.", res.stderr)
         res = psql(sql_file("backup-role.sql"), user="logto")
-        self.assertIn("the ppi, shortlink, tree, blast and artikel schemas", res.stdout)
+        self.assertIn("the ppi, shortlink, tree, blast, artikel and jastip schemas", res.stdout)
         res = psql(sql_file("blast.sql"), user="logto")
         for step in ("backup-role.sql", "purge-role.sql"):
             self.assertNotIn(f"Now run {step} again", res.stderr)
@@ -1797,7 +1797,7 @@ class SsoTests(unittest.TestCase):
             else:
                 self.assertIn("Role ppi_artikel exists; keeping its password.", res.stderr)
         res = psql(sql_file("backup-role.sql"), user="logto")
-        self.assertIn("the ppi, shortlink, tree, blast and artikel schemas", res.stdout)
+        self.assertIn("the ppi, shortlink, tree, blast, artikel and jastip schemas", res.stdout)
         res = psql(sql_file("artikel.sql"), user="logto")
         for step in ("backup-role.sql", "purge-role.sql"):
             self.assertNotIn(f"Now run {step} again", res.stderr)
@@ -1883,6 +1883,111 @@ class SsoTests(unittest.TestCase):
         self.assertEqual(query("select other_deleted from ppi.purge_expired()", user="logto_purge"), "0")
 
         query("delete from artikel.articles; delete from artikel.image_trash; delete from users where id = 'fake-ar-1';", user="logto")
+
+    def test_49b_jastip_sql_backup_and_retention(self) -> None:
+        """sql/jastip.sql (apps/jastip, privacy notice v1.11), then
+        backup-role.sql again, in the documented order; the daily clean-up
+        deletes unsent drafts after their receive date, the contact and the
+        name 30 days after handover, and the details, fee and logs 6 months
+        after handover, and a deleted account takes all its posts with it.
+        The app's own flow is tested in apps/jastip/tests/db."""
+        self.assertEqual(query("select to_regclass('jastip.posts') is null"), "t")
+        for i in range(2):  # safe to run again
+            res = psql(sql_file("jastip.sql"), user="logto")
+            self.assertIn("Done: the jastip tables are ready", res.stdout)
+            if i == 0:
+                self.assertIn("Now run backup-role.sql again", res.stderr)
+                # Test 40 already ran the new purge-role.sql.
+                self.assertNotIn("Now run purge-role.sql again", res.stderr)
+            else:
+                self.assertIn("Role ppi_jastip exists; keeping its password.", res.stderr)
+        res = psql(sql_file("backup-role.sql"), user="logto")
+        self.assertIn("the ppi, shortlink, tree, blast, artikel and jastip schemas", res.stdout)
+        res = psql(sql_file("jastip.sql"), user="logto")
+        for step in ("backup-role.sql", "purge-role.sql"):
+            self.assertNotIn(f"Now run {step} again", res.stderr)
+        self.assertEqual(
+            query(
+                "select rolcanlogin::text || rolsuper::text || rolinherit::text || rolcreaterole::text"
+                " || rolcreatedb::text || rolreplication::text || rolbypassrls::text || rolconnlimit"
+                " from pg_roles where rolname = 'ppi_jastip'"
+            ),
+            "truefalsefalsefalsefalsefalsefalse3",
+        )
+        # The backup reads every jastip table, and changes nothing.
+        self.assertEqual(
+            query("select bool_and(has_table_privilege('ppi_sso_backup', format('jastip.%I', tablename), 'select'))::text"
+                  " || bool_or(has_table_privilege('ppi_sso_backup', format('jastip.%I', tablename), 'insert, update, delete'))::text"
+                  " from pg_tables where schemaname = 'jastip'"),
+            "truefalse",
+        )
+        # Neither the clean-up nor the app's role reads a table directly.
+        self.assertEqual(
+            query("select has_table_privilege('logto_purge', 'jastip.posts', 'select')::text"
+                  " || has_table_privilege('ppi_jastip', 'jastip.posts', 'select')::text"
+                  " || has_table_privilege('ppi_jastip', 'jastip.contacts', 'select')::text"),
+            "falsefalsefalse",
+        )
+
+        # Fake posts written straight into the tables (as their owner), with
+        # dates relative to today in Ireland.
+        query(
+            """
+            insert into users (tenant_id, id, primary_email) values
+              ('default', 'fake-js-1', 'fake-js-1@example.com'), ('default', 'fake-js-2', 'fake-js-2@example.com');
+            do $$
+            declare
+              t date := jastip.today();
+              p bigint;
+            begin
+              -- An unsent draft whose receive date passed: deleted.
+              insert into jastip.posts (author_id, receive_by, handover, details)
+                values ('fake-js-1', t - 1, t + 1, 'fake-js old draft');
+              -- A draft due today: kept.
+              insert into jastip.posts (author_id, receive_by, handover, details)
+                values ('fake-js-1', t, t, 'fake-js draft today');
+              -- Handed over 31 days ago: the contact and the name go.
+              insert into jastip.posts (author_id, state, from_city, from_name, from_country, to_city, to_name, to_country,
+                  receive_by, handover, fee_amount, fee_currency, fee_unit, max_kg, left_kg, details, author_name,
+                  customs_ack_at, contact_consent_at, notice_version, submitted_at, decided_at)
+                values ('fake-js-1', 'approved', 2964574, 'Dublin', 'IE', 1642911, 'Jakarta', 'ID',
+                  t - 40, t - 31, 10, 'EUR', 'kg', 5, 5, 'fake-js 31 days', 'Fake Poster',
+                  now(), now(), '1.11', now(), now())
+                returning id into p;
+              insert into jastip.contacts (post_id, whatsapp) values (p, '+353870000001');
+              insert into jastip.decisions (post_id, decision, decided_by) values (p, 'approved', 'fake-js-2');
+              -- Handed over 7 months ago: also the details, fee and logs.
+              insert into jastip.posts (author_id, state, from_city, from_name, from_country, to_city, to_name, to_country,
+                  receive_by, handover, fee_amount, fee_currency, fee_unit, max_kg, left_kg, details, author_name,
+                  customs_ack_at, contact_consent_at, notice_version, submitted_at, decided_at)
+                values ('fake-js-1', 'approved', 1642911, 'Jakarta', 'ID', 2964574, 'Dublin', 'IE',
+                  (t - interval '7 months')::date, (t - interval '7 months')::date, 150000, 'IDR', 'total', 10, 0,
+                  'fake-js 7 months', 'Fake Poster', now(), now(), '1.11', now(), now())
+                returning id into p;
+              insert into jastip.contacts (post_id, email) values (p, 'fake-js-1@example.com');
+              insert into jastip.decisions (post_id, decision) values (p, 'submitted');
+              insert into jastip.changes (post_id, field, old_value, new_value) values (p, 'max_kg', '12', '10');
+              insert into jastip.reports (post_id, reporter_id, reason) values (p, 'fake-js-2', 'wrong');
+              insert into jastip.contact_counts (account_id, day, n) values ('fake-js-2', t - 1, 3), ('fake-js-2', t, 1);
+            end $$;
+            """,
+            user="logto",
+        )
+        # 1 draft, 1 old count, 2 contacts + 2 names, then 1 change, 1
+        # decision, 1 report and 1 trimmed post.
+        self.assertEqual(query("select other_deleted from ppi.purge_expired()", user="logto_purge"), "10")
+        self.assertEqual(
+            query("select string_agg(concat_ws(' ', p.details, p.state, p.author_name is not null, p.fee_amount is not null,"
+                  " p.trimmed_at is not null, (select count(*) from jastip.contacts c where c.post_id = p.id),"
+                  " (select count(*) from jastip.decisions d where d.post_id = p.id)), ',' order by p.id) from jastip.posts p"),
+            "fake-js draft today draft f f f 0 0,fake-js 31 days approved f t f 0 1,approved f f t 0 0",
+        )
+        self.assertEqual(query("select count(*)::text || (select count(*) from jastip.changes) from jastip.reports"), "00")
+        self.assertEqual(query("select string_agg(n::text, ',') from jastip.contact_counts"), "1")
+        self.assertEqual(query("select other_deleted from ppi.purge_expired()", user="logto_purge"), "0")
+        # A deleted account takes all its posts at once, and its counts.
+        query("delete from users where id in ('fake-js-1', 'fake-js-2')", user="logto")
+        self.assertEqual(query("select (select count(*) from jastip.posts)::text || (select count(*) from jastip.contact_counts)"), "00")
 
     # ------------------------------------------------------------ logging --
     def test_50_no_email_or_request_lines_in_logs(self) -> None:
@@ -2116,6 +2221,8 @@ class SsoTests(unittest.TestCase):
         self.assertIn('+ application "PPI Blast" (SPA)', out)
         self.assertIn('+ application "PPI Artikel" (SPA)', out)
         self.assertIn("+ API resource https://artikel.ppiirlandia.com/api", out)
+        self.assertIn('+ application "PPI Jastip" (SPA)', out)
+        self.assertIn("+ API resource https://jastip.ppiirlandia.com/api", out)
         self.assertIn("Not in logto.yaml, left as they are:", out)
         self.assertIn('application "E2E dashboard"', out)
         self.assertIn('+ role "alumni-network"', out)
@@ -2713,7 +2820,7 @@ class SsoTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr[-2000:])
             tables = query(
                 "select format('%I.%I', schemaname, tablename) from pg_tables"
-                " where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast', 'artikel') order by 1"
+                " where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast', 'artikel', 'jastip') order by 1"
             ).splitlines()
             self.assertGreater(len(tables), 40)
             self.assertIn("ppi.members", tables)
@@ -2739,9 +2846,9 @@ class SsoTests(unittest.TestCase):
             rules = (
                 "select string_agg(x, '|' order by x) from ("
                 " select format('%s.%s %s %s', n.nspname, c.relname, c.relrowsecurity, c.relacl) as x"
-                " from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public', 'ppi', 'shortlink', 'tree', 'blast', 'artikel')"
+                " from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public', 'ppi', 'shortlink', 'tree', 'blast', 'artikel', 'jastip')"
                 " union all select format('%s.%s %s %s %s %s', schemaname, tablename, policyname, permissive, cmd, qual)"
-                " from pg_policies where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast', 'artikel')) t"
+                " from pg_policies where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast', 'artikel', 'jastip')) t"
             )
             for sql in (rows, rules):
                 self.assertEqual(query(sql, db="ppi_restore"), query(sql))
@@ -2758,7 +2865,7 @@ class SsoTests(unittest.TestCase):
             res = docker(*restore_args, check=False, timeout=600, env=restore_env)
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("decryption failed", res.stderr)
-            self.assertEqual(query("select count(*) from pg_tables where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast', 'artikel')", db="ppi_restore"), "0")
+            self.assertEqual(query("select count(*) from pg_tables where schemaname in ('public', 'ppi', 'shortlink', 'tree', 'blast', 'artikel', 'jastip')", db="ppi_restore"), "0")
 
             # RESTORE_NO_PRIVILEGES=1 leaves out EVERY grant and default
             # privilege, logto's too (then the sql/ role files are run again).
@@ -2772,7 +2879,7 @@ class SsoTests(unittest.TestCase):
             self.assertEqual(default_acls("ppi_restore", "logto"), [])
             self.assertEqual(query(
                 "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace"
-                " where n.nspname in ('public', 'ppi', 'shortlink', 'tree', 'blast', 'artikel') and c.relacl is not null",
+                " where n.nspname in ('public', 'ppi', 'shortlink', 'tree', 'blast', 'artikel', 'jastip') and c.relacl is not null",
                 db="ppi_restore",
             ), "0")
 

@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Jastip Market · PPI Irlandia</title>
+  <!-- Light or dark before the first paint (assets/ui/theme.js), then the
+       shared design foundation and this page's styles. -->
+  <script src="/ui/theme.js"></script>
+  <link rel="stylesheet" href="/ui/ppi.css">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" type="image/svg+xml" href="/brand/ppi-8bit-sky-blue.svg">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container">
+      <a class="brand" href="/"><img src="/brand/ppi-logo-main.svg" alt="PPI Irlandia" width="27" height="40"></a>
+      <h1 class="app-name">Jastip Market</h1>
+      <nav>
+        <a href="https://platform.ppiirlandia.com">Kembali ke platform</a>
+        <button id="sign-out" type="button" class="btn btn-secondary" hidden>Keluar</button>
+        <button type="button" class="btn btn-secondary theme-toggle" data-theme-toggle><span class="icon icon-moon" aria-hidden="true"></span><span class="theme-label">Mode gelap</span></button>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+    <section id="gate" class="gate"><p role="status">Memuat…</p></section>
+    <div id="app" hidden>
+      <nav id="tabs" class="tabs" aria-label="Bagian">
+        <a id="tab-market" class="tab" href="/" aria-current="page">Cari jastip</a>
+        <a id="tab-mine" class="tab" href="/saya">Jastip saya</a>
+        <a id="tab-review" class="tab" href="/tinjauan" hidden>Tinjauan</a>
+      </nav>
+
+      <!-- The market: every live post, filtered and sorted in the page. -->
+      <div id="market" class="view">
+        <h2 id="market-title" tabindex="-1">Cari jastip</h2>
+        <p class="help">Jastip dari anggota PPI Irlandia yang sudah ditinjau pengurus. Pilih jastip untuk melihat keterangan dan kontak.</p>
+        <form id="filters" class="card filters" novalidate>
+          <h3 class="filters-title">Saring dan urutkan</h3>
+          <div class="field-row">
+            <div class="field">
+              <label for="m-direction">Arah</label>
+              <select id="m-direction" class="input">
+                <option value="all">Semua arah</option>
+                <option value="from">Dari Irlandia</option>
+                <option value="to">Ke Irlandia</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="m-city">Kota</label>
+              <select id="m-city" class="input">
+                <option value="">Semua kota</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="m-from">Barang diserahkan mulai</label>
+              <input id="m-from" class="input" type="date">
+            </div>
+            <div class="field">
+              <label for="m-until">Barang diserahkan sampai</label>
+              <input id="m-until" class="input" type="date">
+            </div>
+          </div>
+          <div class="field">
+            <label for="m-sort">Urutkan</label>
+            <select id="m-sort" class="input">
+              <option value="soon">Terima barang paling cepat</option>
+              <option value="left">Sisa berat paling banyak</option>
+            </select>
+          </div>
+          <div class="actions">
+            <button id="m-clear" type="reset" class="btn btn-secondary">Hapus saringan</button>
+          </div>
+        </form>
+        <p id="market-count" class="count" role="status"></p>
+        <p id="market-empty" class="help" hidden></p>
+        <ul id="market-list" class="cards"></ul>
+      </div>
+
+      <!-- One live post: its details, "Hubungi" and "Laporkan". -->
+      <div id="post" class="view" hidden>
+        <button type="button" class="btn btn-tertiary back" data-back="/"><span class="icon icon-arrow-left" aria-hidden="true"></span>Kembali ke daftar jastip</button>
+        <h2 id="post-title" tabindex="-1"></h2>
+        <div id="post-badges" class="status-line"></div>
+        <section class="card" aria-labelledby="post-title">
+          <dl id="post-facts" class="facts"></dl>
+          <p id="post-author" class="author"></p>
+        </section>
+        <p id="post-safety" class="alert alert-info"><span class="icon icon-info" aria-hidden="true"></span><span class="alert-body">Jastip adalah kesepakatan langsung antara Anda dan pembuka jastip. PPI Irlandia hanya meninjau postingan saat pertama kali dibuat dan tidak menjamin barang, pembayaran, atau pengiriman.</span></p>
+        <div id="post-own" class="alert alert-info" hidden><span class="icon icon-info" aria-hidden="true"></span><p class="alert-body"><span>Ini jastip Anda.</span> <a id="post-own-link" href="/saya">Ubah di Jastip saya</a></p></div>
+        <div id="post-actions" class="actions">
+          <button id="contact-open" type="button" class="btn"><span class="icon icon-message-circle" aria-hidden="true"></span>Hubungi</button>
+          <button id="report-open" type="button" class="btn btn-secondary" aria-expanded="false" aria-controls="report-card"><span class="icon icon-flag" aria-hidden="true"></span>Laporkan</button>
+        </div>
+        <p id="post-msg" class="alert" hidden><span class="icon" aria-hidden="true"></span><span class="alert-body"></span></p>
+
+        <section id="contact-card" class="card contact" aria-labelledby="contact-title" hidden>
+          <h3 id="contact-title" tabindex="-1"></h3>
+          <ul id="contact-list" class="contact-list"></ul>
+          <p class="help">Pesan sudah diisi. Lengkapi bagian "..." sebelum mengirim.</p>
+          <p id="contact-left" class="help"></p>
+        </section>
+
+        <section id="report-card" class="card" aria-labelledby="report-title" hidden>
+          <h3 id="report-title" tabindex="-1">Laporkan jastip ini</h3>
+          <form id="report-form" novalidate>
+            <fieldset id="report-reasons" class="choices" aria-describedby="report-reason-error">
+              <legend>Alasan</legend>
+              <div class="choice"><input id="report-prohibited" type="radio" name="report-reason" value="prohibited"><label for="report-prohibited">Barang terlarang</label></div>
+              <div class="choice"><input id="report-scam" type="radio" name="report-reason" value="scam"><label for="report-scam">Mencurigakan atau penipuan</label></div>
+              <div class="choice"><input id="report-wrong" type="radio" name="report-reason" value="wrong"><label for="report-wrong">Informasi salah</label></div>
+              <div class="choice"><input id="report-other" type="radio" name="report-reason" value="other"><label for="report-other">Lainnya</label></div>
+            </fieldset>
+            <p id="report-reason-error" class="field-error" hidden><span class="icon icon-danger" aria-hidden="true"></span><span></span></p>
+            <div class="field">
+              <label for="report-note">Catatan (opsional)</label>
+              <textarea id="report-note" class="input textarea" rows="3" maxlength="500" aria-describedby="report-note-help report-note-error"></textarea>
+              <p id="report-note-help" class="help">Paling banyak 500 karakter. Pembuka jastip dan pengurus tidak melihat nama Anda.</p>
+              <p id="report-note-error" class="field-error" hidden><span class="icon icon-danger" aria-hidden="true"></span><span></span></p>
+            </div>
+            <div class="actions">
+              <button id="report-send" type="submit" class="btn">Kirim laporan</button>
+            </div>
+            <p id="report-msg" class="alert" hidden><span class="icon" aria-hidden="true"></span><span class="alert-body"></span></p>
+          </form>
+        </section>
+      </div>
+
+      <!-- The member's own posts: open ones and the history. -->
+      <div id="mine" class="view" hidden>
+        <h2 id="hello" class="hello" tabindex="-1"></h2>
+        <div class="actions">
+          <a id="new-post" class="btn" href="/buka"><span class="icon icon-plus" aria-hidden="true"></span>Buka jastip</a>
+        </div>
+        <p class="help limits">Paling banyak 3 jastip terbuka (menunggu tinjauan dan disetujui) dan 5 draf sekaligus.</p>
+        <p id="mine-msg" class="alert" hidden><span class="icon" aria-hidden="true"></span><span class="alert-body"></span></p>
+        <section aria-labelledby="open-title">
+          <h3 id="open-title" class="section-title">Jastip berjalan</h3>
+          <p id="no-open" class="help" hidden>Belum ada jastip. Mulai dengan "Buka jastip".</p>
+          <ul id="open-list" class="items"></ul>
+        </section>
+        <section aria-labelledby="history-title">
+          <h3 id="history-title" class="section-title">Riwayat jastip saya</h3>
+          <p class="help">Jastip yang sudah lewat tanggal terima barang, ditutup, diturunkan, atau ditolak. Hanya Anda dan pengurus yang dapat melihatnya.</p>
+          <p id="no-history" class="help" hidden>Belum ada riwayat.</p>
+          <ul id="history-list" class="items"></ul>
+        </section>
+      </div>
+
+      <!-- One of the member's posts: the form ("Buka jastip"), or read-only. -->
+      <div id="edit" class="view" hidden>
+        <button type="button" class="btn btn-tertiary back" data-back="/saya"><span class="icon icon-arrow-left" aria-hidden="true"></span>Kembali ke Jastip saya</button>
+        <h2 id="edit-title" tabindex="-1">Buka jastip</h2>
+        <div id="edit-badges" class="status-line"></div>
+        <div id="edit-reason" class="alert alert-warning" hidden><span class="icon icon-warning" aria-hidden="true"></span><div class="alert-body"><p id="edit-reason-title" class="reason-title"></p><p id="edit-reason-text" class="reason-text"></p></div></div>
+        <p id="edit-note" class="alert alert-info" hidden><span class="icon icon-info" aria-hidden="true"></span><span class="alert-body"></span></p>
+
+        <section id="edit-facts-card" class="card" aria-labelledby="edit-title" hidden>
+          <dl id="edit-facts" class="facts"></dl>
+        </section>
+
+        <form id="edit-form" class="card form" novalidate>
+          <div class="field city-field">
+            <label for="f-from">Dari (kota asal)</label>
+            <input id="f-from" class="input" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="f-from-list" maxlength="60" autocomplete="off" spellcheck="false" aria-describedby="f-from-chosen f-from-help f-from-error">
+            <ul id="f-from-list" class="city-list" role="listbox" aria-label="Kota asal" hidden></ul>
+            <p id="f-from-chosen" class="help chosen" hidden></p>
+            <p id="f-from-help" class="help">Ketik paling sedikit 2 huruf, lalu pilih dari daftar. Salah satu kota harus di Irlandia.</p>
+            <p id="f-from-error" class="field-error" hidden><span class="icon icon-danger" aria-hidden="true"></span><span></span></p>
+          </div>
+          <div class="field city-field">
+            <label for="f-to">Ke (kota tujuan)</label>
+            <input id="f-to" class="input" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="f-to-list" maxlength="60" autocomplete="off" spellcheck="false" aria-describedby="f-to-chosen f-to-error">
+            <ul id="f-to-list" class="city-list" role="listbox" aria-label="Kota tujuan" hidden></ul>
+            <p id="f-to-chosen" class="help chosen" hidden></p>
+            <p id="f-to-error" class="field-error" hidden><span class="icon icon-danger" aria-hidden="true"></span><span></span></p>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="f-receiveBy">Terima barang sampai</label>
+              <input id="f-receiveBy" class="input" type="date" aria-describedby="f-receiveBy-help f-receiveBy-error">
+              <p id="f-receiveBy-help" class="help">Hari terakhir Anda menerima barang dari penitip.</p>
+              <p id="f-receiveBy-error" class="field-error" hidden><span class="icon icon-danger" aria-hidden="true"></span><span></span></p>
+            </div>
+            <div class="field">
+              <label for="f-handover">Barang diserahkan</label>
+              <input id="f-handover" class="input" type="date" aria-describedby="f-handover-help f-handover-error">
+              <p id="f-handover-help" class="help">Hari Anda menyerahkan barang di kota tujuan.</p>
+              <p id="f-handover-error" class="field-error" hidden><span class="icon icon-danger" aria-hidden="true"></span><span></span></p>
+            </div>
+          </div>
+          <p class="help dates-help">Paling lambat 12 bulan dari hari ini.</p>
+          <fieldset class="group">
+            <legend>Biaya</legend>
+            <div class="fee-row">
+              <div class="field">
+                <label for="f-amount">Biaya</label>
+                <input id="f-amount" class="input" type="text" inputmode="decimal" maxlength="15" autocomplete="off" aria-describedby="f-fee-help f-fee-error">
+              </div>
+              <div class="field">
+                <label for="f-currency">Mata uang</label>
+                <select id="f-currency" class="input">
+                  <option value="EUR">EUR (€)</option>
+                  <option value="IDR">IDR (Rp)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-unit">Dihitung</label>
+                <select id="f-unit" class="input">
+                  <option value="kg">per kg</option>
+                  <option value="item">per barang</option>
+                  <option value="total">total untuk semua barang</option>
+                </select>
+              </div>
+            </div>
+            <p id="f-fee-help" class="help">Euro boleh dengan sen (12,50). Rupiah tanpa sen (150.000).</p>
+            <p id="f-fee-error" class="field-error" hidden><span class="icon icon-danger" aria-hidden="true"></span><span></span></p>
+          </fieldset>
+          <div class="field-row">
+            <div class="field">
+              <label for="f-maxKg">Berat maksimum (kg)</label>
+              <input id="f-maxKg" class="input" type="text" inputmode="decimal" maxlength="6" autocomplete="off" aria-describedby="f-maxKg-help f-maxKg-error">
+              <p id="f-maxKg-help" class="help">0,5 sampai 100 kg, kelipatan 0,5.</p>
+              <p id="f-maxKg-error" class="field-error" hidden><span class="icon icon-danger" aria-hidden="true"></span><span></span></p>
+            </div>
+            <div class="field">
+              <label for="f-leftKg">Sisa berat (kg)</label>
+              <input id="f-leftKg" class="input" type="text" inputmode="decimal" maxlength="6" autocomplete="off" aria-describedby="f-leftKg-help f-leftKg-error">
+              <p id="f-leftKg-help" class="help">Kosongkan jika masih sama dengan berat maksimum.</p>
+              <p id="f-leftKg-error" class="field-error" hidden><span class="icon icon-danger" aria-hidden="true"></span><span></span></p>
+            </div>
+          </div>
+          <div class="field">
+            <label for="f-details">Keterangan</label>
+            <textarea id="f-details" class="input textarea" rows="4" maxlength="1000" aria-describedby="f-details-help f-details-error"></textarea>
+            <p id="f-details-help" class="help">Opsional, paling banyak 1000 karakter. Jangan tulis nomor atau email di sini.</p>
+            <p id="f-details-error" class="field-error" hidden><span class="icon icon-danger" aria-hidden="true"></span><span></span></p>
+          </div>
+          <fieldset class="group" aria-describedby="f-contact-help f-contact-error">
+            <legend>Kontak</legend>
+            <p id="f-contact-help" class="help">Isi minimal salah satu. Kontak hanya diberikan kepada anggota yang menekan "Hubungi".</p>
+            <div class="field">
+              <label for="f-whatsapp">Nomor WhatsApp</label>
+              <input id="f-whatsapp" class="input" type="tel" maxlength="24" autocomplete="tel" aria-describedby="f-whatsapp-help f-whatsapp-error">
+              <p id="f-whatsapp-help" class="help">Dengan kode negara, misalnya +353871234567.</p>
+              <p id="f-whatsapp-error" class="field-error" hidden><span class="icon icon-danger" aria-hidden="true"></span><span></span></p>
+            </div>
+            <div class="field">
+              <label for="f-email">Email</label>
+              <input id="f-email" class="input" type="email" maxlength="254" autocomplete="email" spellcheck="false" aria-describedby="f-email-error">
+              <p id="f-email-error" class="field-error" hidden><span class="icon icon-danger" aria-hidden="true"></span><span></span></p>
+            </div>
+            <p id="f-contact-error" class="field-error" hidden><span class="icon icon-danger" aria-hidden="true"></span><span></span></p>
+          </fieldset>
+          <p id="f-name" class="help"></p>
+        </form>
+
+        <div id="edit-actions" class="actions">
+          <button id="save" type="button" class="btn btn-secondary">Simpan draf</button>
+          <button id="submit-open" type="button" class="btn">Kirim untuk ditinjau</button>
+          <button id="withdraw" type="button" class="btn btn-secondary" hidden>Tarik kembali</button>
+          <button id="close-open" type="button" class="btn btn-danger" hidden>Tutup jastip</button>
+          <button id="delete-open" type="button" class="btn btn-danger" hidden><span class="icon icon-trash-2" aria-hidden="true"></span><span id="delete-label">Hapus draf</span></button>
+        </div>
+        <p id="edit-msg" class="alert" hidden><span class="icon" aria-hidden="true"></span><span class="alert-body"></span></p>
+
+        <section id="left-card" class="card" aria-labelledby="left-title" hidden>
+          <h3 id="left-title">Sisa berat</h3>
+          <form id="left-form" novalidate>
+            <div class="field">
+              <label for="left-kg">Sisa berat (kg)</label>
+              <input id="left-kg" class="input" type="text" inputmode="decimal" maxlength="6" autocomplete="off" aria-describedby="left-now left-kg-error">
+              <p id="left-now" class="help"></p>
+              <p id="left-kg-error" class="field-error" hidden><span class="icon icon-danger" aria-hidden="true"></span><span></span></p>
+            </div>
+            <div class="actions">
+              <button id="left-save" type="submit" class="btn btn-secondary">Simpan sisa berat</button>
+            </div>
+            <p id="left-msg" class="alert" hidden><span class="icon" aria-hidden="true"></span><span class="alert-body"></span></p>
+          </form>
+        </section>
+
+        <section id="log-card" class="card" aria-labelledby="log-title" hidden>
+          <h3 id="log-title">Riwayat tinjauan</h3>
+          <ul id="log" class="log"></ul>
+        </section>
+      </div>
+
+      <!-- Board: waiting, reported and changed posts. -->
+      <div id="review-list" class="view" hidden>
+        <h2 id="review-list-title" tabindex="-1">Tinjauan</h2>
+        <p class="help">Jastip yang paling dekat tanggal terima barangnya ada di atas. Anda tidak dapat meninjau jastip Anda sendiri.</p>
+        <p id="review-list-msg" class="alert" hidden><span class="icon" aria-hidden="true"></span><span class="alert-body"></span></p>
+        <section aria-labelledby="waiting-title">
+          <h3 id="waiting-title" class="section-title">Menunggu tinjauan</h3>
+          <p id="no-waiting" class="help" hidden>Tidak ada jastip yang menunggu tinjauan.</p>
+          <ul id="waiting-list" class="items"></ul>
+        </section>
+        <section aria-labelledby="reported-title">
+          <h3 id="reported-title" class="section-title">Dilaporkan</h3>
+          <p id="no-reported" class="help" hidden>Tidak ada laporan yang terbuka.</p>
+          <ul id="reported-list" class="items"></ul>
+        </section>
+        <section aria-labelledby="changed-title">
+          <h3 id="changed-title" class="section-title">Diubah setelah ditinjau</h3>
+          <p id="no-changed" class="help" hidden>Tidak ada perubahan baru.</p>
+          <ul id="changed-list" class="items"></ul>
+        </section>
+      </div>
+
+      <!-- Board: one post. -->
+      <div id="review" class="view" hidden>
+        <button type="button" class="btn btn-tertiary back" data-back="/tinjauan"><span class="icon icon-arrow-left" aria-hidden="true"></span>Kembali ke tinjauan</button>
+        <h2 id="review-title" tabindex="-1"></h2>
+        <div id="review-badges" class="status-line"></div>
+        <p id="review-own" class="alert alert-info" hidden><span class="icon icon-info" aria-hidden="true"></span><span class="alert-body">Ini jastip Anda. Pengurus lain yang meninjaunya.</span></p>
+        <p id="review-inactive" class="alert alert-warning" hidden><span class="icon icon-warning" aria-hidden="true"></span><span class="alert-body">Akun pembuka sudah tidak aktif, jadi jastip ini tidak tampil.</span></p>
+        <section class="card" aria-labelledby="review-title">
+          <dl id="review-facts" class="facts"></dl>
+          <p id="review-poster" class="author"></p>
+          <p id="review-contact" class="help"></p>
+        </section>
+
+        <section id="decide-card" class="card" aria-labelledby="decide-title" hidden>
+          <h3 id="decide-title">Keputusan</h3>
+          <form id="decide-form" novalidate>
+            <fieldset class="choices" aria-describedby="decide-error">
+              <legend class="visually-hidden">Keputusan</legend>
+              <div class="choice"><input id="decide-approved" type="radio" name="decision" value="approved"><label for="decide-approved">Setujui</label></div>
+              <div class="choice"><input id="decide-revision" type="radio" name="decision" value="revision"><label for="decide-revision">Perlu revisi</label></div>
+              <div class="choice"><input id="decide-rejected" type="radio" name="decision" value="rejected"><label for="decide-rejected">Tolak</label></div>
+            </fieldset>
+            <p id="decide-error" class="field-error" hidden><span class="icon icon-danger" aria-hidden="true"></span><span></span></p>
+            <div class="field">
+              <label for="decide-reason">Alasan (wajib untuk revisi dan penolakan, 10 sampai 1000 karakter)</label>
+              <textarea id="decide-reason" class="input textarea" rows="4" maxlength="1000" aria-describedby="decide-reason-help decide-reason-error"></textarea>
+              <p id="decide-reason-help" class="help">Pembuka jastip melihat alasan ini, tetapi tidak melihat nama Anda. Jastip yang disetujui langsung tampil.</p>
+              <p id="decide-reason-error" class="field-error" hidden><span class="icon icon-danger" aria-hidden="true"></span><span></span></p>
+            </div>
+            <div class="actions">
+              <button id="decide-send" type="submit" class="btn">Kirim keputusan</button>
+            </div>
+            <p id="decide-msg" class="alert" hidden><span class="icon" aria-hidden="true"></span><span class="alert-body"></span></p>
+          </form>
+        </section>
+
+        <div id="takedown-box" hidden>
+          <div class="actions">
+            <button id="takedown-open" type="button" class="btn btn-danger">Turunkan</button>
+          </div>
+          <p id="takedown-msg" class="alert" hidden><span class="icon" aria-hidden="true"></span><span class="alert-body"></span></p>
+        </div>
+
+        <section id="reports-card" class="card" aria-labelledby="reports-title" hidden>
+          <h3 id="reports-title">Laporan</h3>
+          <p class="help">Nama pelapor tidak ditampilkan.</p>
+          <ul id="reports" class="log"></ul>
+          <div class="actions">
+            <button id="handled" type="button" class="btn btn-secondary">Tandai selesai</button>
+          </div>
+          <p id="handled-msg" class="alert" hidden><span class="icon" aria-hidden="true"></span><span class="alert-body"></span></p>
+        </section>
+
+        <section id="changes-card" class="card" aria-labelledby="changes-title" hidden>
+          <h3 id="changes-title">Perubahan setelah ditinjau</h3>
+          <p id="changes-seen-at" class="help"></p>
+          <ul id="changes" class="log"></ul>
+          <div class="actions">
+            <button id="seen" type="button" class="btn btn-secondary">Tandai sudah dilihat</button>
+          </div>
+          <p id="seen-msg" class="alert" hidden><span class="icon" aria-hidden="true"></span><span class="alert-body"></span></p>
+        </section>
+
+        <section class="card" aria-labelledby="review-log-title">
+          <h3 id="review-log-title">Riwayat tinjauan</h3>
+          <ul id="review-log" class="log"></ul>
+        </section>
+
+        <section class="card" aria-labelledby="other-title">
+          <h3 id="other-title">Jastip lain dari pembuka ini</h3>
+          <p id="no-other" class="help" hidden>Belum ada jastip lain.</p>
+          <ul id="other-list" class="log"></ul>
+        </section>
+      </div>
+    </div>
+
+    <!-- "Kirim untuk ditinjau": the two ticks. -->
+    <dialog id="submit-dialog" aria-labelledby="submit-title">
+      <form id="submit-form" novalidate>
+        <h2 id="submit-title">Kirim untuk ditinjau</h2>
+        <fieldset class="choices" aria-describedby="ticks-error">
+          <legend>Pernyataan</legend>
+          <div class="check"><input id="tick-customs" type="checkbox"><label for="tick-customs">Saya mengerti dan mengikuti aturan bea cukai dan maskapai yang berlaku.</label></div>
+          <div class="check"><input id="tick-consent" type="checkbox"><label for="tick-consent">Saya setuju nama dan kontak saya ditampilkan kepada anggota PPI Irlandia yang sudah masuk.</label></div>
+        </fieldset>
+        <p id="ticks-error" class="field-error" hidden><span class="icon icon-danger" aria-hidden="true"></span><span></span></p>
+        <p id="submit-name" class="help"></p>
+        <div class="actions">
+          <button id="submit-send" type="submit" class="btn">Kirim</button>
+          <button id="submit-cancel" type="button" class="btn btn-secondary">Batal</button>
+        </div>
+        <p id="submit-msg" class="alert" hidden><span class="icon" aria-hidden="true"></span><span class="alert-body"></span></p>
+      </form>
+    </dialog>
+
+    <!-- "Hubungi": the safety text again, then the server's answer. -->
+    <dialog id="contact-dialog" aria-labelledby="contact-dialog-title">
+      <h2 id="contact-dialog-title">Hubungi pembuka jastip</h2>
+      <p class="alert alert-info"><span class="icon icon-info" aria-hidden="true"></span><span class="alert-body">Jastip adalah kesepakatan langsung antara Anda dan pembuka jastip. PPI Irlandia hanya meninjau postingan saat pertama kali dibuat dan tidak menjamin barang, pembayaran, atau pengiriman.</span></p>
+      <p class="help">Kontak dapat dibuka untuk paling banyak 20 jastip per hari.</p>
+      <div class="actions">
+        <button id="contact-show" type="button" class="btn">Tampilkan kontak</button>
+        <button id="contact-cancel" type="button" class="btn btn-secondary">Batal</button>
+      </div>
+      <p id="contact-msg" class="alert" hidden><span class="icon" aria-hidden="true"></span><span class="alert-body"></span></p>
+    </dialog>
+
+    <dialog id="confirm-dialog" aria-labelledby="confirm-text">
+      <p id="confirm-text"></p>
+      <div class="actions">
+        <button id="confirm-yes" type="button" class="btn btn-danger">Ya</button>
+        <button id="confirm-no" type="button" class="btn btn-secondary">Batal</button>
+      </div>
+    </dialog>
+
+    <dialog id="takedown-dialog" aria-labelledby="takedown-title">
+      <form id="takedown-form" novalidate>
+        <h2 id="takedown-title">Turunkan jastip</h2>
+        <p class="help">Jastip langsung hilang dari daftar dan tidak bisa dibuka lagi. Kontak pembuka dihapus. Pembuka melihat alasannya.</p>
+        <div class="field">
+          <label for="takedown-reason">Alasan (10 sampai 1000 karakter)</label>
+          <textarea id="takedown-reason" class="input textarea" rows="4" maxlength="1000" aria-describedby="takedown-reason-error"></textarea>
+          <p id="takedown-reason-error" class="field-error" hidden><span class="icon icon-danger" aria-hidden="true"></span><span></span></p>
+        </div>
+        <div class="actions">
+          <button id="takedown-send" type="submit" class="btn btn-danger">Turunkan</button>
+          <button id="takedown-cancel" type="button" class="btn btn-secondary">Batal</button>
+        </div>
+        <p id="takedown-dialog-msg" class="alert" hidden><span class="icon" aria-hidden="true"></span><span class="alert-body"></span></p>
+      </form>
+    </dialog>
+  </main>
+  <footer class="site-footer">
+    <p class="container credit">Daftar kota: <a href="https://www.geonames.org/" rel="noopener noreferrer">GeoNames</a>, <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener noreferrer">CC BY 4.0</a></p>
+  </footer>
+  <noscript><p class="container">Halaman ini memerlukan JavaScript untuk proses masuk.</p></noscript>
+</body>
+</html>

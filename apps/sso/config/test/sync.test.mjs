@@ -87,26 +87,26 @@ describe('the repo file', () => {
     for (const a of config.applications) assert.notEqual(a.type, 'MachineToMachine');
   });
 
-  test('alumni-network opens only the apps IT named: the PDF Tool, the QR app, the link shortener, the link pages and Tulis Artikel (MEM-08)', async () => {
+  test('alumni-network opens only the apps IT named: the PDF Tool, the QR app, the link shortener, the link pages, Tulis Artikel and Jastip Market (MEM-08)', async () => {
     const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
     const role = config.roles.find((r) => r.name === 'alumni-network');
     assert.ok(role, 'alumni-network role is in the file');
     assert.ok(role.permissions, 'its app permissions are managed from the file');
     for (const r of config.resources) {
-      const expected = r.indicator === 'https://platform.ppiirlandia.com/apps' ? ['app:artikel', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree'] : [];
+      const expected = r.indicator === 'https://platform.ppiirlandia.com/apps' ? ['app:artikel', 'app:jastip', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree'] : [];
       assert.deepEqual(role.permissions[r.indicator], expected, `permissions of ${r.indicator}`);
     }
   });
 
-  test('every role gets the PDF Tool, the QR app, the link shortener, the link pages and Tulis Artikel, and keeps its other apps', async () => {
+  test('every role gets the PDF Tool, the QR app, the link shortener, the link pages, Tulis Artikel and Jastip Market, and keeps its other apps', async () => {
     const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
     const apps = 'https://platform.ppiirlandia.com/apps';
     const expected = {
-      student: ['app:artikel', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree'],
-      alumni: ['app:artikel', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree'],
-      'alumni-network': ['app:artikel', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree'],
-      board: ['app:2fauth', 'app:artikel', 'app:blast', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree'],
-      it: ['app:artikel', 'app:blast', 'app:it', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree'],
+      student: ['app:artikel', 'app:jastip', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree'],
+      alumni: ['app:artikel', 'app:jastip', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree'],
+      'alumni-network': ['app:artikel', 'app:jastip', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree'],
+      board: ['app:2fauth', 'app:artikel', 'app:blast', 'app:jastip', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree'],
+      it: ['app:artikel', 'app:blast', 'app:it', 'app:jastip', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree'],
     };
     assert.deepEqual(config.roles.map((r) => r.name).sort(), Object.keys(expected).sort());
     for (const r of config.roles) assert.deepEqual(r.permissions?.[apps], expected[r.name], r.name);
@@ -196,6 +196,32 @@ describe('the repo file', () => {
     });
   });
 
+  test('Jastip Market: every role posts, only the board reviews (task #jastip)', async () => {
+    const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    const apps = 'https://platform.ppiirlandia.com/apps';
+    const review = 'https://jastip.ppiirlandia.com/api';
+    assert.deepEqual(config.roles.filter((r) => r.permissions?.[apps]?.includes('app:jastip')).map((r) => r.name).sort(),
+      ['alumni', 'alumni-network', 'board', 'it', 'student']);
+    assert.ok(config.resources.find((r) => r.indicator === apps).permissions.find((p) => p.name === 'app:jastip'), 'app:jastip is a permission of PPI Platform apps');
+    const resource = config.resources.find((r) => r.indicator === review);
+    assert.equal(resource?.name, 'PPI Jastip review');
+    assert.equal(resource.accessTokenTtl, 600);
+    assert.deepEqual(resource.permissions.map((p) => p.name), ['jastip:review']);
+    // Every role lists the resource, so a console tick on another role is removed.
+    for (const r of config.roles) {
+      assert.deepEqual(r.permissions?.[review], r.name === 'board' ? ['jastip:review'] : [], r.name);
+    }
+    const jastip = config.applications.find((a) => a.name === 'PPI Jastip');
+    assert.deepEqual(jastip, {
+      ...jastip,
+      type: 'SPA',
+      redirectUris: ['https://jastip.ppiirlandia.com/callback'],
+      postLogoutRedirectUris: ['https://jastip.ppiirlandia.com/'],
+      allowTokenExchange: false,
+      alwaysIssueRefreshToken: true,
+    });
+  });
+
   test('a second API resource with per-role permissions: created first, only the board gets its permission (task #artikel)', async () => {
     const fake = new FakeLogto();
     const apps = fake.addResource('Example apps', 'https://apps.example.test/apps', ['app:one']);
@@ -245,9 +271,9 @@ roles:
     assert.equal((await run(fake, loadConfig(text), { apply: true })).changes, 0);
   });
 
-  test('the nine member apps get a refresh token that ends with the Logto session', async () => {
+  test('the ten member apps get a refresh token that ends with the Logto session', async () => {
     const config = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
-    const names = ['PPI Platform', 'PPI Akun', 'PPI IT', 'PPI QR', 'PPI Shortlink', 'PPI Tree', 'PPI PDF', 'PPI Blast', 'PPI Artikel'];
+    const names = ['PPI Platform', 'PPI Akun', 'PPI IT', 'PPI QR', 'PPI Shortlink', 'PPI Tree', 'PPI PDF', 'PPI Blast', 'PPI Artikel', 'PPI Jastip'];
     for (const name of names) {
       const app = config.applications.find((a) => a.name === name);
       assert.ok(app, name);
@@ -271,7 +297,7 @@ roles:
     const it = config.roles.find((r) => r.name === IT_ROLE);
     assert.ok(it?.permissions, 'role it is in the file with its permissions');
     assert.deepEqual(it.permissions[IT_PANEL_API], ['it:panel']);
-    assert.deepEqual(it.permissions['https://platform.ppiirlandia.com/apps'], ['app:artikel', 'app:blast', 'app:it', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree']);
+    assert.deepEqual(it.permissions['https://platform.ppiirlandia.com/apps'], ['app:artikel', 'app:blast', 'app:it', 'app:jastip', 'app:pdf', 'app:qr', 'app:shortlink', 'app:tree']);
     for (const r of config.roles.filter((x) => x.name !== IT_ROLE)) {
       for (const [ind, names] of Object.entries(r.permissions ?? {})) {
         for (const n of names) assert.ok(!IT_ONLY_PERMISSIONS.includes(`${ind} ${n}`), `${r.name}: ${n}`);

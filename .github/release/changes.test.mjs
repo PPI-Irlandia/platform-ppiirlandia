@@ -86,6 +86,18 @@ test('tests, docs, READMEs and CI files never deploy', () => {
     'apps/sso/sql/artikel.sql',
     '.github/workflows/artikel-ci.yml',
     '.github/workflows/artikel-cleanup.yml',
+    'apps/jastip/tests/unit/server.test.js',
+    'apps/jastip/tests/db/jastip.test.js',
+    'apps/jastip/tests/e2e/test_jastip.py',
+    'apps/jastip/tests/e2e/fakes.mjs',
+    'apps/jastip/tests/run.sh',
+    'apps/jastip/scripts/make-cities.mjs',
+    'apps/jastip/README.md',
+    'apps/jastip/docs/setup.md',
+    'apps/jastip/docs/data-map.md',
+    'apps/jastip/.env.example',
+    'apps/sso/sql/jastip.sql',
+    '.github/workflows/jastip-ci.yml',
     'tests/signin/run.sh',
     '.github/workflows/qr-ci.yml',
     '.github/workflows/sso-config.yml',
@@ -123,22 +135,27 @@ test('each app is picked by its own service files only', () => {
   assert.deepEqual(picked(['apps/artikel/web/icons/bold.svg']), ['artikel']);
   assert.deepEqual(picked(['apps/artikel/server/gcs.js']), ['artikel']);
   assert.deepEqual(picked(['apps/artikel/deploy/env.yaml']), ['artikel']);
+  assert.deepEqual(picked(['apps/jastip/web/rules.js']), ['jastip']);
+  assert.deepEqual(picked(['apps/jastip/web/icons/luggage.svg']), ['jastip']);
+  assert.deepEqual(picked(['apps/jastip/server/jastip.js']), ['jastip']);
+  assert.deepEqual(picked(['apps/jastip/deploy/env.yaml']), ['jastip']);
+  assert.deepEqual(picked(['apps/jastip/data/cities.tsv']), ['jastip']);
 });
 
 test('shared files pick every app that copies them', () => {
   assert.deepEqual(picked(['apps/sso/docs/institutions.json']), ['it', 'platform']);
-  assert.deepEqual(picked(['assets/brand/ppi-8bit-sky-blue.svg']), ['2fauth', 'artikel', 'blast', 'it', 'pdf', 'platform', 'qr', 'shortlink', 'sso', 'tree']);
+  assert.deepEqual(picked(['assets/brand/ppi-8bit-sky-blue.svg']), ['2fauth', 'artikel', 'blast', 'it', 'jastip', 'pdf', 'platform', 'qr', 'shortlink', 'sso', 'tree']);
   assert.deepEqual(picked(['assets/brand/ppi-8bit-red.svg']), ['platform', 'qr']);
-  assert.deepEqual(picked(['assets/brand/ppi-8bit-coral.svg']), ['artikel', 'blast', 'it', 'pdf', 'platform', 'qr', 'shortlink', 'tree']);
+  assert.deepEqual(picked(['assets/brand/ppi-8bit-coral.svg']), ['artikel', 'blast', 'it', 'jastip', 'pdf', 'platform', 'qr', 'shortlink', 'tree']);
   assert.deepEqual(picked(['assets/brand/ppi-8bit-transparent.svg']), ['platform', 'qr']);
   assert.deepEqual(picked(['assets/brand/ppi-logo-main-email.png']), ['blast', 'sso']);
-  assert.deepEqual(picked(['assets/brand/ppi-logo-main.svg']), ['2fauth', 'artikel', 'blast', 'it', 'pdf', 'platform', 'qr', 'shortlink', 'sso', 'tree']);
-  assert.deepEqual(picked(['assets/ui/ppi.css']), ['artikel', 'blast', 'it', 'pdf', 'platform', 'qr', 'shortlink', 'tree']);
-  assert.deepEqual(picked(['assets/ui/theme.js']), ['artikel', 'blast', 'it', 'pdf', 'platform', 'qr', 'shortlink', 'tree']);
-  assert.deepEqual(picked(['assets/ui/fonts/inter-400.woff2']), ['artikel', 'blast', 'it', 'pdf', 'platform', 'qr', 'shortlink', 'sso', 'tree']);
-  assert.deepEqual(picked(['assets/ui/fonts/dm-sans-800.woff2']), ['artikel', 'blast', 'it', 'pdf', 'platform', 'qr', 'shortlink', 'sso', 'tree']);
-  assert.deepEqual(picked(['assets/ui/fonts/courier-prime-400.woff2']), ['artikel', 'blast', 'it', 'pdf', 'platform', 'qr', 'shortlink', 'tree']);
-  assert.deepEqual(picked(['assets/ui/icons/sun.svg']), ['artikel', 'blast', 'it', 'pdf', 'platform', 'qr', 'shortlink', 'tree']);
+  assert.deepEqual(picked(['assets/brand/ppi-logo-main.svg']), ['2fauth', 'artikel', 'blast', 'it', 'jastip', 'pdf', 'platform', 'qr', 'shortlink', 'sso', 'tree']);
+  assert.deepEqual(picked(['assets/ui/ppi.css']), ['artikel', 'blast', 'it', 'jastip', 'pdf', 'platform', 'qr', 'shortlink', 'tree']);
+  assert.deepEqual(picked(['assets/ui/theme.js']), ['artikel', 'blast', 'it', 'jastip', 'pdf', 'platform', 'qr', 'shortlink', 'tree']);
+  assert.deepEqual(picked(['assets/ui/fonts/inter-400.woff2']), ['artikel', 'blast', 'it', 'jastip', 'pdf', 'platform', 'qr', 'shortlink', 'sso', 'tree']);
+  assert.deepEqual(picked(['assets/ui/fonts/dm-sans-800.woff2']), ['artikel', 'blast', 'it', 'jastip', 'pdf', 'platform', 'qr', 'shortlink', 'sso', 'tree']);
+  assert.deepEqual(picked(['assets/ui/fonts/courier-prime-400.woff2']), ['artikel', 'blast', 'it', 'jastip', 'pdf', 'platform', 'qr', 'shortlink', 'tree']);
+  assert.deepEqual(picked(['assets/ui/icons/sun.svg']), ['artikel', 'blast', 'it', 'jastip', 'pdf', 'platform', 'qr', 'shortlink', 'tree']);
   assert.deepEqual(picked(['apps/2fauth/scripts/favicons.sh']), ['2fauth']);
   assert.deepEqual(picked(['assets/ui/README.md']), []);
   assert.deepEqual(picked(['assets/ui/fonts/OFL-inter.txt']), []);
@@ -151,6 +168,7 @@ test('a deploy workflow picks its app; the release workflow picks everything', (
   assert.deepEqual(picked(['.github/workflows/pdf-deploy.yml']), ['pdf']);
   assert.deepEqual(picked(['.github/workflows/blast-deploy.yml']), ['blast']);
   assert.deepEqual(picked(['.github/workflows/artikel-deploy.yml']), ['artikel']);
+  assert.deepEqual(picked(['.github/workflows/jastip-deploy.yml']), ['jastip']);
   assert.deepEqual(picked(['.github/actions/sso-config/action.yml']), ['sso-config']);
   assert.deepEqual(picked(['.github/workflows/release.yml']), TARGETS.map((t) => t.id).sort());
   assert.deepEqual(picked(['.github/release/wait-for-job.sh']), TARGETS.map((t) => t.id).sort());
@@ -164,7 +182,7 @@ test('the first matching file is kept as the reason', () => {
 
 test('outputs: one line per target plus any', () => {
   const out = outputs(pick(['apps/qr/web/qr.js']));
-  assert.equal(out, 'sso_config=false\nsso=false\nplatform=false\nqr=true\nit=false\ntwofauth=false\nshortlink=false\ntree=false\npdf=false\nblast=false\nartikel=false\nany=true\n');
+  assert.equal(out, 'sso_config=false\nsso=false\nplatform=false\nqr=true\nit=false\ntwofauth=false\nshortlink=false\ntree=false\npdf=false\nblast=false\nartikel=false\njastip=false\nany=true\n');
   assert.match(outputs(pick([])), /any=false\n$/);
 });
 
@@ -193,7 +211,7 @@ test('every fixed path in the lists exists', () => {
 
 // What each Dockerfile copies from its own folder must start a deploy.
 test('every file a Dockerfile copies picks its app', () => {
-  for (const [app, id] of [['qr', 'qr'], ['platform', 'platform'], ['it', 'it'], ['2fauth', '2fauth'], ['shortlink', 'shortlink'], ['tree', 'tree'], ['pdf', 'pdf'], ['blast', 'blast'], ['artikel', 'artikel']]) {
+  for (const [app, id] of [['qr', 'qr'], ['platform', 'platform'], ['it', 'it'], ['2fauth', '2fauth'], ['shortlink', 'shortlink'], ['tree', 'tree'], ['pdf', 'pdf'], ['blast', 'blast'], ['artikel', 'artikel'], ['jastip', 'jastip']]) {
     const lines = readFileSync(join(root, 'apps', app, 'Dockerfile'), 'utf8').split('\n');
     const sources = [];
     for (const line of lines) {

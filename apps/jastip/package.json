@@ -1,0 +1,26 @@
+{
+  "name": "ppi-jastip",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PPI Irlandia Jastip Market at jastip.ppiirlandia.com: members offer to carry items between Ireland and abroad, the board reviews each new post once.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "esbuild app=web/main.js --bundle --minify --format=esm --target=es2022 --legal-comments=none --outdir=dist",
+    "start": "node server/index.js",
+    "test": "node --test tests/unit/",
+    "test:db": "node --test tests/db/",
+    "check": "node --check server/index.js && node --check server/server.js && node --check server/settings.js && node --check server/auth.js && node --check server/store.js && node --check server/jastip.js && node --check server/cities.js && node --check server/discord.js && node --check server/assets.js && node --check web/rules.js && node --check web/labels.js && node --check web/format.js && node --check web/main.js && node --check scripts/make-cities.mjs && node --check tests/e2e/screens.mjs && node --check tests/e2e/fakes.mjs"
+  },
+  "dependencies": {
+    "jose": "6.3.1",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@logto/browser": "3.1.3",
+    "esbuild": "0.28.2"
+  }
+}

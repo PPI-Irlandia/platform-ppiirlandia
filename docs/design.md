@@ -65,7 +65,7 @@ second line from 10 s into a sign-in), the 10 coloured 8-bit logos (coral, tange
 teal, indigo, violet, magenta, pink; not sky-blue or transparent) take turns
 above the words, in the middle of the screen. It is used on the platform
 dashboard and account pages, the QR app, the link shortener, the tree editor,
-the IT panel, the PDF Tool, Blast Mail and Tulis Artikel. Button spinners ("Menyimpan…" and so on) stay as they are.
+the IT panel, the PDF Tool, Blast Mail, Tulis Artikel and Jastip Market. Button spinners ("Menyimpan…" and so on) stay as they are.
 
 - **CSS, not a GIF.** One `::before` box has the 10 original files from
   `assets/brand` as background layers, and `@keyframes ppi-logos` shows one
@@ -163,6 +163,9 @@ For every screen, at 360, 768 and 1280 px, in light and dark:
     (test_66), the article list, the editor and its toolbar, the submit
     dialog (also with the full-name option off), and the typo-fix view for
     the board and the writer. Artifact `design-screenshots-artikel`.
+  - Jastip Market (jastip-ci): `apps/jastip/tests/e2e/screens.mjs`
+    (test_66), the list of posts, a post with its contact, the form to open
+    a post, and the board's review. Artifact `design-screenshots-jastip`.
   - PDF Tool: `apps/pdf/tests/unit/design.test.js` (served files, CSP,
     button classes, loading animation) and screenshots made for its PR,
     [`docs/design/screenshots/pdf/`](design/screenshots/pdf/).

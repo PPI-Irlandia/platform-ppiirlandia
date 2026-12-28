@@ -49,6 +49,15 @@
 --       stays); versions 90 days after a newer one replaced them, except
 --       both halves of a typo fix; photos no copy uses, 7 days after that;
 --       a deleted account's article once it is no longer live.
+--   - Jastip Market (schema jastip, once jastip.sql made it; privacy notice
+--     v1.11 section 6), counted with "other", by jastip.purge_expired()
+--     (apps/sso/sql/jastip.sql):
+--       drafts and "perlu revisi" never sent again, after the "terima
+--       barang sampai" date passed; the contact and the name copy 30 days
+--       after the "barang diserahkan" date; details, fee, change log,
+--       review log and reports 6 months after that date (the short history
+--       stays until the member deletes it or the account is deleted);
+--       the daily contact counts after their day.
 -- Logto never deletes any of these itself. Retention: docs/data-map.md and
 -- the GDPR-07 exception in GUARDRAIL-EXCEPTIONS.md (logs: 30 days; webhook
 -- calls: about 1 day). Logto's console can resend a webhook call only while
@@ -188,11 +197,16 @@ begin
   if to_regprocedure('artikel.purge_expired()') is not null then
     other_deleted := other_deleted + artikel.purge_expired();
   end if;
+
+  -- Jastip Market (apps/sso/sql/jastip.sql, privacy notice v1.11 section 6).
+  if to_regprocedure('jastip.purge_expired()') is not null then
+    other_deleted := other_deleted + jastip.purge_expired();
+  end if;
 end;
 $$;
 
 comment on function ppi.purge_expired() is
-  'PPI Irlandia: deletes webhook call logs (TriggerHook.*) at every run, other logs > 30 days, email codes > 1 day, sessions expired > 1 day, related sign-in records, old tree handles after their 90 days, Blast Mail addresses and unsent drafts > 30 days, blasts > 1 year, article drafts > 12 months, rejected articles and replaced versions > 90 days, unused article photos > 7 days. apps/sso/sql/purge-role.sql';
+  'PPI Irlandia: deletes webhook call logs (TriggerHook.*) at every run, other logs > 30 days, email codes > 1 day, sessions expired > 1 day, related sign-in records, old tree handles after their 90 days, Blast Mail addresses and unsent drafts > 30 days, blasts > 1 year, article drafts > 12 months, rejected articles and replaced versions > 90 days, unused article photos > 7 days, jastip drafts after their receive date, jastip contacts > 30 days and details > 6 months after handover. apps/sso/sql/purge-role.sql';
 
 revoke all on function ppi.purge_expired() from public;
 grant usage on schema ppi to logto_purge;
