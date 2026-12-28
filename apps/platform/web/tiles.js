@@ -5,8 +5,8 @@
 // server serves and the list the page asks for cannot drift apart.
 //
 // Placeholder tiles are not apps: no link, nothing to open, the same text
-// for everyone. Verified members see 5 "Coming soon" tiles after their apps,
-// in 5 different colours picked at random each time the page opens. A
+// for everyone. Verified members see 3 "Coming soon" tiles after their apps,
+// in 3 different colours picked at random each time the page opens. A
 // member still waiting for verification (message E1) sees all 10 "Hidden"
 // tiles in a fixed order, so the page never tells them which apps exist.
 
@@ -35,7 +35,7 @@ const TEXTS = Object.freeze({
 export const placeholderKind = (empty) => (empty === 'e1' ? 'hidden' : 'soon');
 
 /** How many "Coming soon" tiles verified members see. */
-export const SOON_COUNT = 5;
+export const SOON_COUNT = 3;
 
 /**
  * `count` different colours in random order (Fisher-Yates shuffle).

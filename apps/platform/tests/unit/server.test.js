@@ -22,8 +22,9 @@ const settings = loadSettings({
 const ICON = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>');
 const apps = checkApps({
   apps: [
-    { id: 'fake-a', name: 'Fake A', url: 'https://a.example.com/' },
+    // Listed out of alphabetical order: tiles keep this order, scopes are sorted.
     { id: 'fake-b', name: 'Fake B', description: 'Second fake app', url: 'https://b.example.com/' },
+    { id: 'fake-a', name: 'Fake A', url: 'https://a.example.com/' },
   ],
 }, () => ICON);
 const files = {
@@ -113,7 +114,7 @@ test('a token with app:fake-a shows only Fake A', async () => {
 
 test('both permissions show both apps; RS256 keys work too', async () => {
   const res = await appsFor(await token({ scope: 'app:fake-a app:fake-b' }, { key: keys.rs, alg: 'RS256', kid: 'k-rs' }));
-  assert.deepEqual(res.json.apps.map((a) => a.id), ['fake-a', 'fake-b']);
+  assert.deepEqual(res.json.apps.map((a) => a.id), ['fake-b', 'fake-a'], 'in apps.json order');
 });
 
 test('deny by default: no, unknown or look-alike permissions show nothing', async () => {

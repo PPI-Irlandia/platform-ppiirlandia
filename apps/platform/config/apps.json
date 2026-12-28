@@ -1,11 +1,17 @@
 {
-  "$comment": "Apps shown on the dashboard. A member sees an app only if one of their Logto roles has the permission app:<id> on the API resource https://platform.ppiirlandia.com/apps. Each app needs an icon at web/icons/<id>.svg. See docs/access-rules.md.",
+  "$comment": "Apps shown on the dashboard, in this order (IT lead, task #design: 2FAuth, Panel IT, then the rest). A member sees an app only if one of their Logto roles has the permission app:<id> on the API resource https://platform.ppiirlandia.com/apps. Each app needs an icon at web/icons/<id>.svg. See docs/access-rules.md.",
   "apps": [
     {
       "id": "2fauth",
       "name": "2FAuth",
       "description": "Shared two-factor codes for PPI accounts",
       "url": "https://2fa.ppiirlandia.com/"
+    },
+    {
+      "id": "it",
+      "name": "Panel IT",
+      "description": "Kelola verifikasi, peran, dan koreksi data anggota (khusus tim IT)",
+      "url": "https://it.ppiirlandia.com/"
     },
     {
       "id": "artikel",
@@ -18,12 +24,6 @@
       "name": "Blast Mail",
       "description": "Kirim pengumuman lewat email, satu email untuk setiap penerima (khusus pengurus inti dan tim IT)",
       "url": "https://blast.ppiirlandia.com/"
-    },
-    {
-      "id": "it",
-      "name": "Panel IT",
-      "description": "Kelola verifikasi, peran, dan koreksi data anggota (khusus tim IT)",
-      "url": "https://it.ppiirlandia.com/"
     },
     {
       "id": "jastip",

@@ -12,7 +12,7 @@
 //
 // A member with no apps sees message E1 (no role yet: the account waits for
 // IT, MEM-14) or E2 (a role, but no apps for it), privacy notice v1.5 part E.
-// After the apps come 5 "Coming soon" tiles in random colours; after
+// After the apps come 3 "Coming soon" tiles in random colours; after
 // message E1, 10 "Hidden" tiles (web/tiles.js).
 // App tiles open in a new tab.
 // The role names come fresh from the SSO's userinfo endpoint (scope "roles");
