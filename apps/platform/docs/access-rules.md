@@ -22,9 +22,9 @@ are for a role the file does not list).
 
 A member with no role, or a role without permissions, sees no apps. With no
 role yet (waiting for verification), the dashboard shows only 10 faded
-placeholder tiles named "Hidden" (no links). Everyone else sees 5 such tiles
+placeholder tiles named "Hidden" (no links). Everyone else sees 3 such tiles
 after their apps (or after the "no apps" message), named "Coming soon", in
-5 random colours.
+3 random colours.
 
 ## Give a role an app (or take it away)
 

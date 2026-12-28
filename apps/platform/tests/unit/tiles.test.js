@@ -37,14 +37,14 @@ test('10 placeholder colours: every logo but sky-blue and transparent', () => {
   assert.deepEqual(BRAND_FILES, [FAVICON, ...PLACEHOLDER_COLOURS.map((c) => `ppi-8bit-${c}`)]);
 });
 
-test('verified members: 5 "Coming soon"; waiting for verification (E1): 10 "Hidden"', () => {
+test('verified members: 3 "Coming soon"; waiting for verification (E1): 10 "Hidden"', () => {
   assert.equal(placeholderKind('e1'), 'hidden');
   assert.equal(placeholderKind('e2'), 'soon');
   assert.equal(placeholderKind(null), 'soon');
-  assert.equal(SOON_COUNT, 5);
+  assert.equal(SOON_COUNT, 3);
   const soon = placeholderTiles('soon');
   const hidden = placeholderTiles('hidden');
-  assert.equal(soon.length, 5);
+  assert.equal(soon.length, 3);
   assert.equal(hidden.length, 10);
   for (const tile of soon) {
     assert.deepEqual(Object.keys(tile).sort(), ['description', 'icon', 'name']);
@@ -65,11 +65,11 @@ test('"Hidden" tiles keep all 10 colours in the fixed order, whatever the random
   assert.deepEqual(placeholderTiles('hidden', seeded(7)).map((t) => t.icon), want);
 });
 
-test('"Coming soon" tiles: 5 different logo colours, picked at random on every call', () => {
+test('"Coming soon" tiles: 3 different logo colours, picked at random on every call', () => {
   for (let seed = 1; seed <= 200; seed += 1) {
     const colours = placeholderTiles('soon', seeded(seed)).map(colourOf);
-    assert.equal(colours.length, 5);
-    assert.equal(new Set(colours).size, 5, 'no colour twice');
+    assert.equal(colours.length, 3);
+    assert.equal(new Set(colours).size, 3, 'no colour twice');
     for (const c of colours) assert.ok(PLACEHOLDER_COLOURS.includes(c), c);
   }
   // The same random numbers give the same tiles; other numbers, others.
@@ -78,13 +78,13 @@ test('"Coming soon" tiles: 5 different logo colours, picked at random on every c
   for (let seed = 1; seed <= 200; seed += 1) seen.add(placeholderTiles('soon', seeded(seed)).map(colourOf).join());
   assert.ok(seen.size > 150, `only ${seen.size} different sets`);
   // Every colour turns up, in every position.
-  for (let pos = 0; pos < 5; pos += 1) {
+  for (let pos = 0; pos < SOON_COUNT; pos += 1) {
     const atPos = new Set();
-    for (let seed = 1; seed <= 500; seed += 1) atPos.add(randomColours(5, seeded(seed))[pos]);
+    for (let seed = 1; seed <= 500; seed += 1) atPos.add(randomColours(SOON_COUNT, seeded(seed))[pos]);
     assert.equal(atPos.size, 10, `position ${pos}`);
   }
-  // Math.random by default; a source at its edges still gives 5 different colours.
-  assert.equal(new Set(placeholderTiles('soon').map(colourOf)).size, 5);
+  // Math.random by default; a source at its edges still gives different colours.
+  assert.equal(new Set(placeholderTiles('soon').map(colourOf)).size, 3);
   assert.equal(new Set(randomColours(5, () => 0)).size, 5);
   assert.equal(new Set(randomColours(5, () => 0.9999999999)).size, 5);
   assert.equal(new Set(randomColours(5, () => 1)).size, 5);

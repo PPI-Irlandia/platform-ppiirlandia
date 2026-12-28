@@ -84,7 +84,10 @@ export function createApp({ settings, apps, verify, files, brand = new Map(), as
     appId: settings.appId,
     accountAppId: settings.accountAppId,
     resource: settings.resource,
-    scopes: apps.map((app) => app.permission),
+    // Sorted, not in tile order: the page compares this list with the one
+    // saved at sign-in, so moving a tile in apps.json must not sign every
+    // member in again (web/signin.js, needsSignIn).
+    scopes: apps.map((app) => app.permission).sort(),
   }));
 
   function send(req, res, status, type, body, cache = 'no-store', extra = {}) {

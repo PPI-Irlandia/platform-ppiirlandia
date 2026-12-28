@@ -13,6 +13,8 @@ const app = (extra = {}) => ({ id: 'fake-app', name: 'Fake app', url: 'https://f
 test('the committed apps.json and icons are valid', () => {
   const apps = loadApps(new URL('config/apps.json', root), new URL('web/icons/', root));
   assert.ok(apps.length >= 1);
+  // Tile order (IT lead, task #design): 2FAuth, Panel IT, then the rest.
+  assert.deepEqual(apps.slice(0, 2).map((a) => a.id), ['2fauth', 'it']);
   const twofa = apps.find((a) => a.id === '2fauth');
   assert.equal(twofa.permission, 'app:2fauth');
   assert.equal(twofa.url, 'https://2fa.ppiirlandia.com/');
