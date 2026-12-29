@@ -324,12 +324,12 @@ export class FakeStore {
 
 /** A panel with a fake Logto and Neon, and one IT member "itadmin00001"
  * with the role it and an authenticator app. */
-export function setup() {
+export function setup({ today } = {}) {
   const logto = new FakeLogto();
   const store = new FakeStore();
   const events = [];
   logto.add('itadmin00001', { name: 'Fake IT Admin', roles: ['it', 'student'], totp: true });
   store.member('itadmin00001', { source: 'imported', verifiedAt: '2026-01-01', eligible: true });
-  const panel = createPanel({ verify, logto, store, domains: DOMAINS, log: (event, fields) => events.push({ event, ...fields }) });
+  const panel = createPanel({ verify, logto, store, domains: DOMAINS, today, log: (event, fields) => events.push({ event, ...fields }) });
   return { logto, store, panel, events };
 }

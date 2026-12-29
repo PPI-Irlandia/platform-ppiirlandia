@@ -526,6 +526,10 @@ class SsoTests(unittest.TestCase):
             query("select string_agg(tablename, ',' order by tablename) from pg_tables where schemaname = 'ppi' and tablename like 'member%'"),
             "member_consents,member_corrections,member_emails,member_stats,members",
         )
+        self.assertEqual(
+            query("select pg_get_constraintdef(oid) from pg_constraint where conrelid = 'ppi.member_emails'::regclass and conname = 'member_emails_kind_check'"),
+            "CHECK ((kind = ANY (ARRAY['campus'::text, 'alternative'::text, 'personal'::text])))",
+        )
         # What the admin session does in Neon (reset the password), here as postgres.
         psql(f"alter role ppi_member_data password '{S.member_db_password}';")
         # The image trusts every connection from 127.0.0.1; this role must give
@@ -690,7 +694,11 @@ class SsoTests(unittest.TestCase):
             ),
             "ppi_it_panel it_changes.action INSERT,ppi_it_panel it_changes.actor_id INSERT,ppi_it_panel it_changes.field INSERT,"
             "ppi_it_panel it_changes.link_code INSERT,ppi_it_panel it_changes.new_value INSERT,ppi_it_panel it_changes.old_value INSERT,ppi_it_panel it_changes.tree_name INSERT,ppi_it_panel it_changes.user_id INSERT,"
-            "ppi_lifecycle it_changes.at SELECT,ppi_lifecycle it_changes.id SELECT",
+            "ppi_lifecycle it_changes.action INSERT,ppi_lifecycle it_changes.at SELECT,"
+            "ppi_lifecycle it_changes.field INSERT,ppi_lifecycle it_changes.field SELECT,ppi_lifecycle it_changes.id SELECT,"
+            "ppi_lifecycle it_changes.new_value INSERT,ppi_lifecycle it_changes.new_value SELECT,"
+            "ppi_lifecycle it_changes.old_value INSERT,ppi_lifecycle it_changes.old_value SELECT,"
+            "ppi_lifecycle it_changes.user_id INSERT,ppi_lifecycle it_changes.user_id SELECT",
         )
         self.assertEqual(
             query("select string_agg(grantee || ' ' || privilege_type, ',' order by grantee, privilege_type) from information_schema.role_table_grants"
@@ -841,9 +849,20 @@ class SsoTests(unittest.TestCase):
         try:
             res = psql(sql_file("lifecycle-role.sql"), user="logto", check=False)
             self.assertNotEqual(res.returncode, 0)
-            self.assertIn("ppi_lifecycle may only read id and at of ppi.it_changes", res.stderr)
+            self.assertIn("ppi_lifecycle has a right on a column of ppi.it_changes it must not have", res.stderr)
         finally:
             psql("revoke select (actor_id) on ppi.it_changes from public;", user="logto")
+        # A log made before privacy notice v1.12 does not know "sistem": the
+        # lifecycle file stops until it-panel.sql has run, which adds it.
+        for old in (
+            "alter table ppi.it_changes alter column actor_id drop default;",
+            "alter table ppi.it_changes drop constraint it_changes_sistem_check;",
+        ):
+            psql(old, user="logto")
+            res = psql(sql_file("lifecycle-role.sql"), user="logto", check=False)
+            self.assertNotEqual(res.returncode, 0, old)
+            self.assertIn('Run it-panel.sql first: ppi.it_changes does not know "sistem" yet', res.stderr, old)
+            psql(sql_file("it-panel.sql"), user="logto")
         psql(sql_file("it-panel.sql"), user="logto")
         psql(sql_file("lifecycle-role.sql"), user="logto")
 
@@ -883,13 +902,38 @@ class SsoTests(unittest.TestCase):
         for sql in (
             "select actor_id from ppi.it_changes",
             "select * from ppi.it_changes",
+            "select action from ppi.it_changes",
             "insert into ppi.it_changes (actor_id, action) values ('fake-it-lead', 'set_role')",
+            "insert into ppi.it_changes (at, action) values (now(), 'set_role')",
             "update ppi.it_changes set at = now()",
             "truncate ppi.it_changes",
         ):
             res = psql(sql, user="ppi_lifecycle", check=False)
             self.assertNotEqual(res.returncode, 0, sql)
             self.assertIn("permission denied", res.stderr, sql)
+        # It may add one thing: a student became alumni, by "sistem".
+        query(
+            "insert into users (tenant_id, id) values ('default', 'fake-it-s');"
+            "insert into ppi.members (user_id, source) values ('fake-it-s', 'self_signup');",
+            user="logto",
+        )
+        add = "insert into ppi.it_changes (user_id, action, field, old_value, new_value) values "
+        for values in (
+            "('fake-it-s', 'set_role', 'role', 'student', 'board')",
+            "('fake-it-s', 'set_role', 'role', 'alumni', 'student')",
+            "('fake-it-s', 'set_role', 'role', null, 'alumni')",
+            "('fake-it-s', 'set_role', null, null, null)",
+            "('fake-it-s', 'approve_signup', null, null, null)",
+            "('fake-it-s', 'set_membership_type', 'membership_type', 'student', 'alumni')",
+        ):
+            res = psql(add + values, user="ppi_lifecycle", check=False)
+            self.assertNotEqual(res.returncode, 0, values)
+            self.assertIn("it_changes_sistem_check", res.stderr, values)
+        psql(add + "('fake-it-s', 'set_role', 'role', 'student', 'alumni')", user="ppi_lifecycle")
+        last = "select actor_id || ' ' || coalesce(user_id, '-') || ' ' || coalesce(old_value, '-') || ' ' || coalesce(new_value, '-') from ppi.it_changes order by id desc limit 1"
+        self.assertEqual(query(last), "sistem fake-it-s student alumni")
+        query("delete from users where id = 'fake-it-s'", user="logto")
+        self.assertEqual(query(last), "sistem - - -", "the member goes, the row stays")
         # Leaves no log rows for the lifecycle job tests (85+).
         query("delete from ppi.it_changes")
 
@@ -2327,7 +2371,7 @@ class SsoTests(unittest.TestCase):
             management(token, "DELETE", f"/api/connectors/{connector['id']}")
         print(f"\n  screenshots: {shots}", file=sys.stderr)
 
-        hints = {"en": "Active students: please use your active university email.", "id-ID": "Untuk mahasiswa aktif, gunakan email kampus."}
+        hints = {"en": "Active students: use your university email. Alumni: use a personal email you still use.", "id-ID": "Mahasiswa aktif: gunakan email kampus. Alumni: gunakan email pribadi yang aktif."}
         register_titles = {"en": "Create your account", "id-ID": "Buat akun"}
         centre = lambda r: r["x"] + r["width"] / 2
         for page in RENDER_PAGES:
@@ -2531,7 +2575,8 @@ class SsoTests(unittest.TestCase):
     # -------------------------------------- lifecycle job (tools/lifecycle) --
     def test_85_lifecycle_dry_run_changes_nothing(self) -> None:
         # Made-up accounts: one sign-up older than 3 months that IT never
-        # verified, and one new member IT gave a role.
+        # verified, one new member IT gave a role, and one student with a
+        # personal email whose graduation month is over.
         old = {
             "consents": {"county": {"given": True, "version": "1.2", "at": "2026-08-01T10:00:00.000Z"}},
             "county": "Galway",
@@ -2543,12 +2588,15 @@ class SsoTests(unittest.TestCase):
             "phone": "+353871234567",
             "display": {"university": "Trinity College Dublin", "studyLevel": "master", "expectedGraduation": "2027-09", "at": "2026-12-20T10:00:00.000Z"},
         }
+        graduate = {"display": {"studyLevel": "master", "expectedGraduation": "2026-09", "at": "2026-10-20T10:00:00.000Z"}}
         psql(
             "insert into users (tenant_id, id, primary_email, custom_data, created_at) values"
+            " ('default', 'fake-life-gr', 'fake-ppi-test-52@example.com', :'graduate'::jsonb, now() - interval '2 days'),"
             " ('default', 'fake-life-old', 'fake-ppi-test-50@example.com', :'old'::jsonb, now() - interval '4 months'),"
             " ('default', 'fake-life-new', 'fake-ppi-test-51@tcd.ie', :'new'::jsonb, now() - interval '2 days');"
-            "insert into users_roles (tenant_id, id, user_id, role_id) values ('default', 'e2elifeur1', 'fake-life-new', 'e2erolestudent');",
-            variables={"old": json.dumps(old), "new": json.dumps(new)},
+            "insert into users_roles (tenant_id, id, user_id, role_id) values ('default', 'e2elifeur1', 'fake-life-new', 'e2erolestudent'),"
+            " ('default', 'e2elifeur2', 'fake-life-gr', 'e2erolestudent');",
+            variables={"old": json.dumps(old), "new": json.dumps(new), "graduate": json.dumps(graduate)},
         )
         before = lifecycle_snapshot()
         res = lifecycle_cli()
@@ -2556,6 +2604,7 @@ class SsoTests(unittest.TestCase):
         self.assertIn("PPI lifecycle job (dry run)", res.stdout)
         self.assertRegex(res.stdout, r"Unverified sign-ups older than 3 months: +1\n")
         self.assertRegex(res.stdout, r"Anonymous statistics rows: +1\n")
+        self.assertRegex(res.stdout, r"Student to alumni \(graduation month over\): +1\n")
         self.assertIn("Neon: the changes were checked inside a transaction and rolled back.", res.stdout)
         self.assertIn("Dry run: nothing was changed.", res.stdout)
         self.assertEqual(lifecycle_snapshot(), before)
@@ -2588,6 +2637,19 @@ class SsoTests(unittest.TestCase):
             query("select m.membership_type from ppi.members m join users u on u.id = m.user_id where u.primary_email = 'fake-ppi-test-03@example.com'"),
             "luar_biasa",
         )
+        # The student whose graduation month is over is alumni now, logged as
+        # "sistem"; the personal sign-in email is not a campus email.
+        self.assertIn("Student to alumni: 1 changed.", res.stdout)
+        self.assertEqual(self.graduate_state(), "alumni | sistem set_role role student alumni | personal true")
+        self.assertNotIn("campusEmail", query("select custom_data->'display' from users where id = 'fake-life-gr'"))
+
+    @staticmethod
+    def graduate_state() -> str:
+        return query(
+            "select (select string_agg(r.name, ',' order by r.name) from users_roles ur join roles r on r.id = ur.role_id where ur.user_id = 'fake-life-gr')"
+            " || ' | ' || (select string_agg(actor_id || ' ' || action || ' ' || field || ' ' || old_value || ' ' || new_value, ',') from ppi.it_changes where user_id = 'fake-life-gr')"
+            " || ' | ' || (select string_agg(kind || ' ' || (verified_at is not null), ',') from ppi.member_emails where user_id = 'fake-life-gr')"
+        )
 
     def test_87_lifecycle_again_changes_nothing(self) -> None:
         before = lifecycle_snapshot()
@@ -2596,6 +2658,17 @@ class SsoTests(unittest.TestCase):
         self.assertIn("customData written: 0 account(s).", res.stdout)
         self.assertIn("Accounts deleted: 0.", res.stdout)
         self.assertEqual(lifecycle_snapshot(), before)
+
+    def test_87a_lifecycle_finishes_a_stopped_role_change(self) -> None:
+        # As if the last run stopped between the log row and taking the
+        # student role away: both roles, one log row.
+        query("insert into users_roles (tenant_id, id, user_id, role_id) values ('default', 'e2elifeur3', 'fake-life-gr', 'e2erolestudent')")
+        self.assertRegex(self.graduate_state(), r"^alumni,student \| ")
+        res = lifecycle_cli(mode="apply")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("Student to alumni: 1 changed.", res.stdout)
+        self.assertEqual(self.graduate_state(), "alumni | sistem set_role role student alumni | personal true", "no second log row")
+        query("delete from users where id = 'fake-life-gr'; delete from ppi.it_changes;", user="logto")
 
     def test_88_lifecycle_brake(self) -> None:
         query(
@@ -3184,6 +3257,8 @@ def lifecycle_snapshot() -> str:
         " union all select 'c ' || row_to_json(c)::text from ppi.member_corrections c"
         " union all select 'k ' || row_to_json(k)::text from ppi.member_consents k"
         " union all select 's ' || count(*) from ppi.member_stats"
+        " union all select 'r ' || user_id || ' ' || role_id from users_roles where tenant_id = 'default'"
+        " union all select 'l ' || row_to_json(l)::text from ppi.it_changes l"
         ") t"
     )
 

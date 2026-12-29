@@ -141,8 +141,8 @@ The register page ("Create your account", `/register`, the "Create account"
 link of the sign-in page) shows a short hint under its title, right above
 the email field:
 
-- `id-ID`: "Untuk mahasiswa aktif, gunakan email kampus."
-- `en`: "Active students: please use your active university email."
+- `id-ID`: "Mahasiswa aktif: gunakan email kampus. Alumni: gunakan email pribadi yang aktif."
+- `en`: "Active students: use your university email. Alumni: use a personal email you still use."
 
 Logto 1.47 has no text of its own next to the email field on that page, and
 no setting for one. Its title (`description.create_your_account`) is shown

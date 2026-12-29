@@ -11,7 +11,8 @@
 // (guardrail MEM-06).
 //
 // A member with no apps sees message E1 (no role yet: the account waits for
-// IT, MEM-14) or E2 (a role, but no apps for it), privacy notice v1.5 part E.
+// IT, MEM-14; alumni see their own version of it) or E2 (a role, but no apps
+// for it), privacy notice v1.12 part E.
 // After the apps come 3 "Coming soon" tiles in random colours; after
 // message E1, 10 "Hidden" tiles (web/tiles.js).
 // App tiles open in a new tab.
@@ -21,7 +22,7 @@
 // Built into dist/app.js by "npm run build". Writes text with textContent
 // only (never innerHTML), so app names cannot inject HTML.
 //
-// Storage in the member's browser (all set by the Logto SDK, except five):
+// Storage in the member's browser (all set by the Logto SDK, except six):
 //   localStorage  logto:<appId>:*        tokens (strictly necessary for sign-in)
 //   sessionStorage logto:<appId>:*       sign-in state during the redirect
 //   localStorage  ppi-platform:scopes    the scopes asked for at sign-in, to
@@ -29,6 +30,8 @@
 //   sessionStorage ppi-platform:signin   page to open after the sign-in, and
 //                                        when this tab last went to Logto
 //   localStorage  ppi-akun:notice        set by the account pages
+//   localStorage  ppi-akun:status        set by the account pages: "student" or
+//                                        "alumni" for the words of E1
 //   localStorage  ppi-akun:scopes        set by the account pages
 //   localStorage  ppi:infobar            "1" after "Mengerti"
 
@@ -39,10 +42,10 @@ import { clientConfig, createSignIn, signInUnavailable } from './signin.js';
 import {
   MESSAGES, byId, fetchWhileWaking, loadConfig, setStatus, showInfoBar, showUnavailable, showWaiting, wakingUpWhile,
 } from './common.js';
-import { emptyMessage } from './empty.js';
+import { emptyMessage, waitsAsAlumni } from './empty.js';
 import {
   ACCOUNT_SCOPES_KEY, ACCOUNT_SIGNIN_KEY, NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY, PLATFORM_SIGNIN_KEY,
-  forgetApp,
+  STATUS_KEY, forgetApp,
 } from './notice.js';
 import { placeholderKind, placeholderTiles } from './tiles.js';
 
@@ -50,6 +53,7 @@ function showSignedOut(message) {
   setStatus(message);
   byId('apps').hidden = true;
   byId('e1').hidden = true;
+  byId('e1-alumni').hidden = true;
   byId('e2').hidden = true;
   byId('sign-out').hidden = true;
   byId('settings-link').hidden = true;
@@ -100,8 +104,9 @@ function placeholderTile(tile) {
  * `empty`: "e1" or "e2" when `apps` is empty (web/empty.js). Verified
  * members see their apps, then the "Coming soon" placeholders. A member
  * waiting for verification (E1) sees only the "Hidden" placeholders.
+ * `alumni`: E1 for alumni (web/empty.js).
  */
-function renderApps(apps, empty) {
+function renderApps(apps, empty, alumni) {
   const list = byId('apps');
   const kind = placeholderKind(empty);
   const tiles = [
@@ -114,7 +119,9 @@ function renderApps(apps, empty) {
     return item;
   }));
   list.hidden = false;
-  byId('e1').hidden = !(apps.length === 0 && empty === 'e1');
+  const waiting = apps.length === 0 && empty === 'e1';
+  byId('e1').hidden = !waiting || alumni;
+  byId('e1-alumni').hidden = !waiting || !alumni;
   byId('e2').hidden = !(apps.length === 0 && empty === 'e2');
   setStatus('');
 }
@@ -178,7 +185,7 @@ async function main() {
     for (const storage of [window.localStorage, window.sessionStorage]) {
       forgetApp(storage, config.accountAppId);
     }
-    for (const key of [NOTICE_KEY, ACCOUNT_SCOPES_KEY]) {
+    for (const key of [NOTICE_KEY, STATUS_KEY, ACCOUNT_SCOPES_KEY]) {
       window.localStorage.removeItem(key);
     }
     window.sessionStorage.removeItem(ACCOUNT_SIGNIN_KEY);
@@ -259,7 +266,7 @@ async function main() {
     if (empty === 'e2' && await signIn.retry().catch(() => false)) return;
   }
   signIn.done();
-  renderApps(apps, empty);
+  renderApps(apps, empty, waitsAsAlumni(window.localStorage.getItem(STATUS_KEY), memberId));
   signIn.watch(config.resource, () => { goSignIn(signIn, MESSAGES.sessionEnded); });
 }
 

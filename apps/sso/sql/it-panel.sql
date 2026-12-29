@@ -24,7 +24,9 @@
 -- connection string only into the IT panel's one secret.
 --
 -- The change log: one row per change IT makes (panel or SQL,
--- docs/corrections.md): who (actor_id, the IT member's Logto ID), what
+-- docs/corrections.md) and one per student the lifecycle job changed to
+-- alumni (privacy notice v1.12, MEM-16; actor_id "sistem", the column's
+-- default): who (actor_id, the IT member's Logto ID), what
 -- (action, field, old and new value), when (at), for which member (user_id)
 -- or which short link (link_code: disable_link and enable_link rows, without
 -- member, field or values; the reason stays on the link itself) or which tree
@@ -105,8 +107,9 @@ create table if not exists ppi.it_changes (
   id bigint generated always as identity primary key,
   at timestamptz not null default now(),
   -- Logto ID of the IT member; no foreign key: kept for the year even after
-  -- that account is deleted.
-  actor_id text not null check (char_length(actor_id) between 1 and 64),
+  -- that account is deleted. "sistem": the lifecycle job, which has no right
+  -- on this column and so can only ever get the default.
+  actor_id text not null default 'sistem' check (char_length(actor_id) between 1 and 64),
   user_id text references ppi.members (user_id) on delete set null,
   action text not null check (action in (
     'approve_signup', 'set_role', 'set_membership_type', 'set_automatic', 'accept_correction', 'refuse_correction',
@@ -151,6 +154,16 @@ alter table ppi.it_changes add constraint it_changes_tree_check check (
        then tree_name is not null and field is null and old_value is null and new_value is null
        else tree_name is null end);
 
+-- Logs made before privacy notice v1.12: the default "sistem". Such a row
+-- can only say one thing: a member's role went from student to alumni
+-- (without the member and the values once the account is deleted).
+alter table ppi.it_changes alter column actor_id set default 'sistem';
+alter table ppi.it_changes drop constraint if exists it_changes_sistem_check;
+alter table ppi.it_changes add constraint it_changes_sistem_check check (
+  actor_id <> 'sistem'
+  or (action = 'set_role' and field = 'role'
+      and (user_id is null or (old_value = 'student' and new_value = 'alumni'))) is true);
+
 -- Logs made before privacy notice v1.5 allowed programme_months (removed,
 -- never filled). Stops, changing nothing, if a log row still names it: log
 -- rows are never changed, so IT decides first.
@@ -169,7 +182,7 @@ create index if not exists it_changes_at on ppi.it_changes (at);
 create index if not exists it_changes_actor_id on ppi.it_changes (actor_id);
 
 comment on table ppi.it_changes is
-  'IT change log (privacy notice v1.4): who, what, old and new value, when. Deleted after 1 year by the lifecycle job; a deleted account''s rows keep only actor_id, action, field and at.';
+  'IT change log (privacy notice v1.4; v1.12: "sistem" for the automatic change to alumni): who, what, old and new value, when. Deleted after 1 year by the lifecycle job; a deleted account''s rows keep only actor_id, action, field and at.';
 
 -- Takes the member out of their log rows before their ppi.members row goes,
 -- also when Logto deletes the account (on delete cascade from public.users,

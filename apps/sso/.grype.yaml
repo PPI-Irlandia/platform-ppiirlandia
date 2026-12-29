@@ -325,3 +325,20 @@ ignore:
       name: axios
       version: 1.20.0
       type: npm
+  # Added 2026-12-29 (approved by adityaldy in #platform): Logto uses node-forge
+  # only to create a SAML app's certificate, and production has no SAML apps
+  # (GUARDRAIL-EXCEPTIONS.md, SEC-15).
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-9qhm-wq3j-j774
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: node-forge
+      version: 1.4.3
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-q5xr-2c22-5qfr
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: node-forge
+      version: 1.4.3
+      type: npm

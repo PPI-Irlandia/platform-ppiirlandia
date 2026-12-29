@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
 import {
-  CAMPUSES, CAMPUS_TEXTS, campusesFrom, exactCampus, isCampus, normalize, searchCampuses,
+  CAMPUSES, CAMPUS_TEXTS, campusesFrom, exactCampus, isCampus, isUniversityEmail, normalize, searchCampuses,
 } from '../../web/campus.js';
 
 const require = createRequire(import.meta.url);
@@ -35,6 +35,18 @@ test('names compare the same way as the import tool', () => {
   for (const c of CAMPUSES) {
     for (const key of c.keys) assert.equal(exactCampus(key), sso.matchInstitution(key, index), key);
   }
+});
+
+test('a university address: the same answer as the IT panel and the daily job', () => {
+  const domains = sso.loadDomains();
+  const samples = [
+    'nama@tcd.ie', 'Nama@TCD.ie', 'nama@students.ucd.ie', 'nama@ucdconnect.ie', 'nama@tcd.ie.',
+    'nama@example.com', 'nama@faketcd.ie', 'nama@tcd.ie.example.com', 'nama@tcd', 'tcd.ie', '@tcd.ie', 'nama@', '', null, undefined, 7,
+    ...CAMPUSES.flatMap((c) => c.domains.flatMap((d) => [`nama@${d}`, `nama@mail.${d}`, `nama@x${d}`])),
+  ];
+  for (const s of samples) assert.equal(isUniversityEmail(s), sso.isUniversityEmail(s, domains), String(s));
+  assert.equal(isUniversityEmail('nama@tcd.ie'), true);
+  assert.equal(isUniversityEmail('nama@example.com'), false);
 });
 
 const FAKE = campusesFrom({

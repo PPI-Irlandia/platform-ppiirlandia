@@ -1,15 +1,17 @@
 // The pendataan rules in customData (apps/sso/docs/member-data.md, sections
 // 1a, 1b and 2): display copy, changes that wait for IT (MEM-02), the
 // alternative email, the graduation reminder and the switcher (notice v1.2,
-// parts B1 and D). Made-up values only.
+// parts B1 and D), and alumni sign-up (notice v1.12). Made-up values only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  applyChanges, campusEmailOf, canSwitchSignIn, compareVersions, isMonth, normalizeEmail,
+  ALUMNI_YEARS, STATUSES,
+  applyChanges, campusEmailOf, canSwitchSignIn, compareVersions, emailsOf, isMonth, normalizeEmail,
   normalizeName, normalizeUniversity, readAlternativeEmail, readStudy, showGraduationReminder,
-  splitStudyChange,
+  splitStudyChange, statusOf, statusProblem,
 } from '../../web/notice.js';
+import { isUniversityEmail } from '../../web/campus.js';
 
 const T1 = '2026-12-21T10:00:00.000Z';
 const T2 = '2026-12-22T11:00:00.000Z';
@@ -239,38 +241,129 @@ test('alternative email: added, kept, changed, removed', () => {
 
 test('campus email: from the display copy, else the sign-in email unless it is the alternative', () => {
   const withAlt = { ...imported, alternativeEmail: { address: 'fake.member@example.com', at: T1 } };
-  assert.equal(campusEmailOf(withAlt, 'fake.member@example.com'), 'fake.member@tcd.ie');
-  assert.equal(campusEmailOf({}, 'Fake.New@UCD.ie'), 'fake.new@ucd.ie');
-  assert.equal(campusEmailOf({ alternativeEmail: { address: 'fake.member@example.com', at: T1 } }, 'fake.member@example.com'), null);
+  assert.equal(campusEmailOf(withAlt, 'fake.member@example.com', isUniversityEmail), 'fake.member@tcd.ie');
+  assert.equal(campusEmailOf({}, 'Fake.New@UCD.ie', isUniversityEmail), 'fake.new@ucd.ie');
+  assert.equal(campusEmailOf({ alternativeEmail: { address: 'fake.member@example.com', at: T1 } }, 'fake.member@example.com', isUniversityEmail), null);
 });
 
 test('graduation reminder (part D): from 6 months before, while the campus email signs in', () => {
   const at = (date) => new Date(`${date}T12:00:00Z`);
-  assert.equal(showGraduationReminder(imported, 'fake.member@tcd.ie', at('2027-02-28')), false);
-  assert.equal(showGraduationReminder(imported, 'fake.member@tcd.ie', at('2027-03-01')), true);
-  assert.equal(showGraduationReminder(imported, 'Fake.Member@TCD.ie', at('2028-01-01')), true);
+  assert.equal(showGraduationReminder(imported, 'fake.member@tcd.ie', isUniversityEmail, at('2027-02-28')), false);
+  assert.equal(showGraduationReminder(imported, 'fake.member@tcd.ie', isUniversityEmail, at('2027-03-01')), true);
+  assert.equal(showGraduationReminder(imported, 'Fake.Member@TCD.ie', isUniversityEmail, at('2028-01-01')), true);
   // Not once the alternative email signs in.
   const switched = { ...imported, alternativeEmail: { address: 'fake.member@example.com', at: T1 } };
-  assert.equal(showGraduationReminder(switched, 'fake.member@example.com', at('2027-08-01')), false);
+  assert.equal(showGraduationReminder(switched, 'fake.member@example.com', isUniversityEmail, at('2027-08-01')), false);
   // No date: whenever the campus email signs in.
-  assert.equal(showGraduationReminder({}, 'fake.new@ucd.ie', TODAY), true);
+  assert.equal(showGraduationReminder({}, 'fake.new@ucd.ie', isUniversityEmail, TODAY), true);
   // A request for a later graduation does not move the reminder (display only).
   const asked = applyChanges(imported, { study: study({ expectedGraduation: '2029-06' }) }, T1);
-  assert.equal(showGraduationReminder(asked, 'fake.member@tcd.ie', at('2027-03-01')), true);
+  assert.equal(showGraduationReminder(asked, 'fake.member@tcd.ie', isUniversityEmail, at('2027-03-01')), true);
   // Year boundary.
   const december = { display: { ...imported.display, expectedGraduation: '2027-01' } };
-  assert.equal(showGraduationReminder(december, 'fake.member@tcd.ie', at('2026-06-30')), false);
-  assert.equal(showGraduationReminder(december, 'fake.member@tcd.ie', at('2026-07-01')), true);
+  assert.equal(showGraduationReminder(december, 'fake.member@tcd.ie', isUniversityEmail, at('2026-06-30')), false);
+  assert.equal(showGraduationReminder(december, 'fake.member@tcd.ie', isUniversityEmail, at('2026-07-01')), true);
 });
 
 test('switcher (part D): only with a role and a different alternative email', () => {
   const withAlt = { ...imported, alternativeEmail: { address: 'fake.member@example.com', at: T1 } };
-  assert.equal(canSwitchSignIn(withAlt, 'fake.member@tcd.ie', ['student']), true);
-  assert.equal(canSwitchSignIn(withAlt, 'fake.member@example.com', ['alumni']), true);
+  assert.equal(canSwitchSignIn(withAlt, 'fake.member@tcd.ie', ['student'], isUniversityEmail), true);
+  assert.equal(canSwitchSignIn(withAlt, 'fake.member@example.com', ['alumni'], isUniversityEmail), true);
   // Not verified yet (no role), or roles unknown: never to the alternative.
-  assert.equal(canSwitchSignIn(withAlt, 'fake.member@tcd.ie', []), false);
-  assert.equal(canSwitchSignIn(withAlt, 'fake.member@tcd.ie', null), false);
-  assert.equal(canSwitchSignIn(imported, 'fake.member@tcd.ie', ['student']), false);
+  assert.equal(canSwitchSignIn(withAlt, 'fake.member@tcd.ie', [], isUniversityEmail), false);
+  assert.equal(canSwitchSignIn(withAlt, 'fake.member@tcd.ie', null, isUniversityEmail), false);
+  assert.equal(canSwitchSignIn(imported, 'fake.member@tcd.ie', ['student'], isUniversityEmail), false);
   const same = { ...imported, alternativeEmail: { address: 'fake.member@tcd.ie', at: T1 } };
-  assert.equal(canSwitchSignIn(same, 'fake.member@tcd.ie', ['student']), false);
+  assert.equal(canSwitchSignIn(same, 'fake.member@tcd.ie', ['student'], isUniversityEmail), false);
+});
+
+// Alumni sign-up (notice v1.12, MEM-02): a personal address signs in, and is
+// never recorded or shown as the campus email.
+const PERSONAL = 'fake.alumni@example.com';
+const OTHER = 'fake.other@example.com';
+const withAlternative = (customData, address) => ({ ...customData, alternativeEmail: { address, at: T1 } });
+
+test('a personal sign-in email is never the campus email', () => {
+  assert.equal(campusEmailOf({}, PERSONAL, isUniversityEmail), null);
+  assert.equal(campusEmailOf(withAlternative({}, OTHER), PERSONAL, isUniversityEmail), null);
+  // What the pages save: no campus email in the display copy.
+  const saved = applyChanges({}, {
+    acknowledge: true,
+    study: study({ expectedGraduation: '2026-06', programmeLength: '1_year_or_more' }),
+    campusEmail: campusEmailOf({}, PERSONAL, isUniversityEmail) ?? undefined,
+  }, T1);
+  assert.ok(!('campusEmail' in saved.display));
+  assert.ok(!JSON.stringify(saved).includes(PERSONAL));
+  // A university address (also a subdomain) still is.
+  assert.equal(campusEmailOf({}, 'fake@students.ucd.ie', isUniversityEmail), 'fake@students.ucd.ie');
+  // A campus email recorded before v1.12 stays as it is.
+  assert.equal(campusEmailOf(imported, PERSONAL, isUniversityEmail), 'fake.member@tcd.ie');
+});
+
+test('the addresses the account pages show', () => {
+  const alternative = 'fake.member@example.com';
+  assert.deepEqual(emailsOf(withAlternative(imported, alternative), 'fake.member@tcd.ie', isUniversityEmail),
+    { campus: 'fake.member@tcd.ie', first: 'fake.member@tcd.ie', alternative });
+  // The alternative email signs in: the campus email stays first.
+  assert.deepEqual(emailsOf(withAlternative(imported, alternative), alternative, isUniversityEmail),
+    { campus: 'fake.member@tcd.ie', first: 'fake.member@tcd.ie', alternative });
+  // An alumni without a campus email.
+  assert.deepEqual(emailsOf({}, 'Fake.Alumni@Example.com', isUniversityEmail), { campus: null, first: PERSONAL, alternative: null });
+  assert.deepEqual(emailsOf(withAlternative({}, OTHER), PERSONAL, isUniversityEmail), { campus: null, first: PERSONAL, alternative: OTHER });
+  // Switched, but the old address could not be saved: no alternative email.
+  assert.deepEqual(emailsOf(withAlternative({}, OTHER), OTHER, isUniversityEmail), { campus: null, first: OTHER, alternative: null });
+  assert.deepEqual(emailsOf({}, null, isUniversityEmail), { campus: null, first: null, alternative: null });
+});
+
+test('switcher and reminder without a campus email', () => {
+  const two = withAlternative({}, OTHER);
+  assert.equal(canSwitchSignIn(two, PERSONAL, ['alumni'], isUniversityEmail), true);
+  // Never before IT verified the account (MEM-02).
+  assert.equal(canSwitchSignIn(two, PERSONAL, [], isUniversityEmail), false);
+  assert.equal(canSwitchSignIn(two, PERSONAL, null, isUniversityEmail), false);
+  assert.equal(canSwitchSignIn({}, PERSONAL, ['alumni'], isUniversityEmail), false);
+  assert.equal(canSwitchSignIn(withAlternative({}, PERSONAL), PERSONAL, ['alumni'], isUniversityEmail), false);
+  // The reminder speaks about the campus email: not for a personal one.
+  assert.equal(showGraduationReminder({}, PERSONAL, isUniversityEmail, TODAY), false);
+  assert.equal(showGraduationReminder({ display: { ...imported.display, campusEmail: undefined, expectedGraduation: '2026-06' } }, PERSONAL, isUniversityEmail, TODAY), false);
+});
+
+test('Mahasiswa or Alumni: the graduation month says it, no field of its own', () => {
+  // TODAY is in 2026-12.
+  for (const hasCampusEmail of [true, false]) {
+    assert.equal(statusOf('2027-01', hasCampusEmail, TODAY), 'student');
+    assert.equal(statusOf('2026-11', hasCampusEmail, TODAY), 'alumni');
+    for (const none of [null, undefined, '', '2026-13', 'soon']) assert.equal(statusOf(none, hasCampusEmail, TODAY), null, String(none));
+  }
+  // The graduation month itself: the campus email decides.
+  assert.equal(statusOf('2026-12', true, TODAY), 'student');
+  assert.equal(statusOf('2026-12', false, TODAY), 'alumni');
+  const saved = applyChanges({}, { acknowledge: true, study: study({ expectedGraduation: '2026-06' }) }, T1);
+  assert.ok(!/alumni|student/i.test(JSON.stringify(saved)));
+});
+
+test('"Status Anda" and the month: a student\'s is not past, an alumni\'s not in the future', () => {
+  const problem = (status, month, shown) => statusProblem(status, month, { shown, today: TODAY });
+  assert.deepEqual(STATUSES, ['student', 'alumni']);
+  for (const none of ['', undefined, null, 'other']) assert.equal(problem(none, '2027-09'), 'status', String(none));
+
+  for (const ok of ['2026-12', '2027-01', '2030-06']) assert.equal(problem('student', ok), null, ok);
+  assert.equal(problem('student', '2026-11'), 'studentPast');
+  for (const bad of ['', '2027-13', null]) assert.equal(problem('student', bad), 'studentMonth', String(bad));
+
+  for (const ok of ['2026-12', '2026-11', '2024-09']) assert.equal(problem('alumni', ok), null, ok);
+  assert.equal(problem('alumni', '2027-01'), 'alumniFuture');
+  assert.equal(problem('alumni', '2040-01'), 'alumniFuture');
+  for (const bad of ['', '2024-13', null]) assert.equal(problem('alumni', bad), 'alumniMonth', String(bad));
+});
+
+test('alumni for 5 years after the graduation month (AD Pasal 18)', () => {
+  const problem = (month, shown) => statusProblem('alumni', month, { shown, today: TODAY });
+  assert.equal(ALUMNI_YEARS, 5);
+  assert.equal(problem('2021-12'), null, 'exactly 5 years ago');
+  assert.equal(problem('2021-11'), 'alumniEnded');
+  assert.equal(problem('2001-06'), 'alumniEnded');
+  // An imported member's own month never blocks the form; another one does.
+  assert.equal(problem('2021-11', '2021-11'), null);
+  assert.equal(problem('2021-10', '2021-11'), 'alumniEnded');
 });

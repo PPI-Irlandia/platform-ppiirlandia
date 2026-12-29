@@ -565,6 +565,29 @@ Jastip Market has no bucket. After the merge, the release run's
 app "PPI Jastip"; the admin then puts the app's ID into the Cloud Run
 setting `JASTIP_APP_ID` of `ppi-ie-jastip`.
 
+### 8j. Alumni sign-up (notice v1.12)
+
+No new role, secret or service: three files again, because `ppi.member_emails`
+gets the kind `personal`, the change log gets `sistem`, and the lifecycle job
+may write its own rows there (MEM-02, MEM-16). Run after the Reviewer's PASS
+and before the merge, from the reviewed commit. The live code works with the
+old and the new tables.
+
+1. In GitHub, set the variable `SSO_LIFECYCLE_MODE` of the environment
+   `sso-lifecycle` to `dry-run`, so that the first run only counts.
+2. As `logto` with `psql`, NOT in the Neon console, in this order
+   (`lifecycle-role.sql` stops with "Run it-panel.sql first" otherwise):
+
+   ```sh
+   psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/ppi-members.sql
+   psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/it-panel.sql
+   psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/lifecycle-role.sql
+   ```
+
+3. After the merge, run the workflow once by hand (Actions > sso-lifecycle >
+   Run workflow) and check the number behind "Student to alumni". If it is
+   right, set `SSO_LIFECYCLE_MODE` back to `apply`.
+
 ## 9. Email and branding
 
 - [email.md](email.md): connect Brevo and switch sign-in to email codes.

@@ -3,7 +3,7 @@
 // tests/unit/notice.test.js can check them without a browser.
 //
 // Shape and rules: apps/sso/docs/member-data.md, sections 1a, 1b and 2.
-// Wording shown to members: apps/sso/docs/privacy-notice/v1.11.md (B1, B3, C,
+// Wording shown to members: apps/sso/docs/privacy-notice/v1.12.md (B1, B3, C,
 // D), word for word.
 //
 // customData is what the member says, never proof (anyone can send their own
@@ -14,7 +14,7 @@
 
 /** The privacy notice version the pages show. Raise it only together with
  * new approved wording (guardrail MEM-01). */
-export const NOTICE_VERSION = '1.11';
+export const NOTICE_VERSION = '1.12';
 
 /**
  * Optional data (consent, GDPR 6(1)(a), MEM-02). `since`: the notice
@@ -78,6 +78,11 @@ const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
  * account page on later visits. Not proof of anything: the account page
  * decides from Logto's data. */
 export const NOTICE_KEY = 'ppi-akun:notice';
+/** Browser storage key: "<member ID>:student" or "<member ID>:alumni", so
+ * the dashboard's waiting message (E1) names the right proof. Set by the
+ * account pages next to NOTICE_KEY, from the graduation month. Wording only,
+ * never proof of a status or a role. */
+export const STATUS_KEY = 'ppi-akun:status';
 /** Browser storage key: "1" after "Mengerti" on the information bar (C).
  * No personal data; kept after sign-out (once per browser, MEM-04). */
 export const INFOBAR_KEY = 'ppi:infobar';
@@ -307,7 +312,8 @@ export function splitStudyChange(shown, wanted) {
  *        university null keeps the shown one, a field left out is not
  *        changed
  * @param {string} [change.campusEmail] the campus email to record in the
- *        display copy when it has none yet (a self sign-up's sign-in email)
+ *        display copy when it has none yet (campusEmailOf(): a self sign-up's
+ *        university sign-in email, never a personal one)
  * @param {string|null} [change.alternativeEmail] an address the member
  *        confirmed with a code, or null to remove it
  * @param {string} now device time, ISO 8601 UTC (see member-data.md: Logto's
@@ -418,15 +424,80 @@ function addMonths(month, months) {
   return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`;
 }
 
+/** The choices of "Status Anda" (privacy notice v1.12, B1). Not stored:
+ * the graduation month says it. */
+export const STATUSES = Object.freeze(['student', 'alumni']);
+
+/** Years an alumni membership lasts after the graduation month (AD Pasal
+ * 18; the same rule as apps/sso/tools/lifecycle/lib.mjs). */
+export const ALUMNI_YEARS = 5;
+
 /**
- * Which address is the campus email: the display copy's, or (none
- * recorded yet) the sign-in email unless that is the alternative email.
+ * "student" or "alumni" for a graduation month: alumni once the month is
+ * over. During the month itself, an account with a campus email is still a
+ * student and one without is alumni (they signed up with a personal email).
+ * No month: null.
  */
-export function campusEmailOf(customData, signInEmail) {
+export function statusOf(month, hasCampusEmail, today = new Date()) {
+  if (!isMonth(month, today)) return null;
+  const now = monthOf(today);
+  if (month === now) return hasCampusEmail ? 'student' : 'alumni';
+  return month < now ? 'alumni' : 'student';
+}
+
+/**
+ * Checks "Status Anda" with the graduation month as typed. The current month
+ * fits both. `shown`: the month the account already has; an imported
+ * member's own month is never refused for being more than ALUMNI_YEARS ago
+ * (the daily job looks after ended memberships).
+ * @returns {null | 'status' | 'studentMonth' | 'studentPast' | 'alumniMonth'
+ *           | 'alumniFuture' | 'alumniEnded'} what is wrong, or null
+ */
+export function statusProblem(status, month, { shown = null, today = new Date() } = {}) {
+  if (!STATUSES.includes(status)) return 'status';
+  const now = monthOf(today);
+  if (status === 'student') {
+    if (!isMonth(month, today)) return 'studentMonth';
+    return month < now ? 'studentPast' : null;
+  }
+  if (typeof month !== 'string' || !MONTH.test(month)) return 'alumniMonth';
+  if (month > now) return 'alumniFuture';
+  if (month !== shown && now > addMonths(month, ALUMNI_YEARS * 12)) return 'alumniEnded';
+  return isMonth(month, today) ? null : 'alumniMonth';
+}
+
+/**
+ * Which address is the campus email: the display copy's, or (none recorded
+ * yet) the sign-in email if it is a university address and not the
+ * alternative email. A personal address is never the campus email (MEM-02).
+ * `isUniversityEmail`: web/campus.js; a parameter, so the dashboard does not
+ * load the list of institutions.
+ */
+export function campusEmailOf(customData, signInEmail, isUniversityEmail) {
   const recorded = readStudy(customData).display.campusEmail;
   if (recorded) return recorded;
   const signIn = normalizeEmail(signInEmail);
-  return signIn && signIn !== readAlternativeEmail(customData) ? signIn : null;
+  return signIn && signIn !== readAlternativeEmail(customData) && isUniversityEmail(signIn) ? signIn : null;
+}
+
+/**
+ * The member's addresses as the account pages show them:
+ *   campus       the campus email, or null (an alumni with a personal email)
+ *   first        the address next to the alternative one: the campus email,
+ *                else the personal email that signs in
+ *   alternative  the alternative email, or null. Without a campus email, an
+ *                alternative that is itself the sign-in email counts as none:
+ *                the switch worked, but saving the old address did not.
+ */
+export function emailsOf(customData, signInEmail, isUniversityEmail) {
+  const campus = campusEmailOf(customData, signInEmail, isUniversityEmail);
+  const signIn = normalizeEmail(signInEmail);
+  const alternative = readAlternativeEmail(customData);
+  return {
+    campus,
+    first: campus ?? signIn,
+    alternative: campus === null && alternative === signIn ? null : alternative,
+  };
 }
 
 /**
@@ -434,23 +505,22 @@ export function campusEmailOf(customData, signInEmail) {
  * in, from REMINDER_MONTHS before the expected graduation in the display
  * copy (and after it). Without a date, whenever the campus email signs in.
  */
-export function showGraduationReminder(customData, signInEmail, today = new Date()) {
+export function showGraduationReminder(customData, signInEmail, isUniversityEmail, today = new Date()) {
   const signIn = normalizeEmail(signInEmail);
-  if (!signIn || signIn !== campusEmailOf(customData, signInEmail)) return false;
+  if (!signIn || signIn !== campusEmailOf(customData, signInEmail, isUniversityEmail)) return false;
   const graduation = readStudy(customData, today).display.expectedGraduation;
   return graduation === null || monthOf(today) >= addMonths(graduation, -REMINDER_MONTHS);
 }
 
 /**
- * The sign-in email switcher (notice part D): offered only once the
- * campus email is verified (the account has a role; MEM-02) and there is a
- * different alternative email to switch between.
+ * The sign-in email switcher (notice part D): offered only once IT verified
+ * the account (it has a role; MEM-02) and there is a different alternative
+ * email to switch between.
  */
-export function canSwitchSignIn(customData, signInEmail, roles) {
+export function canSwitchSignIn(customData, signInEmail, roles, isUniversityEmail) {
   const verified = Array.isArray(roles) && roles.length > 0;
-  const alternative = readAlternativeEmail(customData);
-  const campus = campusEmailOf(customData, signInEmail);
-  return verified && alternative !== null && campus !== null && alternative !== campus;
+  const { first, alternative } = emailsOf(customData, signInEmail, isUniversityEmail);
+  return verified && alternative !== null && first !== null && alternative !== first;
 }
 
 /** Removes one Logto app's sign-in data from browser storage (the SDK keeps

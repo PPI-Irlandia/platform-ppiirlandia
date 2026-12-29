@@ -180,7 +180,7 @@ export function plan(rows, { logtoByEmail, logtoById, lookup, institutions, toda
     const inLogto = logtoByEmail.get(row.email);
     const inNeon = known.get(row.email);
     if (inNeon && inNeon.kind !== 'campus') {
-      out.skips.push({ line: row.line, why: 'the email is an alternative email of an account' });
+      out.skips.push({ line: row.line, why: `the email is ${inNeon.kind === 'personal' ? 'the personal' : 'an alternative'} email of an account` });
       continue;
     }
     if (inLogto && inNeon && inNeon.user_id !== inLogto.id) {

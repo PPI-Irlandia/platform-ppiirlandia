@@ -7,15 +7,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { NOTICE_VERSION, PROGRAMME_LENGTHS } from '../../web/notice.js';
+import { NOTICE_VERSION, PROGRAMME_LENGTHS, STATUSES } from '../../web/notice.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const notice = read(`../../../sso/docs/privacy-notice/v${NOTICE_VERSION}.md`);
 const akun = read('../../web/akun.html');
 const index = read('../../web/index.html');
 // Part E (dashboard messages): new in v1.1, E1 changed in v1.2 (verification
-// face to face or by video call), the same in v1.3 to v1.11. The dashboard shows the
-// current version's.
+// face to face or by video call), E1 for alumni new in v1.12. The dashboard shows
+// the current version's.
 const noticeE = notice;
 
 /** Words of a notice part: markdown marks, list dashes, [links],
@@ -152,16 +152,25 @@ test('information bar C is word for word, on both pages', () => {
 });
 
 test('dashboard messages E1 and E2 are word for word (current version, part E)', () => {
-  const E1 = noticeWords(part(noticeE, 'E1. Account not verified yet (self sign-up, waiting for IT):', '\nE2.'));
+  const E1 = noticeWords(part(noticeE, 'E1. Account not verified yet (self sign-up, waiting for IT):', '\nE1 for alumni'));
+  const E1_ALUMNI = noticeWords(part(noticeE, 'E1 for alumni (the same text with "status alumni" and "ijazah atau transkrip"):', '\nE2.'));
   const E2 = noticeWords(part(noticeE, 'E2. Account verified, but no app is open for its role yet (for example alumni-network):', '\n## C.'));
   assert.ok(E1.length > 40 && E2.length > 15);
+  // The alumni version differs only in the status and the proof.
+  const swapped = E1.join(' ').replace('status pelajar', 'status alumni').replace('kartu pelajar atau LoA', 'ijazah atau transkrip');
+  assert.equal(E1_ALUMNI.join(' '), swapped);
   assert.deepEqual(pageWords(element(index, /<section id="e1"[\s\S]*?<\/section>/)), E1);
   assert.deepEqual(pageWords(element(index, /<section id="e2"[\s\S]*?<\/section>/)), E2);
-  // Both start hidden; the email is a plain mailto, nothing else is linked.
+  assert.deepEqual(pageWords(element(index, /<section id="e1-alumni"[\s\S]*?<\/section>/)), E1_ALUMNI);
+  // All start hidden; the email is a plain mailto, nothing else is linked.
   assert.match(index, /<section id="e1" class="empty" hidden>/);
+  assert.match(index, /<section id="e1-alumni" class="empty" hidden>/);
   assert.match(index, /<section id="e2" class="empty" hidden>/);
-  const links = [...element(index, /<section id="e1"[\s\S]*?<\/section>/).matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(links, ['mailto:ppi.irlandia@ppi.id']);
+  for (const id of ['e1', 'e1-alumni']) {
+    const html = element(index, new RegExp(`<section id="${id}"[\\s\\S]*?<\\/section>`));
+    const links = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(links, ['mailto:ppi.irlandia@ppi.id'], id);
+  }
 });
 
 test('optional boxes start unticked; no inline code', () => {
@@ -219,4 +228,29 @@ test('alternative email texts are the approved wording', () => {
   assert.equal(warning.length, 1);
   assert.equal(text(warning[0]), APPROVED.warning);
   assert.ok(read('../../web/akun.js').includes(`emailInUse: '${APPROVED.inUse}'`));
+});
+
+// Alumni sign-up (notice v1.12): the texts that change with "Status Anda"
+// and with an account that has no campus email.
+test('the alumni texts of the form are the approved wording of the notice', () => {
+  const lines = part(notice, 'Alumni in this form (approved 2026-12-29 in #platform):', '\nRules:');
+  const texts = [...lines.matchAll(/\*\*"([^"]+)"\*\*/g)].map((m) => m[1]);
+  assert.equal(texts.length, 9);
+  const [email, graduation, note, ...errors] = texts;
+  const js = read('../../web/akun.js');
+  assert.ok(js.includes(`other: '${email}' }`));
+  assert.ok(js.includes(`alumni: '${graduation}' }`));
+  for (const error of errors) assert.ok(js.includes(`: '${error}',`), error);
+  const notes = all(akun, 'data-without-campus');
+  assert.equal(notes.length, 2, 'B1 and Pengaturan');
+  assert.equal(text(notes[0]), note);
+  assert.equal(text(notes[1]), `${note} Kosongkan kolom lalu tekan Simpan untuk menghapusnya.`);
+  for (const html of notes) assert.match(html, /^<p class="extra note" data-without-campus hidden>/);
+});
+
+test('"Status Anda" comes first in B1 only, with nothing chosen for the member', () => {
+  const b1 = element(akun, /<section id="b1"[\s\S]*?<\/section>/);
+  assert.match(b1, /diperlukan agar akun berfungsi\)<\/legend>\s*<fieldset class="field status-choice"/);
+  const radios = [...akun.matchAll(/<input type="radio" name="status" value="([^"]+)">/g)].map((m) => m[1]);
+  assert.deepEqual(radios, STATUSES);
 });

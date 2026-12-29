@@ -6,16 +6,17 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
-  ACTION_LABELS, BUTTONS, COLUMNS, EMPTY, HEADINGS, INTROS, MAX_CHANGES, MAX_REASON, MESSAGES, REASON_HELP, TABS,
+  ACTION_LABELS, BUTTONS, COLUMNS, EMPTY, HEADINGS, INTROS, MAX_CHANGES, MAX_REASON, MESSAGES, REASON_HELP, SYSTEM_ACTOR, TABS,
   approveConfirm, clicksText, disableConfirm, enableConfirm, failureText, formatDate, formatDateTime, formatMonth,
-  linkLogText, linkStatusText, reasonOk, resultText, programmeLabel, rolesText, selectedText, shortLink, statusLabel,
+  linkLogText, linkStatusText, reasonOk, resultText, programmeLabel, rolesText, selectedText, shortLink, signupStatusLabel, statusLabel,
   tabText, typeLabel, valueText,
   NAME_KIND_LABELS, NO_ASSIGNEE, NO_ORG_ASSIGNEE, NO_PAGE, NOT_APPLICABLE, PAGE_EXISTS, PAGE_KIND_LABELS, TREE_HOST,
   TREE_NAME, assignConfirm, assigneeHeading, hideConfirm, nameOk, pageKindLabel, pageStatusText, personText,
   reserveConfirm, treeLogText, treePage, unhideConfirm, unreserveConfirm,
 } from '../../web/labels.js';
 import {
-  LINK_CODE, linkReason, MAX_CHANGES as SERVER_MAX, MAX_REASON as SERVER_MAX_REASON, MEMBER_ROLES, TREE_NAME as SERVER_TREE_NAME,
+  LINK_CODE, linkReason, MAX_CHANGES as SERVER_MAX, MAX_REASON as SERVER_MAX_REASON, MEMBER_ROLES, SYSTEM_ACTOR as SERVER_SYSTEM_ACTOR,
+  TREE_NAME as SERVER_TREE_NAME,
 } from '../../server/panel.js';
 
 const web = (name) => readFileSync(new URL(`../../web/${name}`, import.meta.url), 'utf8');
@@ -53,7 +54,23 @@ test('roles, types, status and values in words', () => {
 });
 
 test('approve confirmation names the role and the in-person check', () => {
-  assert.equal(approveConfirm(2, 'student'), 'Setujui 2 akun sebagai Pelajar? Pastikan Anda sudah memeriksa kartu pelajar atau LoA setiap orang secara tatap muka atau video call.');
+  assert.equal(approveConfirm(2, 'student'), 'Setujui 2 akun sebagai Pelajar? Pastikan Anda sudah memeriksa kartu pelajar atau LoA (alumni: ijazah atau transkrip) setiap orang secara tatap muka atau video call.');
+});
+
+test('waiting sign-ups: Mahasiswa or Alumni, and the proof for both', () => {
+  assert.deepEqual(COLUMNS.pending, ['Nama', 'Email', 'Status', 'Mendaftar', 'Batas verifikasi']);
+  assert.equal(signupStatusLabel('student'), 'Mahasiswa');
+  assert.equal(signupStatusLabel('alumni'), 'Alumni');
+  assert.equal(signupStatusLabel(null), '—');
+  assert.equal(INTROS.pending, 'Akun yang mendaftar sendiri dan belum diverifikasi. Verifikasi dilakukan secara tatap muka atau video call: anggota menunjukkan kartu pelajar atau LoA, atau ijazah atau transkrip bagi alumni. Jangan meminta, memfoto, atau menyimpan dokumen.');
+});
+
+test('"sistem" (the daily job) is a choice for who did it, never for a member', () => {
+  assert.equal(SYSTEM_ACTOR, SERVER_SYSTEM_ACTOR);
+  assert.equal(SYSTEM_ACTOR, 'sistem');
+  const src = web('main.js');
+  assert.ok(src.includes("...(key === 'actor' ? [[SYSTEM_ACTOR, SYSTEM_ACTOR]] : [])"));
+  assert.ok(src.includes('r.actorId !== SYSTEM_ACTOR) state.people.set'));
 });
 
 test('results of a change action in words', () => {

@@ -247,14 +247,13 @@ test('v1.10 added Tulis Artikel (sections 3, 5 and 6; the name consent is asked 
 });
 
 test('v1.11 added Jastip Market (sections 3, 5 and 6; the contact consent is asked in the jastip app, not here): a v1.10 reader is asked the acknowledgement, nothing else', () => {
-  assert.equal(NOTICE_VERSION, '1.11');
   const before = {
     ...readBefore('1.10'),
     display: { ...readBefore('1.10').display, programmeLength: 'under_1_year' },
   };
   assert.deepEqual(whatToAsk(before), { firstTime: false, acknowledge: true, details: false, programme: false, items: [] });
   const done = applyChanges(before, { acknowledge: true }, T2);
-  assert.deepEqual(done.noticeRead, { version: '1.11', at: T2 });
+  assert.deepEqual(done.noticeRead, { version: NOTICE_VERSION, at: T2 });
   assert.deepEqual(whatToAsk(done), { firstTime: false, acknowledge: false, details: false, programme: false, items: [] });
   // Versions compare as numbers: "1.11" is newer than "1.10" and "1.9".
   assert.equal(whatToAsk({ ...done, noticeRead: { version: '1.10', at: T1 } }).acknowledge, true);
@@ -264,6 +263,28 @@ test('v1.11 added Jastip Market (sections 3, 5 and 6; the contact consent is ask
   assert.equal(done.phone, before.phone);
   assert.deepEqual(done.display, before.display);
   assert.ok(!('requests' in done));
+});
+
+test('v1.12 added alumni sign-up (B1 and section 4, no new choice): a v1.11 reader is asked the acknowledgement, nothing else', () => {
+  assert.equal(NOTICE_VERSION, '1.12');
+  // A member whose graduation month is already over too: "Status Anda" is
+  // only in the first pendataan, nobody fills it in again.
+  for (const expectedGraduation of [readBefore('1.11').display.expectedGraduation, '2026-01']) {
+    const before = {
+      ...readBefore('1.11'),
+      display: { ...readBefore('1.11').display, expectedGraduation, programmeLength: 'under_1_year' },
+    };
+    assert.deepEqual(whatToAsk(before), { firstTime: false, acknowledge: true, details: false, programme: false, items: [] });
+    const done = applyChanges(before, { acknowledge: true }, T2);
+    assert.deepEqual(done.noticeRead, { version: '1.12', at: T2 });
+    assert.deepEqual(whatToAsk(done), { firstTime: false, acknowledge: false, details: false, programme: false, items: [] });
+    assert.equal(whatToAsk({ ...done, noticeRead: { version: '1.11', at: T1 } }).acknowledge, true);
+    // No consent box: earlier answers keep their own version and time.
+    assert.deepEqual(done.consents, before.consents);
+    assert.equal(done.phone, before.phone);
+    assert.deepEqual(done.display, before.display);
+    assert.ok(!('requests' in done));
+  }
 });
 
 test('v1.2 widened the phone purpose: a yes from v1.0 is asked again, a no is not', () => {

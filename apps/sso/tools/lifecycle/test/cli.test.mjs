@@ -230,3 +230,92 @@ test('IT change log: rows older than 1 year deleted on apply; skipped before sql
   assert.match(applied.out, /Neon saved: .*corrections cleaned 0, changes purged 3\./);
   assert.equal(applied.neon.state.oldChanges, 0);
 });
+
+/** Students of every kind; TODAY is in December 2026. */
+function graduates() {
+  const student = (id, roleNames = ['student'], customData = {}) => account(id, { roleNames, primaryEmail: `${id}@tcd.ie`, customData });
+  const row = (user_id, fields) => ({
+    user_id, source: 'self_signup', verified: true, eligible: true, membership_type: 'biasa', university: 'Trinity College Dublin', study_level: 'master',
+    expected_graduation: '2026-11', programme_length: '1_year_or_more', status: 'active', status_override: false, ireland_due: false, ...fields,
+  });
+  const logto = new FakeLogto([
+    student('fakeuser-over'),
+    student('fakeuser-imported'),
+    student('fakeuser-board', ['student', 'board']),
+    student('fakeuser-it', ['it', 'student']),
+    student('fakeuser-now'),
+    student('fakeuser-override'),
+    student('fakeuser-later', ['student'], { requests: { expectedGraduation: { value: '2027-06', at: AT } } }),
+  ]);
+  const neon = new FakeNeon({
+    members: [
+      row('fakeuser-over'), row('fakeuser-imported', { source: 'imported' }), row('fakeuser-board'), row('fakeuser-it'),
+      row('fakeuser-now', { expected_graduation: '2026-12' }), row('fakeuser-override', { status_override: true }), row('fakeuser-later'),
+    ],
+  });
+  return { logto, neon, roles: () => Object.fromEntries([...logto.users].map(([id, u]) => [id.replace('fakeuser-', ''), u.roleNames.join()])) };
+}
+const APPLY = { PPI_LIFECYCLE_MODE: 'apply' };
+const AFTER = {
+  over: 'alumni', imported: 'alumni', board: 'board,alumni', it: 'it,alumni', now: 'student', override: 'student', later: 'student',
+};
+
+test('student to alumni: the dry run prints the number only; apply changes and logs each once', async () => {
+  const { logto, neon, roles } = graduates();
+  const before = roles();
+  const dry = await run({ logto, neon });
+  assert.equal(dry.code, 0, dry.out);
+  assert.match(dry.out, /^Role\n +Student to alumni \(graduation month over\): +4$/m);
+  assert.deepEqual(logto.writes, []);
+  assert.deepEqual(roles(), before);
+  assert.deepEqual(neon.state.log, []);
+
+  const first = await run({ logto, neon, env: APPLY });
+  assert.equal(first.code, 0, first.out);
+  assert.match(first.out, /^Student to alumni: 4 changed\.$/m);
+  assert.deepEqual(roles(), AFTER);
+  assert.deepEqual(neon.state.log.map((l) => [l.actor_id, l.user_id]), ['over', 'imported', 'board', 'it'].map((id) => ['sistem', `fakeuser-${id}`]));
+
+  const again = await run({ logto, neon, env: APPLY });
+  assert.equal(again.code, 0, again.out);
+  assert.match(again.out, /graduation month over\): +0$/m);
+  assert.equal(neon.state.log.length, 4);
+});
+
+test('student to alumni: before the new SQL nothing is changed, and the run says so', async () => {
+  const { logto, neon, roles } = graduates();
+  neon.alumniReady = false;
+  const before = roles();
+  const { code, out } = await run({ logto, neon, env: APPLY });
+  assert.equal(code, 0, out);
+  assert.match(out, /graduation month over\): +4, not set up yet \(sql\/it-panel\.sql, then sql\/lifecycle-role\.sql\)/);
+  assert.match(out, /Student to alumni: not set up yet .*No role was changed\./);
+  assert.deepEqual(roles(), before);
+});
+
+test('student to alumni: a stopped run fails, and the next one finishes without a second log row', async () => {
+  for (const failLog of ['before', 'after']) {
+    const { logto, neon, roles } = graduates();
+    neon.failLog = failLog;
+    const stopped = await run({ logto, neon, env: APPLY });
+    assert.equal(stopped.code, 1, stopped.out);
+    // The log cannot be written: stops at the first account.
+    assert.match(stopped.out, /Student to alumni: 0 changed; 4 left for the next run\./);
+    assert.equal(logto.writes.filter((w) => w === 'addRole').length, 1);
+    neon.failLog = null;
+    const next = await run({ logto, neon, env: APPLY });
+    assert.equal(next.code, 0, next.out);
+    assert.deepEqual(roles(), AFTER);
+    assert.equal(neon.state.log.length, 4, failLog);
+  }
+  const { logto, neon, roles } = graduates();
+  logto.failOn = 'removeRole';
+  const stopped = await run({ logto, neon, env: APPLY });
+  assert.equal(stopped.code, 1, stopped.out);
+  assert.equal(roles().over, 'student,alumni');
+  logto.failOn = null;
+  const next = await run({ logto, neon, env: APPLY });
+  assert.equal(next.code, 0, next.out);
+  assert.deepEqual(roles(), AFTER);
+  assert.equal(neon.state.log.length, 4);
+});

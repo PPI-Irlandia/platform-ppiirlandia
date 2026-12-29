@@ -13,7 +13,7 @@ Controller: PPI Irlandia. Contact for data questions: ppi.irlandia@ppi.id
 
 Member data model and lawful basis: [member-data.md](../../sso/docs/member-data.md)
 (this service follows it; it has no data model of its own).
-Wording shown to members: [privacy notice v1.11](../../sso/docs/privacy-notice/v1.11.md),
+Wording shown to members: [privacy notice v1.12](../../sso/docs/privacy-notice/v1.12.md),
 parts B1, B3, C, D and E, word for word (guardrail MEM-01).
 
 ## Personal data held by this service: none
@@ -127,6 +127,7 @@ pages' Content-Security-Policy allows only this site and
 | `localStorage` `ppi-platform:scopes` | The permission names asked for at sign-in (no personal data) | Sign-out |
 | `localStorage` `ppi-akun:scopes` | The scope names the account pages asked for at sign-in (no personal data) | Sign-out or "Tidak sekarang" |
 | `localStorage` `ppi-akun:notice` | `<member ID>:<notice version>` once the member has read this version, so the dashboard skips the pendataan form on later visits | Sign-out or "Tidak sekarang" |
+| `localStorage` `ppi-akun:status` | `<member ID>:student` or `<member ID>:alumni`, from the graduation month the member saved, so the dashboard's waiting message names the right proof (student card or LoA, or ijazah or transcript). Wording only: it opens nothing, and the dashboard still gets roles only (MEM-06) | Sign-out or "Tidak sekarang" |
 | `localStorage` `ppi:infobar` | `1` after "Mengerti" on the information bar (no personal data) | The member clears browser data |
 | `localStorage` `ppi:theme` | `light` or `dark` after the member presses the theme button ("Mode gelap" / "Mode terang", `assets/ui/theme.js`). Not personal data; stays on the device, never sent (MEM-04, privacy notice section 9). Without it the pages follow the device setting | The member clears browser data |
 

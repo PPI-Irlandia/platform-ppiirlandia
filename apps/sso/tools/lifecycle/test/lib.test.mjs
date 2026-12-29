@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import {
-  LifecycleError, Logto, Neon, addMonths, applySql, fixCustomData, isMonth, jsonLiteral, parseCounts, pgEnv, plan,
-  readMemberData, runPsql, SNAPSHOT_SQL, sameStudyParts,
+  LifecycleError, Logto, Neon, addMonths, alumniCheckSql, applySql, changeToAlumni, fixCustomData, isMonth, jsonLiteral, parseCounts, pgEnv, plan,
+  logAlumniSql, readMemberData, runPsql, SNAPSHOT_SQL, sameStudyParts,
 } from '../lib.mjs';
-import { FAKE_INSTITUTIONS, TODAY, account, daysAgo } from './fakes.mjs';
+import { FAKE_INSTITUTIONS, FakeLogto, FakeNeon, TODAY, account, daysAgo } from './fakes.mjs';
 
 const OFFICIAL = new Set(FAKE_INSTITUTIONS.institutions.map((i) => i.name));
 const AT = '2026-12-20T10:00:00.000Z';
@@ -304,6 +304,181 @@ test('plan: a consent is recorded when new or changed, not again; phone without 
   assert.equal(p.counts.optionalRemoved, 1);
 });
 
+// The kinds after the plan's email changes: [email, kind, verified].
+function emailsAfter(neonEmails, user) {
+  const p = planOf([user], { members: [member(user.id)], emails: neonEmails.map((e) => ({ user_id: user.id, ...e })) });
+  const gone = new Set(p.neon.deleteEmails.map((e) => e.email));
+  const verified = new Set(p.neon.verifyEmails.map((e) => e.email));
+  const rows = [...neonEmails.filter((e) => !gone.has(e.email)), ...p.neon.addEmails];
+  assert.equal(new Set(rows.map((e) => e.kind)).size, rows.length, 'one row per kind');
+  assert.equal(new Set(rows.map((e) => e.email)).size, rows.length, 'one row per address');
+  return rows.map((e) => [e.email, e.kind, e.verified || verified.has(e.email)]).sort((a, b) => (a[1] < b[1] ? -1 : 1));
+}
+
+test('plan: a personal sign-in email is recorded as personal, never as campus', () => {
+  const alumni = (primaryEmail, address) => account('fakeuser-1', {
+    roleNames: ['alumni'], primaryEmail, customData: address ? { alternativeEmail: { address, at: AT } } : {},
+  });
+  const A = 'fake-ppi-test-60@example.com';
+  const B = 'fake-ppi-test-61@example.com';
+  const CAMPUS = 'fake-ppi-test-62@tcd.ie';
+  // New alumni, then with an alternative email; a second run changes nothing.
+  assert.deepEqual(emailsAfter([], alumni(A)), [[A, 'personal', true]]);
+  const both = [[B, 'alternative', false], [A, 'personal', true]];
+  assert.deepEqual(emailsAfter([], alumni(A, B)), both);
+  const rows = both.map(([email, kind, verified]) => ({ email, kind, verified }));
+  const again = planOf([alumni(A, B)], { members: [member('fakeuser-1')], emails: rows.map((e) => ({ user_id: 'fakeuser-1', ...e })) });
+  assert.deepEqual([again.neon.addEmails, again.neon.deleteEmails, again.neon.verifyEmails], [[], [], []]);
+  assert.equal(again.fixes.some((f) => f.want.campusEmail), false, 'not copied to the page as campus email either');
+  // They sign in with B now and keep A as the other one: the two change places.
+  assert.deepEqual(emailsAfter(rows, alumni(B, A)), [[A, 'alternative', true], [B, 'personal', true]]);
+  // The page could not save A as the other one (B is still named there).
+  assert.deepEqual(emailsAfter(rows, alumni(B, B)), [[B, 'personal', true]]);
+  // A university address that signs in is a campus email, as before.
+  assert.deepEqual(emailsAfter([], alumni(CAMPUS, A)), [[A, 'alternative', false], [CAMPUS, 'campus', true]]);
+  assert.deepEqual(emailsAfter([{ email: A, kind: 'personal', verified: true }], alumni(CAMPUS, A)), [[A, 'alternative', true], [CAMPUS, 'campus', true]]);
+  // Imported or older accounts: a recorded campus row is never changed, also
+  // when it is a personal address, and the other one can sign in.
+  const old = [{ email: A, kind: 'campus', verified: true }];
+  assert.deepEqual(emailsAfter(old, alumni(A)), [[A, 'campus', true]]);
+  assert.deepEqual(emailsAfter(old, alumni(B, B)), [[B, 'alternative', true], [A, 'campus', true]]);
+});
+
+test('plan: student to alumni once the graduation month is over, and only then', () => {
+  const list = (u = {}, row = {}, neon = {}) => {
+    const p = planOf([account('fakeuser-1', { roleNames: ['student'], ...u })], {
+      members: [member('fakeuser-1', { expected_graduation: '2026-11', ...row })], ...neon,
+    });
+    assert.equal(p.counts.studentToAlumni, p.toAlumni.length);
+    return p.toAlumni;
+  };
+  const yes = [{ userId: 'fakeuser-1', graduation: '2026-11' }];
+  assert.deepEqual(list(), yes);
+  // The graduation month is now (TODAY is in December 2026): not yet.
+  assert.deepEqual(list({}, { expected_graduation: '2026-12' }), []);
+  assert.deepEqual(list({}, { expected_graduation: '2027-01' }), []);
+  assert.deepEqual(list({}, { expected_graduation: null }), []);
+  // Imported accounts too.
+  assert.deepEqual(list({}, { source: 'imported' }), yes);
+  // IT took over (Atur manual), not verified, or being deleted.
+  assert.deepEqual(list({}, { status_override: true }), []);
+  assert.deepEqual(list({ roleNames: [] }, { verified: false }), []);
+  // Already alumni, or only another role.
+  for (const roleNames of [['alumni'], ['board'], ['it'], ['alumni-network']]) assert.deepEqual(list({ roleNames }), []);
+  // Another role next to student does not stop it.
+  for (const other of ['board', 'it', 'alumni-network', 'alumni']) assert.deepEqual(list({ roleNames: ['student', other] }), yes);
+  // A later graduation that waits for IT, recorded or new in this run.
+  const waits = { user_id: 'fakeuser-1', field: 'expected_graduation', proposed: '2027-06', decided_at: null, accepted: null };
+  assert.deepEqual(list({}, {}, { corrections: [waits] }), []);
+  const asks = { customData: { requests: { expectedGraduation: { value: '2027-06', at: AT } } } };
+  const p = planOf([account('fakeuser-1', { roleNames: ['student'], ...asks })], { members: [member('fakeuser-1', { expected_graduation: '2026-11' })] });
+  assert.equal(p.neon.corrections.length, 1);
+  assert.deepEqual(p.toAlumni, []);
+  // Refused by IT, or another field waiting: goes on.
+  assert.deepEqual(list({}, {}, { corrections: [{ ...waits, decided_at: AT, accepted: false }] }), yes);
+  assert.deepEqual(list({}, {}, { corrections: [{ ...waits, field: 'university', proposed: 'Trinity College Dublin' }] }), yes);
+});
+
+/** One student whose graduation month is over. */
+function graduate(roleNames = ['student'], fields = {}, neon = {}) {
+  const logto = new FakeLogto([account('fakeuser-1', { roleNames })]);
+  const db = new FakeNeon({ members: [member('fakeuser-1', { expected_graduation: '2026-11', ...fields })], ...neon });
+  const change = () => changeToAlumni({ userId: 'fakeuser-1', graduation: '2026-11' }, { logto, neon: db, today: TODAY });
+  return { logto, db, change, roles: () => logto.users.get('fakeuser-1').roleNames };
+}
+const LOG_ROW = { actor_id: 'sistem', user_id: 'fakeuser-1', old_value: 'student', new_value: 'alumni' };
+
+test('changeToAlumni: alumni first, then the log row, then student goes; other roles stay', async () => {
+  for (const others of [[], ['board'], ['it'], ['alumni-network', 'board', 'it']]) {
+    const g = graduate(['student', ...others]);
+    assert.equal(await g.change(), 'changed');
+    assert.deepEqual(g.roles(), [...others, 'alumni']);
+    assert.deepEqual(g.logto.writes, ['addRole', 'removeRole']);
+    assert.deepEqual(g.db.state.log, [LOG_ROW]);
+    assert.equal(await g.change(), 'skipped', 'not a student any more');
+    assert.equal(g.db.state.log.length, 1);
+  }
+});
+
+test('changeToAlumni: stopped anywhere, the next run finishes it with one log row', async () => {
+  const stops = {
+    'giving alumni': [(g) => { g.logto.failOn = 'addRole'; }, ['student'], 0],
+    'before the log row is saved': [(g) => { g.db.failLog = 'before'; }, ['student', 'alumni'], 0],
+    'log row saved, answer lost': [(g) => { g.db.failLog = 'after'; }, ['student', 'alumni'], 1],
+    'taking student away': [(g) => { g.logto.failOn = 'removeRole'; }, ['student', 'alumni'], 1],
+  };
+  for (const [name, [stop, roles, rows]] of Object.entries(stops)) {
+    const g = graduate(['student', 'board']);
+    stop(g);
+    await assert.rejects(g.change(), LifecycleError, name);
+    assert.deepEqual(g.roles().filter((r) => r !== 'board'), roles, name);
+    assert.equal(g.db.state.log.length, rows, name);
+    g.logto.failOn = null;
+    g.db.failLog = null;
+    // The next run still plans it.
+    const p = planOf([...g.logto.users.values()], { members: g.db.state.members });
+    assert.equal(p.toAlumni.length, 1, name);
+    assert.equal(await g.change(), 'changed', name);
+    assert.deepEqual(g.roles(), ['board', 'alumni'], name);
+    assert.deepEqual(g.db.state.log, [LOG_ROW], name);
+  }
+});
+
+test('changeToAlumni: a new row when IT made them student again in between', async () => {
+  const log = [LOG_ROW, { ...LOG_ROW, actor_id: 'fake-it-lead', old_value: 'alumni', new_value: 'student' }];
+  const g = graduate(['student'], {}, { log: structuredClone(log) });
+  assert.equal(await g.change(), 'changed');
+  assert.deepEqual(g.db.state.log, [...log, LOG_ROW]);
+  // Only student, and the last row already says alumni (IT put student back
+  // in the Logto console): that is a new change too.
+  const c = graduate(['student'], {}, { log: [LOG_ROW] });
+  assert.equal(await c.change(), 'changed');
+  assert.equal(c.db.state.log.length, 2);
+});
+
+test('changeToAlumni: what changed since the job read the account stops it', async () => {
+  const kept = async (g, name) => {
+    assert.equal(await g.change(), 'skipped', name);
+    assert.deepEqual(g.roles(), ['student'], name);
+    assert.deepEqual(g.db.state.log, [], name);
+  };
+  await kept(graduate(['student'], { status_override: true }), 'IT set the type by hand');
+  await kept(graduate(['student'], { expected_graduation: '2027-06' }), 'IT accepted a later month');
+  await kept(graduate(['student'], {}, { corrections: [{ user_id: 'fakeuser-1', field: 'expected_graduation', proposed: '2027-06', decided_at: null }] }), 'waits for IT');
+  for (const customData of [{ requests: { expectedGraduation: { value: '2027-06', at: AT } } }, { display: { expectedGraduation: '2027-06', at: AT } }]) {
+    const g = graduate();
+    g.logto.beforeRead = (u) => { u.customData = customData; };
+    await kept(g, 'the member just asked for a later month');
+  }
+  // IT decides in the very moment between giving alumni and the log row.
+  const g = graduate();
+  const add = g.logto.addRole.bind(g.logto);
+  g.logto.addRole = async (...a) => { await add(...a); g.db.state.members[0].status_override = true; };
+  await kept(g, 'taken back');
+  assert.deepEqual(g.logto.writes, ['addRole', 'removeRole']);
+  // Logto said yes but the role is not there: student stays.
+  const lost = graduate();
+  lost.logto.addRole = async () => {};
+  await assert.rejects(lost.change(), /alumni role is missing after it was given; student was kept/);
+  assert.deepEqual(lost.roles(), ['student']);
+  assert.deepEqual(lost.db.state.log, []);
+});
+
+test('changeToAlumni in SQL: never names actor_id, values only as data, needs a clear answer', async () => {
+  for (const sql of [alumniCheckSql("fake'user", '2026-11'), logAlumniSql("fake'user", '2026-11')]) {
+    assert.ok(!sql.includes('actor_id'));
+    assert.match(sql, /(\$ppi[0-9a-f]+\$)\{"user_id":"fake'user","graduation":"2026-11"\}\1::jsonb/);
+    for (const rule of [/m\.verified_at is not null/, /m\.status = 'active'/, /not m\.status_override/, /c\.decided_at is null/]) assert.match(sql, rule);
+  }
+  const n = (out) => new Neon({}, { run: async () => out });
+  assert.deepEqual(await n('{"due" : true, "logged" : false}\n').alumniCheck('fakeuser-1', '2026-11'), { due: true, logged: false });
+  await assert.rejects(n('{"due" : null}\n').alumniCheck('fakeuser-1', '2026-11'), /unexpected answer/);
+  await assert.rejects(n('').alumniCheck('fakeuser-1', '2026-11'), /unexpected answer/);
+  assert.equal(await n('alumni_logged=1\n').logAlumni('fakeuser-1', '2026-11'), true);
+  assert.equal(await n('alumni_logged=0\n').logAlumni('fakeuser-1', '2026-11'), false);
+  await assert.rejects(n('').logAlumni('fakeuser-1', '2026-11'), /unexpected answer/);
+});
+
 test('statistics rows come in a random order', () => {
   const users = Array.from({ length: 12 }, (_, i) => account(`fakeuser-${i}`, {
     createdAt: daysAgo(100),
@@ -447,6 +622,34 @@ test('Logto: customData is written through PATCH /users/:id (replaces), never /c
   assert.equal(await logto.setCustomData('fakeuser-1', { schema: 1 }), undefined);
   assert.deepEqual(sent, { customData: { schema: 1 } });
   assert.ok(!seen.some((s) => s.includes('custom-data')));
+});
+
+test('Logto: roles are added and removed one by one; only student and alumni', async () => {
+  let sent;
+  const { fetchImpl, seen } = fakeFetch({
+    'POST /oidc/token': () => [200, { access_token: 'fake-token' }],
+    'GET /api/users': () => [200, []],
+    'GET /api/roles': () => [200, ['student', 'alumni', 'it'].map((name, i) => ({ id: `r${i}`, name, type: 'User' }))],
+    'GET /api/roles/r0/users': () => [200, []],
+    'GET /api/roles/r1/users': () => [200, []],
+    'GET /api/roles/r2/users': () => [200, []],
+    'POST /api/users/fakeuser-1/roles': (u, init) => { sent = JSON.parse(init.body); return [201, { roleIds: ['r1'], addedRoleIds: ['r1'] }]; },
+    'DELETE /api/users/fakeuser-1/roles/r0': () => [204],
+  });
+  const logto = new Logto('https://sso.example.test', { fetchImpl });
+  await logto.signIn('fake-app', 'fake-secret');
+  await assert.rejects(logto.addRole('fakeuser-1', 'alumni'), /role "alumni" does not exist/);
+  await logto.readAccounts();
+  await logto.addRole('fakeuser-1', 'alumni');
+  assert.deepEqual(sent, { roleIds: ['r1'] });
+  await logto.removeRole('fakeuser-1', 'student');
+  await logto.removeRole('fakeuser-gone', 'student');
+  const before = seen.length;
+  for (const name of ['it', 'board', 'alumni-network']) {
+    await assert.rejects(logto.addRole('fakeuser-1', name), /only the roles student and alumni/);
+    await assert.rejects(logto.removeRole('fakeuser-1', name), /only the roles student and alumni/);
+  }
+  assert.equal(seen.length, before, 'refused before Logto is asked');
 });
 
 test('Logto: errors name the route and code, never the user ID; a gone account is no error', async () => {

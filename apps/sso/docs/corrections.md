@@ -31,7 +31,9 @@ values (:'actor', :'member', 'accept_correction', 'study_level', 'bachelor', 'ma
 ```
 
 - `actor_id`: the IT lead's **Logto user ID** (Logto console > Users), not a
-  name or email.
+  name or email. **Never leave it out:** the database would then write
+  `sistem`, which means the lifecycle job (student to alumni, MEM-16), and
+  refuse the row.
 - `action`: `approve_signup`, `set_role`, `set_membership_type`,
   `set_automatic`, `accept_correction` or `refuse_correction`.
 - `field`: `role`, `membership_type`, `university`, `study_level`,

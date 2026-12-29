@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { correctionValue, isUniversityEmail, linkReason, managedRole, MAX_CHANGES, PanelError } from '../../server/panel.js';
+import { correctionValue, isUniversityEmail, linkReason, managedRole, MAX_CHANGES, PanelError, signupStatus, SYSTEM_ACTOR } from '../../server/panel.js';
 import { setup, token } from './fakes.js';
 
 const ME = 'itadmin00001';
@@ -64,6 +64,36 @@ describe('lists', () => {
     const list = await panel.pending();
     assert.deepEqual(list.map((p) => [p.userId, p.outsideList]), [['newbie000001', false], ['newbie000002', true]]);
     assert.equal(list[0].deadline, '2027-03-02T00:00:00.000Z');
+  });
+
+  test('waiting sign-ups: Mahasiswa or Alumni from the graduation month, no flag for alumni', async () => {
+    const { panel, logto, store } = setup({ today: () => new Date('2026-12-29T12:00:00Z') });
+    const cases = [
+      // id, email, month, status, flagged
+      ['newbie000001', 'fake.one@tcd.ie', '2027-09', 'student', false],
+      ['newbie000002', 'fake.two@example.com', '2027-09', 'student', true],
+      ['newbie000003', 'fake.three@example.com', '2025-06', 'alumni', false],
+      ['newbie000004', 'fake.four@tcd.ie', '2026-11', 'alumni', false],
+      // The graduation month itself: the email decides, the flag stays.
+      ['newbie000005', 'fake.five@tcd.ie', '2026-12', 'student', false],
+      ['newbie000006', 'fake.six@example.com', '2026-12', 'alumni', true],
+      // No form saved yet.
+      ['newbie000007', 'fake.seven@example.com', null, null, true],
+    ];
+    for (const [id, email, expectedGraduation] of cases) {
+      logto.add(id, { email });
+      store.member(id, { expectedGraduation });
+    }
+    const list = await panel.pending();
+    assert.deepEqual(list.map((p) => [p.userId, p.email, p.status, p.outsideList]), cases.map(([id, email, , status, flag]) => [id, email, status, flag]));
+    assert.ok(list.every((p) => !('expectedGraduation' in p)), 'the month itself is not sent');
+  });
+
+  test('signupStatus: only a real month', () => {
+    const today = new Date('2026-01-01T00:00:00Z');
+    assert.equal(signupStatus('2025-12', true, today), 'alumni');
+    assert.equal(signupStatus('2026-02', false, today), 'student');
+    for (const month of [null, undefined, '', '2026', '2026-13', 202601]) assert.equal(signupStatus(month, true, today), null, String(month));
   });
 
   test('members: search by name or email, no phone, county or customData', async () => {
@@ -333,6 +363,18 @@ describe('change log', () => {
     assert.equal(row.actor, 'Fake IT Admin');
     assert.equal(row.member, null);
     await refused(panel.changes({ userId: "x' or 1=1" }), 400, 'bad_request');
+  });
+
+  test('a change by the daily job shows as "sistem" and can be filtered', async () => {
+    const { panel, logto, store } = setup();
+    logto.add('member000001', { name: 'Fake Budi', roles: ['alumni'] });
+    store.tables.changes.push(
+      { id: 1, at: 'x', actorId: SYSTEM_ACTOR, userId: 'member000001', action: 'set_role', field: 'role', oldValue: 'student', newValue: 'alumni' },
+      { id: 2, at: 'x', actorId: ME, userId: 'member000001', action: 'set_role', field: 'role', oldValue: 'alumni', newValue: 'student' },
+      { id: 3, at: 'x', actorId: 'deleted00001', userId: 'member000001', action: 'set_role', field: 'role', oldValue: 'student', newValue: 'alumni' },
+    );
+    assert.deepEqual((await panel.changes()).map((r) => [r.id, r.actor, r.member]), [[3, null, 'Fake Budi'], [2, 'Fake IT Admin', 'Fake Budi'], [1, 'sistem', 'Fake Budi']]);
+    assert.deepEqual((await panel.changes({ actorId: SYSTEM_ACTOR })).map((r) => r.id), [1]);
   });
 });
 

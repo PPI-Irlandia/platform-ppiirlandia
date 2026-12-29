@@ -40,6 +40,11 @@
   - `GHSA-6746-99mh-37fc` (high): axios 1.20.0 (fixed in 1.21.0).
   - **Reason:** Logto does not parse untrusted HTML or feeds with domutils; the axios issue needs a prior prototype pollution in the same process to be used.
   - **Weekly check:** the same weekly routine also looks for a Logto release with domutils 4.1.0 and axios 1.21.0 or later. When one ships, update the image and remove these rules.
+- **Extended:** 2026-12-29, two high-severity findings published on 2026-12-28, same image and expiry (2027-01-15), approved by adityaldy in #platform:
+  - `GHSA-9qhm-wq3j-j774` (`CVE-2026-159117`) and `GHSA-q5xr-2c22-5qfr` (`CVE-2026-161164`): node-forge 1.4.3. Version 1.5.0 fixes both.
+  - **Reason:** Logto uses node-forge only to create the certificate of a SAML app. Our config has no SAML app, and the admin session checked on 2026-12-29 that production has none.
+  - **Condition:** no SAML app is added to Logto while this exception is in use.
+  - **Weekly check:** the same weekly routine also looks for a Logto release with node-forge 1.5.0 or later. When one ships, update the image and remove these rules.
 
 ### GDPR-07: Logto activity log in the database
 - **What:** Logto's activity log (table `logs` in the SSO database, not Cloud Logging) stores the IP address, browser (user agent) and email address for sign-ins and email code requests.

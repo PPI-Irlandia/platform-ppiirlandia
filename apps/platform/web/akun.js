@@ -22,6 +22,9 @@
 //                                           Logto (web/signin.js)
 //   localStorage   ppi-akun:scopes          the scopes asked for at sign-in
 //   localStorage   ppi-akun:notice          "<member ID>:<version>" once read
+//   localStorage   ppi-akun:status          "<member ID>:student" or ":alumni",
+//                                           for the words of the dashboard's
+//                                           waiting message (E1)
 //   localStorage   ppi:infobar              "1" after "Mengerti"
 // customData, the codes and the verification IDs are only kept in memory
 // while the page is open.
@@ -35,12 +38,12 @@ import {
 } from './common.js';
 import {
   ACCOUNT_SCOPES_KEY, ACCOUNT_SIGNIN_KEY, COUNTIES, NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY,
-  PLATFORM_SIGNIN_KEY, PROGRAMME_LENGTHS, STUDY_LEVELS,
-  applyChanges, campusEmailOf, canSwitchSignIn, forgetApp, isCounty, isMonth, isProgrammeLength, isStudyLevel,
-  normalizeEmail, normalizeName, normalizePhone, readAlternativeEmail,
-  readChoices, readStudy, showGraduationReminder, whatToAsk,
+  PLATFORM_SIGNIN_KEY, PROGRAMME_LENGTHS, STATUSES, STATUS_KEY, STUDY_LEVELS,
+  applyChanges, campusEmailOf, canSwitchSignIn, emailsOf, forgetApp, isCounty, isMonth, isProgrammeLength, isStudyLevel,
+  normalizeEmail, normalizeName, normalizePhone,
+  readChoices, readStudy, showGraduationReminder, statusOf, statusProblem, whatToAsk,
 } from './notice.js';
-import { CAMPUS_TEXTS, campusField } from './campus.js';
+import { CAMPUS_TEXTS, campusField, isUniversityEmail } from './campus.js';
 
 const B1_PATH = '/akun/';
 const SETTINGS_PATH = '/akun/pengaturan';
@@ -52,11 +55,18 @@ const CALLBACK_PATH = '/akun/callback';
 const ACCOUNT_SCOPES = ['custom_data', 'email', 'roles'];
 
 const ERRORS = {
+  // Privacy notice v1.12, B1 ("Alumni in this form"), word for word.
+  status: 'Pilih status Anda.',
+  alumniMonth: 'Pilih bulan dan tahun lulus.',
+  studentPast: 'Bulan lulus sudah lewat. Pilih Alumni jika Anda sudah lulus.',
+  alumniFuture: 'Bulan lulus belum tiba. Pilih Mahasiswa aktif jika Anda belum lulus.',
+  alumniEnded: 'Keanggotaan alumni berlaku sampai 5 tahun setelah lulus (AD Pasal 18). Hubungi ppi.irlandia@ppi.id.',
+  altSameSignIn: 'Email alternatif harus berbeda dari email untuk masuk.',
   acknowledge: 'Centang kotak Pemberitahuan Privasi untuk melanjutkan.',
   name: 'Tulis nama lengkap Anda.',
   university: CAMPUS_TEXTS.error,
   studyLevel: 'Pilih jenjang studi Anda.',
-  expectedGraduation: 'Pilih bulan dan tahun perkiraan lulus.',
+  studentMonth: 'Pilih bulan dan tahun perkiraan lulus.',
   programmeLength: 'Pilih lama program studi Anda.',
   phone: 'Tulis nomor HP dalam format internasional, misalnya +353 87 000 0000.',
   county: 'Pilih county Anda.',
@@ -74,6 +84,11 @@ const ERRORS = {
   send: 'Kode belum terkirim. Coba lagi nanti.',
   save: 'Data belum tersimpan. Coba lagi nanti.',
 };
+
+// The words that change with the status and the campus email (notice v1.12,
+// B1 and D).
+const EMAIL_LABELS = { campus: 'Email kampus', other: 'Email' };
+const GRADUATION_LABELS = { student: 'Perkiraan lulus', alumni: 'Bulan dan tahun lulus' };
 
 const MONTH_NAMES = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus',
   'September', 'Oktober', 'November', 'Desember'];
@@ -215,13 +230,35 @@ function monthLabel(month) {
   return `${MONTH_NAMES[m - 1]} ${year}`;
 }
 
-/** The name, campus email and study details of a form, pre-filled from the
+/** The labels of the email and the graduation month: alumni read "Email" and
+ * "Bulan dan tahun lulus"; so does the email of an account without a campus
+ * email (notice v1.12, B1). */
+function showStatusLabels(form, status, campus) {
+  form.querySelector('[data-email-label]').textContent = campus !== null && status !== 'alumni'
+    ? EMAIL_LABELS.campus : EMAIL_LABELS.other;
+  form.querySelector('[data-graduation-label]').textContent = status === 'alumni'
+    ? GRADUATION_LABELS.alumni : GRADUATION_LABELS.student;
+}
+
+/** Notes that speak about the campus email, or the ones for an account
+ * without it. */
+function showCampusNotes(scope, campus) {
+  for (const note of scope.querySelectorAll('[data-with-campus]')) note.hidden = campus === null;
+  for (const note of scope.querySelectorAll('[data-without-campus]')) note.hidden = campus !== null;
+}
+
+/** The name, email and study details of a form, pre-filled from the
  * display copy (member-data.md section 1b). An open request shows the
- * requested value, with what applies now underneath. */
+ * requested value, with what applies now underneath. Returns the status the
+ * shown graduation month says ("student", "alumni" or null). */
 function fillDetails(form, prefix, { name, signInEmail, customData }) {
   const { display, requests } = readStudy(customData);
+  const { campus, first } = emailsOf(customData, signInEmail, isUniversityEmail);
+  const status = statusOf(requests.expectedGraduation ?? display.expectedGraduation, campus !== null);
   form.elements.fullname.value = name ?? '';
-  byId(`${prefix}-campus-email`).textContent = campusEmailOf(customData, signInEmail) ?? '';
+  byId(`${prefix}-campus-email`).textContent = first ?? '';
+  showStatusLabels(form, status, campus);
+  showCampusNotes(form, campus);
   campusOf(form).set(display.university);
   form.elements.level.value = requests.studyLevel ?? display.studyLevel ?? '';
   form.elements.graduation.value = requests.expectedGraduation ?? display.expectedGraduation ?? '';
@@ -236,6 +273,7 @@ function fillDetails(form, prefix, { name, signInEmail, customData }) {
       : '';
     note.hidden = !(field in requests);
   }
+  return status;
 }
 
 const campuses = new Map();
@@ -255,9 +293,14 @@ function readProgramme(form) {
   return { programmeLength };
 }
 
-/** The name and study details of a form, checked: {name, study} or
- * {error, field}. */
-function readDetails(form) {
+/** The name and study details of a form, checked in the order of the form:
+ * {name, study} or {error, field}. `status`: "Status Anda" (B1 only), which
+ * the graduation month must fit; `shownMonth`: the month before (see
+ * statusProblem()). */
+function readDetails(form, { status, shownMonth } = {}) {
+  if (status !== undefined && !STATUSES.includes(status)) {
+    return { error: ERRORS.status, field: form.querySelector('input[name="status"]') };
+  }
   const name = normalizeName(form.elements.fullname.value);
   if (!name) return { error: ERRORS.name, field: form.elements.fullname };
   // Only a name chosen from the list is saved. Left empty after "Kampus saya
@@ -271,7 +314,10 @@ function readDetails(form) {
   const studyLevel = form.elements.level.value;
   if (!isStudyLevel(studyLevel)) return { error: ERRORS.studyLevel, field: form.elements.level };
   const expectedGraduation = form.elements.graduation.value.trim();
-  if (!isMonth(expectedGraduation)) return { error: ERRORS.expectedGraduation, field: form.elements.graduation };
+  const problem = status === undefined
+    ? (isMonth(expectedGraduation) ? null : 'studentMonth')
+    : statusProblem(status, expectedGraduation, { shown: shownMonth });
+  if (problem) return { error: ERRORS[problem], field: form.elements.graduation };
   const programme = readProgramme(form);
   if (programme.error) return programme;
   return { name, study: { university, studyLevel, expectedGraduation, programmeLength: programme.programmeLength } };
@@ -286,7 +332,7 @@ function showVerification(scope, roles) {
 
 /** True when the member signs in with their alternative email. */
 function alternativeSignsIn({ customData, primaryEmail }) {
-  const alternative = readAlternativeEmail(customData);
+  const { alternative } = emailsOf(customData, primaryEmail, isUniversityEmail);
   return alternative !== null && normalizeEmail(primaryEmail) === alternative;
 }
 
@@ -407,6 +453,7 @@ function alternativeEmail(scope, api, onSessionEnded) {
   let saved = null;
   let confirmed = null;
   let others = [];
+  let sameError = ERRORS.altSame;
   let locked = false;
 
   const refresh = () => {
@@ -426,7 +473,7 @@ function alternativeEmail(scope, api, onSessionEnded) {
       return;
     }
     if (others.includes(address)) {
-      showError(error, ERRORS.altSame, input);
+      showError(error, sameError, input);
       return;
     }
     showError(error, '');
@@ -452,6 +499,7 @@ function alternativeEmail(scope, api, onSessionEnded) {
       saved = address;
       confirmed = address;
       others = [campusEmail, normalizeEmail(signInEmail)].filter((other) => other && other !== address);
+      sameError = campusEmail === null ? ERRORS.altSameSignIn : ERRORS.altSame;
       input.value = address ?? '';
       locked = address !== null && address === normalizeEmail(signInEmail);
       input.readOnly = locked;
@@ -468,9 +516,15 @@ function alternativeEmail(scope, api, onSessionEnded) {
   };
 }
 
-function rememberNotice(memberId) {
+/** Notes in this browser that the member read the notice, and whether the
+ * dashboard's waiting message (E1) speaks to a student or an alumni. */
+function rememberNotice({ id, customData, primaryEmail }) {
   try {
-    window.localStorage.setItem(NOTICE_KEY, `${memberId}:${NOTICE_VERSION}`);
+    const campus = campusEmailOf(customData, primaryEmail, isUniversityEmail);
+    const status = statusOf(readStudy(customData).display.expectedGraduation, campus !== null);
+    if (status) window.localStorage.setItem(STATUS_KEY, `${id}:${status}`);
+    else window.localStorage.removeItem(STATUS_KEY);
+    window.localStorage.setItem(NOTICE_KEY, `${id}:${NOTICE_VERSION}`);
   } catch {
     // storage blocked: the dashboard sends the member here again, which
     // finds the notice read and goes straight back
@@ -558,7 +612,7 @@ async function main() {
     for (const storage of [window.localStorage, window.sessionStorage]) {
       forgetApp(storage, config.appId);
     }
-    for (const key of [NOTICE_KEY, PLATFORM_SCOPES_KEY]) {
+    for (const key of [NOTICE_KEY, STATUS_KEY, PLATFORM_SCOPES_KEY]) {
       window.localStorage.removeItem(key);
     }
     window.sessionStorage.removeItem(PLATFORM_SIGNIN_KEY);
@@ -587,7 +641,7 @@ async function main() {
 
   const ask = whatToAsk(profile.customData);
   const needsScreen = ask.acknowledge || ask.programme || ask.items.length > 0;
-  if (!needsScreen) rememberNotice(profile.id);
+  if (!needsScreen) rememberNotice(profile);
   if (!needsScreen && page === B1_PATH) {
     window.location.replace('/');
     return;
@@ -615,25 +669,27 @@ async function main() {
   const showSettings = (current) => {
     profile = current;
     const { customData, primaryEmail } = current;
-    const campus = campusEmailOf(customData, primaryEmail);
-    const alternative = readAlternativeEmail(customData);
+    const { campus, first, alternative } = emailsOf(customData, primaryEmail, isUniversityEmail);
     fillDetails(settings, 'set', { name: current.name, signInEmail: primaryEmail, customData });
     settingsAlt.fill(alternative, campus, primaryEmail);
     const choices = readChoices(customData);
     for (const key of ['phone', 'county']) setChoice(settings, key, choices[key]);
     showVerification(byId('pengaturan'), roles);
 
-    // Switcher D: to the alternative email only once the campus email is
-    // verified (MEM-02); back to the campus email always.
+    // Switcher D: to the alternative email only once IT verified the account
+    // (MEM-02); back to the campus email always. Without a campus email the
+    // first address is the personal one that signs in now.
     const signIn = normalizeEmail(primaryEmail);
     const onAlternative = alternative !== null && signIn === alternative;
     switchBox.cancel();
-    switcher.hidden = !(canSwitchSignIn(customData, primaryEmail, roles) || (onAlternative && campus !== null));
-    switcher.querySelector('[data-email="campus"]').textContent = campus ?? '';
+    switcher.hidden = !(canSwitchSignIn(customData, primaryEmail, roles, isUniversityEmail) || (onAlternative && campus !== null));
+    switcher.querySelector('[data-email="campus"]').textContent = first ?? '';
     switcher.querySelector('[data-email="alternative"]').textContent = alternative ?? '';
+    switcher.querySelector('[data-email-kind]').textContent = campus !== null ? EMAIL_LABELS.campus : EMAIL_LABELS.other;
+    showCampusNotes(switcher, campus);
     switcher.elements.signin.value = onAlternative ? 'alternative' : 'campus';
     showSwitchWarning();
-    byId('reminder').hidden = !showGraduationReminder(customData, primaryEmail);
+    byId('reminder').hidden = !showGraduationReminder(customData, primaryEmail, isUniversityEmail);
     byId('b1').hidden = true;
     byId('pengaturan').hidden = false;
   };
@@ -643,12 +699,18 @@ async function main() {
   } else {
     // Pendataan form B1. On a later notice version: only what is new (MEM-01).
     byId('b1-name').textContent = profile.name || profile.username || 'Anggota PPI Irlandia';
-    fillDetails(b1, 'b1', { name: profile.name, signInEmail: profile.primaryEmail, customData: profile.customData });
-    b1Alt.fill(
-      readAlternativeEmail(profile.customData),
-      campusEmailOf(profile.customData, profile.primaryEmail),
-      profile.primaryEmail,
-    );
+    const { campus, alternative: shownAlternative } = emailsOf(profile.customData, profile.primaryEmail, isUniversityEmail);
+    // "Status Anda": what the known month says (imported members), else
+    // nothing ticked. A RadioNodeList: value '' ticks none.
+    b1.elements.status.value = fillDetails(b1, 'b1', {
+      name: profile.name, signInEmail: profile.primaryEmail, customData: profile.customData,
+    }) ?? '';
+    b1.querySelector('[data-status-choice]').addEventListener('change', () => {
+      showStatusLabels(b1, b1.elements.status.value, campus);
+      showError(byId('b1-error'), '');
+    });
+    const shownMonth = readStudy(profile.customData).display.expectedGraduation;
+    b1Alt.fill(shownAlternative, campus, profile.primaryEmail);
     showVerification(byId('b1'), roles);
     // A v1.2 to v1.4 reader: only the programme length (v1.5) of the
     // details, with the note on changes.
@@ -677,7 +739,7 @@ async function main() {
       let details = {};
       let alternative;
       if (ask.details) {
-        details = readDetails(b1);
+        details = readDetails(b1, { status: b1.elements.status.value, shownMonth });
         if (details.error) {
           showError(error, details.error, details.field);
           return;
@@ -720,7 +782,7 @@ async function main() {
           choices,
           ...(ask.details ? {
             study: details.study,
-            campusEmail: campusEmailOf(fresh.customData, fresh.primaryEmail) ?? undefined,
+            campusEmail: campusEmailOf(fresh.customData, fresh.primaryEmail, isUniversityEmail) ?? undefined,
             alternativeEmail: alternative,
           } : {}),
           ...(!ask.details && ask.programme ? { study: details.study } : {}),
@@ -731,7 +793,7 @@ async function main() {
         });
         const left = whatToAsk(saved.customData);
         if (left.acknowledge || left.programme || left.items.length > 0) throw new Unavailable();
-        rememberNotice(saved.id);
+        rememberNotice(saved);
         if (page === SETTINGS_PATH) {
           showSettings(saved);
         } else {
@@ -787,7 +849,7 @@ async function main() {
       const customData = applyChanges(fresh.customData, {
         choices,
         study: details.study,
-        campusEmail: campusEmailOf(fresh.customData, fresh.primaryEmail) ?? undefined,
+        campusEmail: campusEmailOf(fresh.customData, fresh.primaryEmail, isUniversityEmail) ?? undefined,
         alternativeEmail: alternative,
       }, new Date().toISOString());
       const result = await api.save({
@@ -795,6 +857,7 @@ async function main() {
         ...(details.name !== fresh.name ? { name: details.name } : {}),
       });
       setStatus('');
+      rememberNotice(result);
       showSettings(result);
       saved.hidden = false;
       saved.scrollIntoView({ block: 'nearest' });
@@ -819,14 +882,13 @@ async function main() {
     done.hidden = true;
     showError(error, '');
     const { customData, primaryEmail } = profile;
-    const campus = campusEmailOf(customData, primaryEmail);
-    const alternative = readAlternativeEmail(customData);
-    const target = switcher.elements.signin.value === 'alternative' ? alternative : campus;
+    const { campus, first, alternative } = emailsOf(customData, primaryEmail, isUniversityEmail);
+    const target = switcher.elements.signin.value === 'alternative' ? alternative : first;
     if (!target || target === normalizeEmail(primaryEmail)) {
       done.hidden = false;
       return;
     }
-    if (target === alternative && !canSwitchSignIn(customData, primaryEmail, roles)) {
+    if (target === alternative && !canSwitchSignIn(customData, primaryEmail, roles, isUniversityEmail)) {
       showError(error, ERRORS.altSignIn);
       return;
     }
@@ -852,7 +914,21 @@ async function main() {
         // 422: another account signs in with this address (Logto checks).
         throw refusal instanceof Refused && refusal.status === 422 ? new EmailInUse() : refusal;
       }
-      showSettings(await api.read());
+      let current = await api.read();
+      if (campus === null) {
+        // Two personal emails change places: the old sign-in email becomes
+        // the alternative one. If this save fails, the switch still counts;
+        // emailsOf() then shows no alternative email and the member can add
+        // it again.
+        const swapped = applyChanges(current.customData, { alternativeEmail: first }, new Date().toISOString());
+        const newCampus = campusEmailOf(swapped, current.primaryEmail, isUniversityEmail) ?? undefined;
+        try {
+          current = await api.save({ customData: applyChanges(swapped, { campusEmail: newCampus }, new Date().toISOString()) });
+        } catch (saveError) {
+          if (saveError instanceof SessionEnded) throw saveError;
+        }
+      }
+      showSettings(current);
       done.hidden = false;
     } catch (switchError) {
       if (switchError instanceof SessionEnded) {

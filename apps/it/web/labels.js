@@ -59,7 +59,7 @@ export const TABS = Object.freeze({
 });
 
 export const INTROS = Object.freeze({
-  pending: 'Akun yang mendaftar sendiri dan belum diverifikasi. Verifikasi dilakukan secara tatap muka atau video call: anggota menunjukkan kartu pelajar atau LoA. Jangan meminta, memfoto, atau menyimpan dokumen.',
+  pending: 'Akun yang mendaftar sendiri dan belum diverifikasi. Verifikasi dilakukan secara tatap muka atau video call: anggota menunjukkan kartu pelajar atau LoA, atau ijazah atau transkrip bagi alumni. Jangan meminta, memfoto, atau menyimpan dokumen.',
   corrections: 'Perubahan data studi yang memengaruhi jenis keanggotaan (AD Pasal 18) dan menunggu keputusan tim IT.',
   changes: 'Setiap perubahan melalui panel ini dicatat dan disimpan 1 tahun, lalu dihapus.',
   // #shortlink
@@ -78,7 +78,7 @@ export const EMPTY = Object.freeze({
 });
 
 export const COLUMNS = Object.freeze({
-  pending: ['Nama', 'Email', 'Mendaftar', 'Batas verifikasi'],
+  pending: ['Nama', 'Email', 'Status', 'Mendaftar', 'Batas verifikasi'],
   members: ['Nama', 'Email masuk', 'Peran', 'Universitas', 'Jenjang', 'Perkiraan lulus', 'Lama program studi', 'Jenis keanggotaan', 'Status'],
   corrections: ['Nama', 'Data', 'Sekarang', 'Diminta', 'Tanggal permintaan'],
   changes: ['Waktu', 'Oleh', 'Tindakan', 'Anggota', 'Data', 'Sebelumnya', 'Sesudahnya'],
@@ -127,6 +127,10 @@ export const HEADINGS = Object.freeze({
 });
 
 export const OUTSIDE_LIST = '⚠ Email di luar daftar universitas';
+/** What a waiting sign-up says they are (from the graduation month). */
+export const SIGNUP_STATUS_LABELS = Object.freeze({ student: 'Mahasiswa', alumni: 'Alumni' });
+/** "Oleh" for a change the daily job made; SYSTEM_ACTOR in server/panel.js. */
+export const SYSTEM_ACTOR = 'sistem';
 export const MANUAL_BADGE = 'Diatur manual';
 export const ALL = 'Semua';
 
@@ -231,6 +235,7 @@ export function rolesText(roles) {
 }
 
 export const typeLabel = (type) => (type ? TYPE_LABELS[type] ?? String(type) : NO_TYPE);
+export const signupStatusLabel = (status) => SIGNUP_STATUS_LABELS[status] ?? DASH;
 export const statusLabel = (status) => STATUS_LABELS[status] ?? String(status ?? DASH);
 export const levelLabel = (level) => (level ? LEVEL_LABELS[level] ?? String(level) : DASH);
 export const programmeLabel = (length) => (length ? PROGRAMME_LABELS[length] ?? String(length) : DASH);
@@ -255,7 +260,7 @@ export const bulkRoleText = (n) => `Ubah peran ${n} akun terpilih`;
 export const tabText = (name, count) => (typeof count === 'number' ? `${name} (${count})` : name);
 
 export function approveConfirm(n, role) {
-  return `Setujui ${n} akun sebagai ${roleLabel(role)}? Pastikan Anda sudah memeriksa kartu pelajar atau LoA setiap orang secara tatap muka atau video call.`;
+  return `Setujui ${n} akun sebagai ${roleLabel(role)}? Pastikan Anda sudah memeriksa kartu pelajar atau LoA (alumni: ijazah atau transkrip) setiap orang secara tatap muka atau video call.`;
 }
 
 // ----------------------------------------------------- short links (#shortlink)

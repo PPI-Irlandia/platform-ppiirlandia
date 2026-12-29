@@ -20,11 +20,11 @@ import LogtoClient from '@logto/browser';
 import {
   ACCEPT_CONFIRM, ALL, BUTTONS, COLUMNS, EMPTY, HEADINGS, INTROS, MANUAL_BADGE, MAX_CHANGES, MESSAGES, NAME_KIND_LABELS,
   NO_ASSIGNEE, NO_ORG_ASSIGNEE, NO_PAGE, NOT_APPLICABLE, OUTSIDE_LIST, PAGE_EXISTS, PANEL_ROLES, REASON_HELP,
-  REFUSE_CONFIRM, TABS, TYPE_LABELS,
+  REFUSE_CONFIRM, SYSTEM_ACTOR, TABS, TYPE_LABELS,
   actionLabel, approveConfirm, assignConfirm, assigneeHeading, bulkRoleText, clicksText, disableConfirm, enableConfirm,
   failureText, fieldLabel, formatDate, formatDateTime, formatMonth, hideConfirm, levelLabel, linkLogText,
   linkStatusText, nameOk, pageKindLabel, pageStatusText, personText, programmeLabel, reasonOk, reserveConfirm,
-  resultText, roleLabel, rolesText, selectedText, shortLink, statusLabel, tabText, treeLogText, treePage, typeLabel,
+  resultText, roleLabel, rolesText, selectedText, shortLink, signupStatusLabel, statusLabel, tabText, treeLogText, treePage, typeLabel,
   unhideConfirm, unreserveConfirm, valueText,
 } from './labels.js';
 import { clientConfig, createSignIn, sessionEnded, signInUnavailable } from './signin.js';
@@ -351,6 +351,7 @@ function renderPending() {
     checkbox(sel, p.userId, nameOf(p), p.userId === state.me?.id),
     h('td', {}, p.name ?? '—'),
     h('td', {}, p.email ?? '—', p.outsideList ? h('div', { class: 'flag' }, OUTSIDE_LIST) : null),
+    h('td', {}, signupStatusLabel(p.status)),
     h('td', {}, formatDate(p.signedUpAt)),
     h('td', {}, formatDate(p.deadline)))), { select: true }));
   return body;
@@ -508,8 +509,10 @@ function renderCorrections() {
 }
 
 function renderChanges() {
-  const options = (selected) => [h('option', { value: '' }, ALL),
-    ...[...state.people.entries()]
+  // The daily job ("sistem") changes members but is not one: only in the
+  // filter by who did it.
+  const options = (key, selected) => [h('option', { value: '' }, ALL),
+    ...[...state.people.entries(), ...(key === 'actor' ? [[SYSTEM_ACTOR, SYSTEM_ACTOR]] : [])]
       .sort((a, b) => a[1].localeCompare(b[1], 'id'))
       .map(([id, name]) => h('option', { value: id, selected: id === selected }, name))];
   const filter = (key, label) => h('label', {}, label, ' ', h('select', {
@@ -519,7 +522,7 @@ function renderChanges() {
       await loadChanges().catch(handleLoadError);
       render();
     },
-  }, options(state.changeFilter[key])));
+  }, options(key, state.changeFilter[key])));
   return [
     h('p', { class: 'intro' }, INTROS.changes),
     h('div', { class: 'filters' }, filter('user', HEADINGS.filterMember), filter('actor', HEADINGS.filterActor)),
@@ -843,7 +846,7 @@ async function loadChanges() {
   const qs = params.toString();
   state.changes = (await api(`/api/changes${qs ? `?${qs}` : ''}`)).changes;
   for (const r of state.changes) {
-    if (r.actorId && r.actor) state.people.set(r.actorId, r.actor);
+    if (r.actorId && r.actor && r.actorId !== SYSTEM_ACTOR) state.people.set(r.actorId, r.actor);
     if (r.userId && r.member) state.people.set(r.userId, r.member);
   }
 }
