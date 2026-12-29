@@ -780,9 +780,15 @@ test('E: design: dashboard and account pages at 360/768/1280 px in both themes; 
       await tab.close();
     }
 
-    // The B1 form sent incomplete: a field error (message, icon, red border).
+    // The B1 form sent incomplete. "Status Anda" comes first: a message and
+    // the focus on the choice (radio buttons get no red border).
     const errors = await people.newbie.open(`${PLATFORM}/akun/`);
     await errors.waitFor(`${at(PLATFORM, '/akun/')} && ${visible('b1')}`, 'akun-b1');
+    await errors.eval("document.getElementById('b1-form').requestSubmit(), true");
+    await errors.waitFor("document.getElementById('b1-error').textContent === 'Pilih status Anda.'", 'B1 asks for the status');
+    assert.equal(await errors.eval("document.activeElement.name"), 'status', 'the focus goes to the status choice');
+    // Then a field error (message, icon, red border).
+    await errors.eval(`document.querySelector('#b1-form input[name="status"][value="student"]').click(), true`);
     await errors.eval("document.getElementById('b1-form').requestSubmit(), true");
     await errors.waitFor("document.querySelector('#b1-form [aria-invalid=\"true\"]') !== null", 'B1 field error');
     await checkScreen(t, errors, 'akun-b1-error', dir);
