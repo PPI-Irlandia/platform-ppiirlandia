@@ -41,7 +41,7 @@ column for it needs MEM-13 updated first (a later PR).
 | Every case above | `ppi.members` row: `eligible = yes`, university, study level, expected graduation, verified now (a self sign-up keeps `source = self_signup`); campus email recorded and verified |
 | Every case above, last | Logto `customData.display`: campus email, university, study level, expected graduation (the member's copy for display; the rest of `customData` stays as it is). Neon stays the official record; nothing is decided from this copy |
 | Graduated more than 5 years ago (membership ended, MEM-08) | Skipped, listed for IT |
-| The email is someone's alternative email, or belongs to two accounts, or the account already has another campus email | Skipped, listed for IT (by line number) |
+| The email is someone's alternative or personal email (alumni, notice v1.12), or belongs to two accounts, or the account already has another campus email | Skipped, listed for IT (by line number) |
 | University name not on [institutions.json](../../docs/institutions.json) (compared without case, accents or punctuation, also short names such as `TCD`) | Imported **with the university empty** (an already recorded university stays), and its line number listed. Add the campus to the list by pull request, then run the file again |
 | Campus email on no domain in [institutions.json](../../docs/institutions.json) | Imported, and its line number listed so IT can check |
 

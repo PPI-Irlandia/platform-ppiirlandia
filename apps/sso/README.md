@@ -11,8 +11,8 @@ data may be imported until the blockers below are cleared.
 
 ## Blockers before any real member data
 
-1. ~~**Lawful basis**~~: decided in the approved privacy notice (now v1.11; section 3 gained the short links in v1.7, the link pages in v1.8, Blast Mail in v1.9, Tulis Artikel in v1.10 and Jastip Market in v1.11),
-   written into [docs/data-map.md](docs/data-map.md#lawful-basis-privacy-notice-v111-3).
+1. ~~**Lawful basis**~~: decided in the approved privacy notice (now v1.12; section 3 gained the short links in v1.7, the link pages in v1.8, Blast Mail in v1.9, Tulis Artikel in v1.10, Jastip Market in v1.11 and the personal email of alumni in v1.12),
+   written into [docs/data-map.md](docs/data-map.md#lawful-basis-privacy-notice-v112-3).
 2. ~~**Privacy notice**~~: the newest version at
    `https://sso.ppiirlandia.com/ppi/privacy`, every version at
    `/ppi/privacy/v<version>` (see [Privacy notice versions](#privacy-notice-versions)).
@@ -127,7 +127,7 @@ apps, in that order; [docs/release.md](../../docs/release.md)),
 | Address | Shows |
 | --- | --- |
 | `/ppi/privacy` | The newest version (the Logto sign-in page links here) |
-| `/ppi/privacy/v1.8`, `/ppi/privacy/v1.7`, `/ppi/privacy/v1.6`, `/ppi/privacy/v1.5`, `/ppi/privacy/v1.4`, `/ppi/privacy/v1.3`, `/ppi/privacy/v1.2`, `/ppi/privacy/v1.1`, `/ppi/privacy/v1.0`, … | That version exactly as published; older ones with the banner "Ini versi lama Pemberitahuan Privasi. Lihat versi terbaru" |
+| `/ppi/privacy/v1.12`, …, `/ppi/privacy/v1.8`, `/ppi/privacy/v1.7`, `/ppi/privacy/v1.6`, `/ppi/privacy/v1.5`, `/ppi/privacy/v1.4`, `/ppi/privacy/v1.3`, `/ppi/privacy/v1.2`, `/ppi/privacy/v1.1`, `/ppi/privacy/v1.0`, … | That version exactly as published; older ones with the banner "Ini versi lama Pemberitahuan Privasi. Lihat versi terbaru" |
 | Any other `/ppi/privacy/…` | 404 |
 
 The banner is added when the page is served, so published files never
@@ -162,6 +162,14 @@ v1.11 (Jastip Market `jastip.ppiirlandia.com`: three section 3 rows, sections
 same three places (the v1.11 entry of `versions.json` twice and the v1.11 row
 of "Riwayat versi" in `runtime/privacy/v1.11.html`), then update
 `page_sha256` and run `node apps/sso/tests/test_privacy.js`.
+
+v1.12 (alumni sign-up with a personal email, automatic change to alumni:
+the campus email row of section 3, section 4) uses the same placeholder way:
+its date is **29 Desember 2026** (`2026-12-29`), the planned merge day. If the
+merge moves, change it in the same three places (the v1.12 entry of
+`versions.json` twice and the v1.12 row of "Riwayat versi" in
+`runtime/privacy/v1.12.html`), then update `page_sha256` and run
+`node apps/sso/tests/test_privacy.js`.
 
 ## Tests
 

@@ -9,7 +9,8 @@
 // counts, and checks the Neon changes inside a transaction that it rolls
 // back. Nothing is saved, no customData is written, no account is deleted.
 // Apply: saves the Neon changes in one transaction, then fixes customData,
-// then deletes accounts in Logto. More than BRAKE (5) deletions in one run:
+// then changes students whose graduation month is over to alumni, then
+// deletes accounts in Logto. More than BRAKE (5) deletions in one run:
 // nothing at all is changed until a person starts the run with that number
 // in PPI_LIFECYCLE_CONFIRM_DELETIONS.
 //
@@ -24,7 +25,8 @@
 
 import { fileURLToPath } from 'node:url';
 import {
-  BRAKE, DEFAULT_ENDPOINT, LifecycleError, UNVERIFIED_MONTHS, Logto, Neon, fixCustomData, institutionList, pgEnv, plan, sameStudyParts,
+  BRAKE, DEFAULT_ENDPOINT, LifecycleError, UNVERIFIED_MONTHS, Logto, Neon, changeToAlumni, fixCustomData, institutionList, pgEnv, plan,
+  sameStudyParts,
 } from './lib.mjs';
 
 function endpointFrom(value) {
@@ -39,8 +41,10 @@ function endpointFrom(value) {
   return u.origin;
 }
 
+const NOT_READY = 'not set up yet (sql/it-panel.sql, then sql/lifecycle-role.sql)';
+
 /** The plan's counts as the log shows them: counts only. */
-function report(c, log) {
+function report(c, log, { alumniReady }) {
   const line = (label, value) => log(`  ${`${label}:`.padEnd(58)} ${value}`);
   log(`Read: ${c.accounts} account(s) in Logto, ${c.memberRows} member row(s) in Neon.`);
   log('Accounts and verification');
@@ -49,7 +53,7 @@ function report(c, log) {
   log('Emails');
   line('Added', c.emailsAdded);
   line('Marked verified (seen as the sign-in email)', c.emailsVerified);
-  line('Removed (alternative email taken back)', c.emailsRemoved);
+  line('Removed (not used any more, or now used differently)', c.emailsRemoved);
   line('Not recorded: used by another account (for IT)', c.emailsTaken);
   line('Not recorded: account has an alternative email already', c.emailsNotRecorded);
   log('Consents and notice acknowledgements');
@@ -65,6 +69,8 @@ function report(c, log) {
   log('Membership type');
   line('Set or changed', c.typeSet);
   line('Unknown: no programme length or graduation (for IT)', c.typeUnknown);
+  log('Role');
+  line('Student to alumni (graduation month over)', alumniReady ? c.studentToAlumni : `${c.studentToAlumni}, ${NOT_READY}`);
   log('customData');
   line('Accounts cleaned or display copy updated', c.customDataFixed);
   line('Phone or county removed (no consent)', c.optionalRemoved);
@@ -134,7 +140,8 @@ export async function main(argv, deps = {}) {
     const p = plan({ users, neon: snapshot, institutions, today, now: now() });
 
     log(`PPI lifecycle job (${apply ? 'apply' : 'dry run'}), ${today.toISOString().slice(0, 10)}`);
-    report(p.counts, log);
+    const alumniReady = snapshot.alumni_ready === true;
+    report(p.counts, log, { alumniReady });
 
     // 2. The brake.
     const deletions = p.deletes.length;
@@ -189,7 +196,32 @@ export async function main(argv, deps = {}) {
     }
     log(`customData written: ${written} account(s)${later ? `; ${later} changed by the member meanwhile, display copy left for the next run` : ''}.`);
 
-    // 5. Deletions in Logto (the ppi rows go with them, on delete cascade).
+    // 5. Student to alumni (MEM-16), one account at a time; safe to stop
+    // anywhere (changeToAlumni). When the change log cannot be written, the
+    // other accounts are left for the next run too.
+    if (!alumniReady) {
+      if (p.toAlumni.length) log(`Student to alumni: ${NOT_READY}. No role was changed.`);
+    } else {
+      let changed = 0;
+      let skipped = 0;
+      let failed = 0;
+      for (const a of p.toAlumni) {
+        try {
+          if (await changeToAlumni(a, { logto, neon, today }) === 'changed') changed += 1;
+          else skipped += 1;
+        } catch (e) {
+          if (!(e instanceof LifecycleError)) throw e;
+          failed += 1;
+          errors += 1;
+          if (failed === 1) log(`Student to alumni: ${e.message}`);
+          if (e.message.startsWith('Neon:')) break;
+        }
+      }
+      const left = p.toAlumni.length - changed - skipped;
+      log(`Student to alumni: ${changed} changed${skipped ? `; ${skipped} not due any more` : ''}${left ? `; ${left} left for the next run` : ''}.`);
+    }
+
+    // 6. Deletions in Logto (the ppi rows go with them, on delete cascade).
     // Each account is checked once more: one that got a role meanwhile stays.
     let deleted = 0;
     let kept = 0;

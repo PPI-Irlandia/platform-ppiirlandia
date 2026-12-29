@@ -31,6 +31,10 @@ export const LEVELS = Object.freeze(['foundation', 'bachelor', 'master', 'phd', 
 /** Lama program studi (privacy notice v1.5): the two choices, stored as a
  * category, never as months. */
 export const PROGRAMME_LENGTHS = Object.freeze(['under_1_year', '1_year_or_more']);
+/** The automatic change after graduation (MEM-16): the only roles the job
+ * ever gives or takes away. */
+export const STUDENT = 'student';
+export const ALUMNI = 'alumni';
 export const COUNTIES = Object.freeze([
   'Carlow', 'Cavan', 'Clare', 'Cork', 'Donegal', 'Dublin', 'Galway', 'Kerry',
   'Kildare', 'Kilkenny', 'Laois', 'Leitrim', 'Limerick', 'Longford', 'Louth',
@@ -229,7 +233,7 @@ export const COUNTS = Object.freeze([
   'consentsRecorded',
   'studyApplied', 'correctionsQueued', 'requestsAnswered', 'correctionsWaiting', 'correctionsCleaned',
   'changesCleaned',
-  'typeSet', 'typeUnknown',
+  'typeSet', 'typeUnknown', 'studentToAlumni',
   'customDataFixed', 'optionalRemoved', 'unknownKeysRemoved', 'invalid',
   'unverifiedDeleted', 'deleteRetry', 'deletingHasRole', 'statsRows', 'statsNoYear',
   'waiting', 'waitingOutsideList', 'endedDue', 'inactiveDue', 'irelandDue',
@@ -244,9 +248,11 @@ export const COUNTS = Object.freeze([
  *  institutions: docs/institutions.json, parsed
  *  today, now: Date
  *
- * Returns { counts, neon, fixes, deletes }: `neon` the lists for one Neon
- * transaction (applySql), `fixes` the customData changes, `deletes` the
- * Logto accounts to delete after Neon.
+ * Returns { counts, neon, fixes, toAlumni, deletes }: `neon` the lists for
+ * one Neon transaction (applySql), `fixes` the customData changes,
+ * `toAlumni` the students whose graduation month is over ({ userId,
+ * graduation }, changeToAlumni() below), `deletes` the Logto accounts to
+ * delete after Neon.
  */
 export function plan({ users, neon, institutions, today, now }) {
   const t = today.getTime();
@@ -281,6 +287,7 @@ export function plan({ users, neon, institutions, today, now }) {
     addEmails: [], verifyEmails: [], consents: [], corrections: [], stats: [], markDeleting: [],
   };
   const fixes = [];
+  const toAlumni = [];
   const deletes = [];
 
   for (const u of users) {
@@ -366,25 +373,39 @@ export function plan({ users, neon, institutions, today, now }) {
       slots[kind] = { email, verified };
       counts.emailsAdded += 1;
     };
-    if (slots.alternative && slots.alternative.email !== alternative && slots.alternative.email !== primary) {
+    // An account without a campus email: its sign-in email is the campus one
+    // only when it is a university address, else "personal" (alumni, privacy
+    // notice v1.12: a personal email is never recorded as campus). When the
+    // member switches to the alternative email, the two change places. (Only
+    // the alternative email known, and it signs in: it stays that.)
+    const main = !slots.campus && primary && (primary !== alternative || slots.personal)
+      ? (institutionList.isUniversityEmail(primary, domains) ? 'campus' : 'personal') : null;
+    const keep = {
+      personal: (email) => !primary || (email === primary && main !== 'campus'),
       // Taken back by the member (and not the sign-in email): removed.
-      out.deleteEmails.push({ email: slots.alternative.email, user_id: u.id });
-      claimed.delete(slots.alternative.email);
-      delete slots.alternative;
+      alternative: (email) => (main ? email !== primary && email === alternative : email === alternative || email === primary),
+    };
+    const wasVerified = new Set();
+    for (const kind of ['personal', 'alternative']) {
+      const s = slots[kind];
+      if (!s || keep[kind](s.email)) continue;
+      out.deleteEmails.push({ email: s.email, user_id: u.id });
+      claimed.delete(s.email);
+      delete slots[kind];
+      if (s.verified) wasVerified.add(s.email);
       counts.emailsRemoved += 1;
     }
-    if (!slots.campus && primary && primary !== alternative && slots.alternative?.email !== primary) {
-      addEmail(primary, 'campus', 'self_signup', true);
-    }
-    if (alternative && slots.alternative?.email !== alternative && slots.campus?.email !== alternative) {
+    if (main && slots[main]?.email !== primary) addEmail(primary, main, 'self_signup', true);
+    const recorded = (email) => Object.values(slots).some((s) => s.email === email);
+    if (alternative && !recorded(alternative) && !(main && alternative === primary)) {
       if (slots.alternative) counts.emailsNotRecorded += 1;
-      else addEmail(alternative, 'alternative', 'member', alternative === primary);
+      else addEmail(alternative, 'alternative', 'member', alternative === primary || wasVerified.has(alternative));
     }
-    if (primary && slots.campus?.email !== primary && slots.alternative?.email !== primary) {
+    if (primary && !main && !recorded(primary)) {
       if (slots.alternative) counts.emailsNotRecorded += 1;
       else addEmail(primary, 'alternative', 'member', true);
     }
-    for (const kind of ['campus', 'alternative']) {
+    for (const kind of ['campus', 'personal', 'alternative']) {
       const s = slots[kind];
       if (s && s.email === primary && !s.verified && !out.addEmails.some((e) => e.email === s.email)) {
         out.verifyEmails.push({ email: s.email, user_id: u.id });
@@ -506,6 +527,17 @@ export function plan({ users, neon, institutions, today, now }) {
       if (row.ireland_due) counts.irelandDue += 1;
     }
 
+    // The graduation month is over: student becomes alumni (MEM-16). Only a
+    // verified account, not one IT took over, and not while a later
+    // graduation waits for IT. it, board and alumni-network stay as they are.
+    if (row.verified && row.status === 'active' && !override && u.roleNames.includes(STUDENT)
+      && official.expected_graduation && t >= monthOver(official.expected_graduation)
+      && !mine.some((c) => c.field === 'expected_graduation' && !c.decided_at)
+      && !out.corrections.some((c) => c.user_id === u.id && c.field === 'expected_graduation')) {
+      toAlumni.push({ userId: u.id, graduation: official.expected_graduation });
+      counts.studentToAlumni += 1;
+    }
+
     // Inactivity (MEM-09): counted from 30 days before the 3 years are up.
     const lastSeen = Number.isFinite(u.lastSignInAt) ? u.lastSignInAt : u.createdAt;
     if (t >= addMonths(lastSeen, 36) - 30 * 86_400_000) counts.inactiveDue += 1;
@@ -545,7 +577,56 @@ export function plan({ users, neon, institutions, today, now }) {
     const j = randomInt(i + 1);
     [out.stats[i], out.stats[j]] = [out.stats[j], out.stats[i]];
   }
-  return { counts, neon: out, fixes, deletes };
+  return { counts, neon: out, fixes, toAlumni, deletes };
+}
+
+/** Whether the member's own page shows or asks for a later graduation than
+ * the official one (saved after the job read the account): then the change
+ * to alumni waits for the next run, which queues it for IT first. */
+export function asksLaterGraduation(customData, graduation, { today }) {
+  const cd = readMemberData(customData, { officialNames: new Set(), today });
+  return [cd.display.expectedGraduation, cd.requests.expectedGraduation?.value].some((m) => m && m > graduation);
+}
+
+/**
+ * Changes one student to alumni (MEM-16), checked again right before. In
+ * this order, so that it can stop anywhere and the next run finishes it:
+ *
+ *   1. give alumni, and read the roles again to be sure it is there;
+ *   2. add the one row to the IT change log ("sistem"), unless an earlier
+ *      run added it (the log's last role change is student to alumni while
+ *      the account still has both roles);
+ *   3. take student away.
+ *
+ * The account is never without a role. When step 2 fails, both roles stay
+ * (they open the same apps): taking alumni back would hide that the row may
+ * have been saved after all, and the next run would add a second one.
+ *
+ * Returns 'changed' or 'skipped' (not a student any more, or IT or the
+ * member changed something since the job read the account).
+ */
+export async function changeToAlumni({ userId, graduation }, { logto, neon, today }) {
+  const roles = await logto.rolesOf(userId);
+  if (roles === null || !roles.includes(STUDENT)) return 'skipped';
+  const { due, logged } = await neon.alumniCheck(userId, graduation);
+  if (!due) return 'skipped';
+  if (asksLaterGraduation(await logto.customData(userId), graduation, { today })) return 'skipped';
+  const had = roles.includes(ALUMNI);
+  if (!had) {
+    await logto.addRole(userId, ALUMNI);
+    if (!(await logto.rolesOf(userId))?.includes(ALUMNI)) {
+      throw new LifecycleError('POST /users/:id/roles: the alumni role is missing after it was given; student was kept');
+    }
+  }
+  if (!(had && logged)) {
+    if (!(await neon.logAlumni(userId, graduation))) {
+      // IT decided something in this very moment: as it was.
+      if (!had && (await logto.rolesOf(userId))?.includes(STUDENT)) await logto.removeRole(userId, ALUMNI);
+      return 'skipped';
+    }
+  }
+  await logto.removeRole(userId, STUDENT);
+  return 'changed';
 }
 
 /** Whether the parts of customData the job's display write depends on are
@@ -575,6 +656,7 @@ export class Logto {
     this.wakeMs = wakeMs;
     this.retryMs = retryMs;
     this.token = undefined;
+    this.roleIds = new Map();
   }
 
   /** Client credentials grant; waits for a cold Logto (Cloud Run start). */
@@ -661,6 +743,7 @@ export class Logto {
     const roleNames = new Map();
     for (const role of roles) {
       if (role?.type !== 'User') continue;
+      this.roleIds.set(role.name, role.id);
       for (const u of await this.paged(`/roles/${encodeURIComponent(role.id)}/users`, '/roles/:id/users')) {
         if (!roleNames.has(u.id)) roleNames.set(u.id, []);
         roleNames.get(u.id).push(role.name);
@@ -689,6 +772,24 @@ export class Logto {
   async rolesOf(id) {
     const roles = await this.call('GET', `/users/${encodeURIComponent(id)}/roles?page=1&page_size=${PAGE_SIZE}`, '/users/:id/roles', undefined, { missing: null });
     return roles === null ? null : roles.map((r) => r.name);
+  }
+
+  /** Only student and alumni (MEM-15: it and board are given and removed in
+   * the console, by the IT lead). */
+  roleId(name) {
+    if (![STUDENT, ALUMNI].includes(name)) throw new LifecycleError('the lifecycle job changes only the roles student and alumni');
+    const id = this.roleIds.get(name);
+    if (!id) throw new LifecycleError(`the role "${name}" does not exist in Logto`);
+    return id;
+  }
+
+  async addRole(id, name) {
+    await this.call('POST', `/users/${encodeURIComponent(id)}/roles`, '/users/:id/roles', { roleIds: [this.roleId(name)] });
+  }
+
+  /** A role the account no longer has counts as removed. */
+  async removeRole(id, name) {
+    await this.call('DELETE', `/users/${encodeURIComponent(id)}/roles/${encodeURIComponent(this.roleId(name))}`, '/users/:id/roles/:id', undefined, { missing: null });
   }
 
   customData(id) {
@@ -783,13 +884,18 @@ export function runPsql(sql, { psql = 'psql', env }) {
 /** What the job reads from Neon, as one JSON line. Only the latest consent
  * record per account and choice. old_changes (IT change log rows older than
  * 1 year) is null while ppi.it_changes does not exist yet (sql/it-panel.sql
- * not run): PL/pgSQL plans the count only when the table is there. */
+ * not run): PL/pgSQL plans the count only when the table is there.
+ * alumni_ready: the role may write the change to alumni into that log
+ * (sql/it-panel.sql and sql/lifecycle-role.sql of privacy notice v1.12). */
 export const SNAPSHOT_SQL = `set timezone = 'UTC';
 do $$
 begin
   if to_regclass('ppi.it_changes') is not null then
     perform set_config('ppi.old_changes',
       (select count(*) from ppi.it_changes where at < now() - interval '1 year')::text, false);
+    perform set_config('ppi.alumni_ready', (
+      has_column_privilege(current_user, 'ppi.it_changes', 'new_value', 'INSERT')
+      and has_column_privilege(current_user, 'ppi.it_changes', 'new_value', 'SELECT'))::text, false);
   end if;
 end $$;
 select json_build_object(
@@ -811,13 +917,46 @@ select json_build_object(
     from (select distinct on (user_id, choice) user_id, choice, given, version, device_at
             from ppi.member_consents order by user_id, choice, id desc) l), '[]'::json),
   'old_corrections', (select count(*) from ppi.member_corrections where decided_at < now() - interval '30 days'),
-  'old_changes', nullif(current_setting('ppi.old_changes', true), '')::bigint
+  'old_changes', nullif(current_setting('ppi.old_changes', true), '')::bigint,
+  'alumni_ready', coalesce(current_setting('ppi.alumni_ready', true) = 'true', false)
 );
 `;
 
+/** Whether this account may become alumni right now: what plan() checked,
+ * once more in Neon. `x` is the parameters' alias. */
+const ALUMNI_DUE = `from ppi.members m
+ where m.user_id = x.user_id and m.verified_at is not null and m.status = 'active' and not m.status_override
+   and to_char(m.expected_graduation, 'YYYY-MM') = x.graduation
+   and not exists (select 1 from ppi.member_corrections c
+                    where c.user_id = m.user_id and c.field = 'expected_graduation' and c.decided_at is null)`;
+const alumniParams = (userId, graduation) => `jsonb_to_record(${jsonLiteral({ user_id: userId, graduation })}) as x(user_id text, graduation text)`;
+
+/** due: see above. logged: the last role change in the IT change log is
+ * already student to alumni (who made it stays unknown to the job). */
+export function alumniCheckSql(userId, graduation) {
+  return `select json_build_object(
+  'due', exists (select 1 ${ALUMNI_DUE}),
+  'logged', coalesce((select l.old_value = 'student' and l.new_value = 'alumni' from ppi.it_changes l
+     where l.user_id = x.user_id and l.field = 'role' order by l.id desc limit 1), false))
+from ${alumniParams(userId, graduation)};
+`;
+}
+
+/** The one log row of a change to alumni. actor_id is not named: the job has
+ * no right on it, the column's default "sistem" is used. */
+export function logAlumniSql(userId, graduation) {
+  return `with done as (
+insert into ppi.it_changes (user_id, action, field, old_value, new_value)
+select x.user_id, 'set_role', 'role', 'student', 'alumni' from ${alumniParams(userId, graduation)}
+ where exists (select 1 ${ALUMNI_DUE})
+returning 1) select 'alumni_logged=' || count(*) from done;
+`;
+}
+
 /**
  * All Neon changes of one run, in one transaction, in this order (an
- * alternative email is removed before its replacement is added). Every step
+ * alternative or personal email is removed before its replacement is added;
+ * a campus email is never removed here). Every step
  * prints "name=count". `commit: false` runs the same SQL and rolls it back:
  * the dry run uses it to check the changes against the real tables.
  */
@@ -829,7 +968,7 @@ export function applySql(n, { commit }) {
     'begin;',
     "set local timezone = 'UTC';",
     count('emails_removed', `delete from ppi.member_emails e using jsonb_to_recordset(${lit(n.deleteEmails)}) as x(email text, user_id text)
-  where e.email = x.email and e.user_id = x.user_id and e.kind = 'alternative'`),
+  where e.email = x.email and e.user_id = x.user_id and e.kind in ('alternative', 'personal')`),
     count('members_added', `insert into ppi.members (user_id, source, verified_at)
   select x.user_id, 'self_signup', case when x.verified then now() end from jsonb_to_recordset(${lit(n.addMembers)}) as x(user_id text, verified boolean)
   on conflict (user_id) do nothing`),
@@ -926,7 +1065,28 @@ export class Neon {
     }
     data.old_corrections = Number(data.old_corrections) || 0;
     data.old_changes = data.old_changes == null ? null : Number(data.old_changes) || 0;
+    data.alumni_ready = data.alumni_ready === true;
     return data;
+  }
+
+  /** { due, logged } for one account (alumniCheckSql). */
+  async alumniCheck(userId, graduation) {
+    const out = await this.run(alumniCheckSql(userId, graduation), { psql: this.psql, env: this.env });
+    let data;
+    try {
+      data = JSON.parse(out.trim());
+    } catch {
+      data = undefined;
+    }
+    if (typeof data?.due !== 'boolean' || typeof data?.logged !== 'boolean') throw new LifecycleError('Neon: unexpected answer when checking a change to alumni');
+    return { due: data.due, logged: data.logged };
+  }
+
+  /** Adds the log row; false when the change is not due any more. */
+  async logAlumni(userId, graduation) {
+    const counts = parseCounts(await this.run(logAlumniSql(userId, graduation), { psql: this.psql, env: this.env }));
+    if (!(counts.alumni_logged >= 0)) throw new LifecycleError('Neon: unexpected answer when logging a change to alumni');
+    return counts.alumni_logged === 1;
   }
 
   /** Runs all changes in one transaction; rolled back when `commit` is

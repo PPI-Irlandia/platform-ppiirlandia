@@ -387,12 +387,12 @@ roles:
     for (const rule of rules) assert.doesNotMatch(rule, /\.(?!logto_)[A-Za-z0-9_-]{5}_[a-z]/, `no hashed Logto class names: ${rule}`);
   });
 
-  test('the register page shows the approved student hint under its title, in both languages', async () => {
+  test('the register page shows the approved hint under its title, in both languages', async () => {
     const { customPhrases } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
     // Wording approved by the IT lead (#platform, 2026-12-23). Logto 1.47 shows
     // description.create_your_account only on /register (and as /identifier-register's tab title).
-    assert.equal(customPhrases['id-ID'].description.create_your_account, 'Buat akun\nUntuk mahasiswa aktif, gunakan email kampus.');
-    assert.equal(customPhrases.en.description.create_your_account, 'Create your account\nActive students: please use your active university email.');
+    assert.equal(customPhrases['id-ID'].description.create_your_account, 'Buat akun\nMahasiswa aktif: gunakan email kampus. Alumni: gunakan email pribadi yang aktif.');
+    assert.equal(customPhrases.en.description.create_your_account, 'Create your account\nActive students: use your university email. Alumni: use a personal email you still use.');
     // Not on the sign-in page.
     for (const tag of ['en', 'id-ID']) assert.equal(customPhrases[tag].description.sign_in_to_your_account, undefined, tag);
   });

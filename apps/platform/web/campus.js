@@ -52,6 +52,18 @@ export function campusesFrom(data) {
 }
 
 export const CAMPUSES = campusesFrom(list);
+
+/** True for an address on an institution's domain or a subdomain of it. The
+ * same rule as apps/sso/tools/institutions.js (a test compares them). It
+ * only says which address may be called a campus email: IT still checks
+ * every account (MEM-14). */
+export function isUniversityEmail(email, campuses = CAMPUSES) {
+  const at = typeof email === 'string' ? email.lastIndexOf('@') : -1;
+  if (at < 1) return false;
+  const host = email.slice(at + 1).trim().toLowerCase().replace(/\.$/, '');
+  return host !== '' && campuses.some((c) => c.domains.some((d) => host === d || host.endsWith(`.${d}`)));
+}
+
 const NAMES = new Set(CAMPUSES.map((c) => c.name));
 
 /** True for an official name on the list, exactly as written there. */

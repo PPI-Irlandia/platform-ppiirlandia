@@ -67,6 +67,25 @@ export class FakeLogto {
     return u ? [...u.roleNames] : null;
   }
 
+  async addRole(id, name) {
+    this.#write('addRole');
+    const { roleNames } = this.users.get(id);
+    if (!roleNames.includes(name)) roleNames.push(name);
+    this.#check(id);
+  }
+
+  async removeRole(id, name) {
+    this.#write('removeRole');
+    const u = this.users.get(id);
+    u.roleNames = u.roleNames.filter((r) => r !== name);
+    this.#check(id);
+  }
+
+  /** MEM-16: an account is never without a role, at no moment. */
+  #check(id) {
+    if (!this.users.get(id).roleNames.length) throw new Error('an account was left without a role');
+  }
+
   async customData(id) {
     this.calls.push('customData');
     this.beforeRead?.(this.users.get(id));
@@ -84,18 +103,41 @@ export class FakeLogto {
   }
 
   get writes() {
-    return this.calls.filter((c) => ['setCustomData', 'deleteUser'].includes(c));
+    return this.calls.filter((c) => ['setCustomData', 'addRole', 'removeRole', 'deleteUser'].includes(c));
   }
 }
 
 /** Follows applySql() and the table checks in sql/ppi-members.sql, closely
  * enough for the job's flow. Rows are kept as SNAPSHOT_SQL returns them. */
 export class FakeNeon {
-  constructor({ members = [], emails = [], corrections = [], consents = [], oldCorrections = 0, oldChanges = null } = {}) {
-    this.state = { members, emails, corrections, consents, stats: [], oldCorrections, oldChanges };
+  constructor({ members = [], emails = [], corrections = [], consents = [], oldCorrections = 0, oldChanges = null, log = [], alumniReady = true } = {}) {
+    // log: the IT change log's role rows ({ actor_id, user_id, old_value, new_value }).
+    this.state = { members, emails, corrections, consents, stats: [], oldCorrections, oldChanges, log };
     this.state = structuredClone(this.state);
     this.applied = [];
     this.fail = null;
+    this.alumniReady = alumniReady;
+    /** logAlumni fails: 'before' it is saved, or 'after' (saved, but the
+     * answer got lost). */
+    this.failLog = null;
+  }
+
+  async alumniCheck(userId, graduation) {
+    const m = this.state.members.find((x) => x.user_id === userId);
+    const last = this.state.log.filter((l) => l.user_id === userId).at(-1);
+    return {
+      due: Boolean(m) && m.verified && m.status === 'active' && !m.status_override && m.expected_graduation === graduation
+        && !this.state.corrections.some((c) => c.user_id === userId && c.field === 'expected_graduation' && !c.decided_at),
+      logged: last?.old_value === 'student' && last?.new_value === 'alumni',
+    };
+  }
+
+  async logAlumni(userId, graduation) {
+    if (this.failLog === 'before') throw new LifecycleError('Neon: ERROR: connection lost');
+    if (!(await this.alumniCheck(userId, graduation)).due) return false;
+    this.state.log.push({ actor_id: 'sistem', user_id: userId, old_value: 'student', new_value: 'alumni' });
+    if (this.failLog === 'after') throw new LifecycleError('Neon: ERROR: connection lost');
+    return true;
   }
 
   async snapshot() {
@@ -107,6 +149,7 @@ export class FakeNeon {
       consents: [...latest.values()].map(({ user_id, choice, given, version, device_at }) => ({ user_id, choice, given, version, device_at })),
       old_corrections: s.oldCorrections,
       old_changes: s.oldChanges,
+      alumni_ready: this.alumniReady,
     });
   }
 
@@ -117,7 +160,7 @@ export class FakeNeon {
     const r = {};
     const member = (id) => s.members.find((m) => m.user_id === id);
     const before = s.emails.length;
-    s.emails = s.emails.filter((e) => !n.deleteEmails.some((x) => x.email === e.email && x.user_id === e.user_id && e.kind === 'alternative'));
+    s.emails = s.emails.filter((e) => !n.deleteEmails.some((x) => x.email === e.email && x.user_id === e.user_id && e.kind !== 'campus'));
     r.emails_removed = before - s.emails.length;
     r.members_added = 0;
     for (const x of n.addMembers) {

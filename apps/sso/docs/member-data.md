@@ -1,8 +1,8 @@
 # Member data model (all member apps)
 
 The one shape every PPI app uses for member data. Rules: guardrail
-`03-ppi-membership.md` (MEM-01 to MEM-15). Wording shown to members: the
-approved privacy notice, now [v1.7](privacy-notice/v1.7.md) (all versions:
+`03-ppi-membership.md` (MEM-01 to MEM-16). Wording shown to members: the
+approved privacy notice, now [v1.12](privacy-notice/v1.12.md) (all versions:
 [privacy-notice/](privacy-notice/)). Where it is held and
 for how long: [data-map.md](data-map.md).
 
@@ -55,7 +55,7 @@ biometrics, ID documents, the KPU verification file (MEM-13). IT records only
 | Field | Example (made up) | Notes |
 | --- | --- | --- |
 | `name` | `Fake Member` | Full name, core data (legitimate interest). The member changes it straight away (Account API, `name: Edit`, MEM-02); the import tool sets it from verification data |
-| `primaryEmail` | `fake.member@example.com` | **The sign-in email**: the campus or the alternative email (section 1a). Only an address someone proved with a code can be here |
+| `primaryEmail` | `fake.member@example.com` | **The sign-in email**: the campus, the alternative or, for alumni without a campus email, a personal email (section 1a). Only an address someone proved with a code can be here |
 | Roles | `student` | Which apps someone can open, nothing more. **No role = not verified yet** (MEM-14) |
 
 Roles (in [`logto.yaml`](../config/logto.yaml)):
@@ -63,7 +63,7 @@ Roles (in [`logto.yaml`](../config/logto.yaml)):
 | Role | Who | Apps |
 | --- | --- | --- |
 | `student` | Members studying now | As ticked in `logto.yaml` |
-| `alumni` | Members after graduation, up to 5 years (AD Pasal 18) | Limited |
+| `alumni` | Members after graduation, up to 5 years (AD Pasal 18). Given by IT at verification, or by the lifecycle job once the graduation month is over (MEM-16) | Limited |
 | `alumni-network` | Former members who chose Jaringan Alumni (MEM-08) | Only the apps IT named for it: the QR app and the link shortener |
 | `board` | PPI Irlandia board | As ticked |
 
@@ -77,11 +77,14 @@ New accounts never get a role by themselves: no role is a default role, and
 
 Logto keeps **one** email per account (`primaryEmail`, the sign-in email). The
 campus and the alternative email are both kept in Neon (`ppi.member_emails`,
-section 3); `primaryEmail` is always one of them.
+section 3); `primaryEmail` is always one of the addresses there. Alumni who
+signed up with a personal email (notice v1.12) have no campus email: that
+address is kept as `personal`, never as campus email (MEM-02).
 
 | What | Where it is held | Who sets it |
 | --- | --- | --- |
-| Campus email | `ppi.member_emails`, `kind = campus` | Import tool (from verification data), or the lifecycle job from the self sign-up email. IT corrects it |
+| Campus email | `ppi.member_emails`, `kind = campus` | Import tool (from verification data), or the lifecycle job from the self sign-up email when its domain is on the university list. IT corrects it |
+| Personal email (alumni without a campus email) | `ppi.member_emails`, `kind = personal` | The lifecycle job, from the self sign-up email when its domain is not on the university list. After a switch of the sign-in email it follows `primaryEmail`; the old one becomes the alternative email |
 | Alternative email (optional, e.g. Gmail) | `customData.alternativeEmail` (what the member gave), then `ppi.member_emails`, `kind = alternative` | The member (B1, Pengaturan); the lifecycle job copies it |
 | Which one signs in | Logto `primaryEmail` (source of truth, never copied as such) | Sign-up or import; then **the member** (switcher D, Account API) |
 | Source | `ppi.members.source`: `imported` / `self_signup` | Import tool / lifecycle job |
@@ -91,7 +94,7 @@ section 3); `primaryEmail` is always one of them.
 
 **Emails are unique across accounts.** `ppi.member_emails` has the lowercased
 address as its primary key, so one address belongs to one account, whether as
-campus or alternative email. Logto only checks other accounts' sign-in emails,
+campus, personal or alternative email. Logto only checks other accounts' sign-in emails,
 so the lifecycle job checks the rest: an address already on another account is
 **not** recorded and is listed for IT (counts only in the job's log).
 
@@ -104,14 +107,20 @@ it **unlocks nothing**: switching sign-in to it needs a code again (Logto).
 No email is ever sent to an alternative email until Logto has checked it.
 
 **Self sign-up** (MEM-14): open to any email, with a code; no domain lock.
+Active students use their university email, alumni up to 5 years after
+graduation a personal email (notice v1.12). The form starts with "Status
+Anda" (Mahasiswa aktif / Alumni). The choice itself is not stored: it only
+decides which months the form accepts, and the graduation month says the rest.
 The account has no role, so the dashboard shows message E1 and no app opens.
 IT verifies it **face to face or by video call**: the member shows a student
-card or LoA, and IT gives a role: that is the verification. No app ever
+card or LoA, alumni an ijazah or transcript, and IT gives a role: that is the
+verification. No app ever
 offers an upload, photo capture or any other way to send proof; email (and
 WhatsApp, if the member gave a phone number) only arrange the meeting
-(notice v1.2 section 4). Emails outside
-the domains in [institutions.json](institutions.json) are flagged for a closer
-look (the list never verifies anyone). Signing up never creates or changes
+(notice v1.2 section 4). A student with an email outside
+the domains in [institutions.json](institutions.json) can sign up too and is
+flagged for a closer look (the list never verifies anyone). Alumni whose
+graduation month is over are not flagged for it. Signing up never creates or changes
 membership (AD Pasal 18(3)). Unverified self sign-ups are deleted 3 months
 after sign-up (notice section 6).
 
@@ -129,7 +138,9 @@ signs in. The page uses Logto's Account API: a code to the current sign-in
 email (identity check), then a code to the new one. Switching to the
 alternative email is only offered after the campus email is verified (the
 page checks the role; Logto cannot enforce this, and an unverified account
-has no app anyway).
+has no app anyway). For alumni without a campus email it is offered after IT
+verified the account (MEM-02): the switcher then shows "Email" and "Email
+alternatif", and after a switch the two change places.
 
 ## 1b. Study details: display copy, direct changes, requests
 
@@ -155,6 +166,7 @@ stays unverified until IT verifies it face to face.
 (the member's direct changes; also the campus email at the first save of a
 self sign-up, which is its sign-in email then), and the lifecycle job (after it
 applied a change or IT decided a request, it writes Neon's values back).
+The page writes `display.campusEmail` only for a university email.
 
 **The job checks again (SEC-03).** Anyone can write their own `customData`,
 so the job never trusts the page's split: it compares `display` and
@@ -170,7 +182,7 @@ automatically; the member can ask again.
 **Graduation reminder** (notice part D): Pengaturan shows "Email kampus Anda
 akan dinonaktifkan..." from 6 months before `display.expectedGraduation`, while
 the campus email is the sign-in email. Without a date it shows whenever the
-campus email signs in.
+campus email signs in. Never for alumni who sign in with a personal email.
 
 ## 2. `customData`: member-owned only
 
@@ -208,7 +220,7 @@ campus email signs in.
 | `phone` | E.164 text, like `+353870000000` | Only while `consents.phone.given` is true |
 | `county` | One of the 26 counties: Carlow, Cavan, Clare, Cork, Donegal, Dublin, Galway, Kerry, Kildare, Kilkenny, Laois, Leitrim, Limerick, Longford, Louth, Mayo, Meath, Monaghan, Offaly, Roscommon, Sligo, Tipperary, Waterford, Westmeath, Wexford, Wicklow | Only while `consents.county.given` is true |
 | `alternativeEmail` | `{address, at}`, address lowercased, at most 254 characters | Optional (legitimate interest, notice section 2). Saved by the page after the member typed the code sent to it. Not proof (section 1a). Removing it deletes it in the same save |
-| `display` | `{campusEmail, university, studyLevel, expectedGraduation, programmeLength, at}`; `university` an official name from [institutions.json](institutions.json) or absent (the pages show a value not on the list as empty; nothing else is trusted from this copy, SEC-03), `studyLevel` one of `foundation`, `bachelor`, `master`, `phd`, `other`, `expectedGraduation` `YYYY-MM`, `programmeLength` `under_1_year` ("Kurang dari 1 tahun akademik") or `1_year_or_more` ("1 tahun akademik atau lebih"), notice v1.5 | The member's **copy for display** of the study details (section 1b). Written by the import tool, the page and the lifecycle job. Never phone or county. Neon is the official record |
+| `display` | `{campusEmail, university, studyLevel, expectedGraduation, programmeLength, at}`; `university` an official name from [institutions.json](institutions.json) or absent (the pages show a value not on the list as empty; nothing else is trusted from this copy, SEC-03), `studyLevel` one of `foundation`, `bachelor`, `master`, `phd`, `other`, `expectedGraduation` `YYYY-MM`, `programmeLength` `under_1_year` ("Kurang dari 1 tahun akademik") or `1_year_or_more` ("1 tahun akademik atau lebih"), notice v1.5 | The member's **copy for display** of the study details (section 1b). Written by the import tool, the page and the lifecycle job. No `campusEmail` for a member without a campus email (notice v1.12). Never phone or county. Neon is the official record |
 | `requests.<field>` | `{value, at}`; field `expectedGraduation` (`YYYY-MM`, later than `display`), `studyLevel` or `programmeLength` | Changes that wait for IT (section 1b). The job queues them and removes them once IT decided. The member can take one back before then |
 
 Rules for every app:
@@ -316,7 +328,7 @@ agents have no database access). No other Neon project, $0.
 | --- | --- | --- |
 | `email` | text, primary key, lowercased: **unique across all accounts** | Import tool / lifecycle job |
 | `user_id` | text, the Logto user ID | Import tool / lifecycle job |
-| `kind` | `campus` / `alternative`; at most one of each per account | Import tool / lifecycle job; IT corrects |
+| `kind` | `campus` / `alternative` / `personal` (alumni without a campus email, notice v1.12); at most one of each per account | Import tool / lifecycle job; IT corrects |
 | `source` | `imported` / `self_signup` / `member` | Import tool / lifecycle job |
 | `verified_at` | timestamp, null until imported or seen as Logto's sign-in email | Import tool / lifecycle job |
 
@@ -355,8 +367,11 @@ changed. Kept with the account (Art. 7(1)); deleted with it.
   a row goes with its account); read, add, change and delete `member_emails`
   and `member_corrections`; read and add `member_consents` (never change);
   **add only** to `member_stats` (it cannot read the statistics). Cannot run
-  any `ppi` function (clean-up or import). At most 2 connections. Also
-  reads and deletes old rows of `ppi.it_changes` (only `id` and `at`).
+  any `ppi` function (clean-up or import). At most 2 connections. On
+  `ppi.it_changes`: deletes old rows and adds its own rows for student to
+  alumni (MEM-16). It reads only `id`, `at`, `user_id`, `field`, `old_value`
+  and `new_value` there and has no right on `actor_id`: it cannot see which
+  IT member made a change, and its rows always say `sistem`.
 - **`ppi_it_panel`** ([`sql/it-panel.sql`](../sql/it-panel.sql)), for the
   IT panel only (MEM-15): reads `members`, `member_emails`,
   `member_corrections`, the consents (not their version); changes only
@@ -379,7 +394,9 @@ ID), for whom (`user_id`), what (`action`, `field`, `old_value`,
 `new_value`), when (`at`, set by the database). Kept 1 year, then the
 lifecycle job deletes it. When the member's account is deleted the row stays
 but the member is taken out: `user_id`, `old_value` and `new_value` become
-empty; who, action, field and when stay.
+empty; who, action, field and when stay. Since notice v1.12 the lifecycle
+job adds a row too when it changes a student to alumni: who = `sistem` (the
+column's default; the table allows it only for this one change).
 
 **`ppi.signup_alerts`**, the sign-up alert list
 ([`sql/it-panel.sql`](../sql/it-panel.sql),
@@ -705,14 +722,14 @@ Who may do what:
 | Blast Mail, Logto app "PPI Blast" (`blast.ppiirlandia.com`, [apps/blast](../../blast), `app:blast`, roles `board` and `it` only) | The sender's account ID from their own sign-in; their own name and sign-in email (`blast.whoami`); the `blast` tables through `ppi_blast` (section 3c) | Other members' names, emails or `customData`; Neon `ppi` tables; the stop list's content; open or click data (Brevo keeps it, the app never fetches it) |
 | Tulis Artikel, Logto app "PPI Artikel" (`artikel.ppiirlandia.com`, [apps/artikel](../../artikel), `app:artikel`, every role; `artikel:review`, role `board` only) | The writer's account ID from their own sign-in; their own name, university and level (`artikel.whoami`, for the name choice); the `artikel` tables through `ppi_artikel` (section 3d); for the board, the real writer and the deciders of an article under review (`artikel.review_names`) | Other members' names, emails or `customData`; phone, county; other Neon `ppi` data; the original photo file name or its location and camera data (removed in the browser before upload) |
 | Jastip Market, Logto app "PPI Jastip" (`jastip.ppiirlandia.com`, [apps/jastip](../../jastip), `app:jastip`, every role; `jastip:review`, role `board` only) | The member's account ID from their own sign-in; their own name (`jastip.whoami`, copied onto a post at submission); the `jastip` tables through `ppi_jastip` (section 3e); a poster's name and contact only when a member presses the contact button (counted, 20 a day) | Other members' emails or `customData`; phone, county; Neon `ppi` data; for the board, any poster's contact; who contacted whom; a reporter's identity |
-| Lifecycle job ([`tools/lifecycle/`](../tools/lifecycle/README.md), GitHub Actions) | Users, roles and `customData` (Management API), the `ppi` tables through `ppi_lifecycle` | Anything outside its tasks; it never reads `ppi.member_stats` |
+| Lifecycle job ([`tools/lifecycle/`](../tools/lifecycle/README.md), GitHub Actions) | Users, roles and `customData` (Management API), the `ppi` tables through `ppi_lifecycle`; gives `alumni` and removes `student` after graduation (MEM-16) | Anything outside its tasks; giving or removing any other role; which IT member made a change; it never reads `ppi.member_stats` |
 | KPU import tool (IT lead's computer, MEM-13) | Creates or updates accounts (name, campus email, role), `ppi.members` / `ppi.member_emails` rows, and `customData.display` | Phone, county, any other `customData` key; the file never leaves that computer |
 | Any later app | Only what its own row in [data-map.md](data-map.md) lists | The rest |
 
 Phone and county go to an app only when its data-map row needs them, and only
 for members who consented.
 
-## 5. Lifecycle jobs (phase 1 built, in dry run)
+## 5. Lifecycle jobs (phase 1 built)
 
 ```mermaid
 flowchart LR
@@ -728,13 +745,14 @@ flowchart LR
 | Job | Rule |
 | --- | --- |
 | Membership type | Sets `biasa` (`1_year_or_more`) / `luar_biasa` (`under_1_year`) from programme length, while the graduation has not passed, AD Pasal 18 (MEM-07); without a length or a graduation month it stays unknown |
+| Student to alumni (since v1.12) | Once the graduation month is over: role `alumni` instead of `student`, logged as `sistem`. Only verified, active accounts without IT's override and without a later graduation waiting for IT. Never touches `it`, `board` or `alumni-network`, never leaves an account without a role ([details](../tools/lifecycle/README.md#student-to-alumni-mem-16)) (MEM-16) |
 | Still in Ireland? | Yearly email; no answer is not proof of leaving, IT decides (MEM-07) |
 | End of membership | 5 years after graduation, leaving Ireland, or ART Pasal 6: B2 screen at next sign-in, 3 months to answer (MEM-08) |
 | Inactivity | No sign-in for 3 years: email 30 days before deleting; a sign-in resets it (MEM-09) |
 | Deletion | Within 3 months; Logto user, `ppi.members` row and corrections together; the creator ID on the member's short links goes at once with the account (database key), the links keep working (notice v1.7 section 6); the member's personal tree page, its links and handles go at once, an organisation page they managed stays without its assignee ID (notice v1.8 section 6); backups age out in 30 days (MEM-10) |
 | Optional data | Removes `phone` / `county` without a current consent (MEM-10) |
 | Study details | Applies the member's direct changes from `display` to `ppi.members`; queues a later graduation, a different study level or a different programme length (from `requests`, or found in `display`) in `ppi.member_corrections`; writes Neon's values back to `display` (section 1b) |
-| New accounts | A Logto user without a `ppi.members` row: adds one, `source = self_signup`, not verified, and its sign-in email as campus email (MEM-14) |
+| New accounts | A Logto user without a `ppi.members` row: adds one, `source = self_signup`, not verified, and its sign-in email: as campus email when it is a university address, otherwise as personal email (MEM-02, MEM-14) |
 | Verification | A waiting self sign-up that IT gave a role: sets `verified_at` |
 | Unverified self sign-ups | Still no role 3 months after sign-up: deleted (notice section 6; counts towards the brake) |
 | Emails | Records the alternative email and every new sign-in email in `ppi.member_emails`, marks Logto-checked addresses verified, and lists addresses already used by another account for IT |
@@ -742,7 +760,8 @@ flowchart LR
 
 **Phase 1, built** ([`tools/lifecycle/`](../tools/lifecycle/README.md)):
 new accounts, verification, emails, consents (official time), study details
-and corrections, membership type, optional data, unverified self sign-ups
+and corrections, membership type, student to alumni, optional data,
+unverified self sign-ups
 (with their statistics row), and clean-up of decided corrections after 30
 days. A deleted sign-up that never gave a graduation year still gets a
 statistics row, with an empty year (decided by IT), and the run counts it.

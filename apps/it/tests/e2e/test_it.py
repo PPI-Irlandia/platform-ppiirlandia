@@ -671,6 +671,7 @@ class ItPanelTests(unittest.TestCase):
         psql(
             "insert into ppi.members (user_id, source, verified_at, eligible) values"
             " (:'waiting', 'self_signup', null, false), (:'waiting_in_list', 'self_signup', null, false);\n"
+            "update ppi.members set expected_graduation = '2020-06-01' where user_id = :'waiting_in_list';\n"
             "insert into ppi.members (user_id, source, verified_at, eligible, membership_type, university, study_level,"
             " expected_graduation, programme_length) values"
             " (:'student', 'imported', now(), true, 'biasa', 'Fake University Dublin', 'master', '2027-09-01', '1_year_or_more'),"
@@ -781,6 +782,9 @@ class ItPanelTests(unittest.TestCase):
         self.assertTrue(pending[S.users["waiting"]["id"]]["outsideList"])
         self.assertFalse(pending[S.users["waiting_in_list"]["id"]]["outsideList"])
         self.assertEqual(pending[S.users["waiting"]["id"]]["email"], "fake.waiting@example.test")
+        # Mahasiswa or Alumni from the graduation month; none given yet: null.
+        self.assertIsNone(pending[S.users["waiting"]["id"]]["status"])
+        self.assertEqual(pending[S.users["waiting_in_list"]["id"]]["status"], "alumni")
         for item in pending.values():
             self.assertTrue(item["version"] and item["deadline"] > item["signedUpAt"])
 

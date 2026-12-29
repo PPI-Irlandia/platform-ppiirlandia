@@ -15,11 +15,15 @@
 </head>
 <body class="page-narrow">
   <!-- Wording of #b1, the status lines, B3, #d, #reminder and #infobar:
-       privacy notice v1.11, parts B1, B3, D and C, word for word
+       privacy notice v1.12, parts B1, B3, D and C, word for word
        (tests/unit/wording.test.js). Elements with class "extra" are fields
        and messages around it; data-part marks notice text shown in more than
        one place. data-detail marks the B1 fields hidden from a member who
-       read v1.2 to v1.4: they are asked only the programme length (MEM-01). -->
+       read v1.2 to v1.4: they are asked only the programme length (MEM-01).
+       akun.js changes the words "Email kampus" ([data-email-label],
+       [data-email-kind]) and "Perkiraan lulus" ([data-graduation-label]) for
+       alumni and for accounts without a campus email (notice v1.12, B1 and
+       D). -->
   <header class="site-header">
     <div class="container">
       <a class="brand" href="/"><img src="/brand/ppi-logo-main.svg" alt="PPI Irlandia" width="27" height="40"></a>
@@ -40,12 +44,17 @@
       <form id="b1-form" novalidate>
         <fieldset id="b1-details" class="details">
           <legend><strong>Data akun Anda</strong> (diperlukan agar akun berfungsi)</legend>
+          <fieldset class="field status-choice" data-status-choice data-detail>
+            <legend>Status Anda:</legend>
+            <p class="radio"><label><input type="radio" name="status" value="student"> Mahasiswa aktif</label></p>
+            <p class="radio"><label><input type="radio" name="status" value="alumni"> Alumni</label></p>
+          </fieldset>
           <div class="field" data-detail>
             <label for="b1-fullname">Nama lengkap</label>
             <input id="b1-fullname" name="fullname" type="text" autocomplete="name" maxlength="128">
           </div>
           <div class="field" data-detail>
-            <span>Email kampus <span class="verified">· ✓ terverifikasi</span></span>
+            <span><span data-email-label>Email kampus</span> <span class="verified">· ✓ terverifikasi</span></span>
             <output id="b1-campus-email" class="email"></output>
           </div>
           <div class="field campus" data-campus data-detail>
@@ -62,7 +71,7 @@
             <p class="extra pending" data-pending="studyLevel" hidden></p>
           </div>
           <div class="field" data-detail>
-            <label for="b1-graduation">Perkiraan lulus</label>
+            <label for="b1-graduation" data-graduation-label>Perkiraan lulus</label>
             <input id="b1-graduation" name="graduation" type="month" placeholder="2027-06" maxlength="7">
             <p class="extra pending" data-pending="expectedGraduation" hidden></p>
           </div>
@@ -83,7 +92,8 @@
             <input id="b1-alt-email" name="alt-email" type="email" autocomplete="email" maxlength="254">
           </div>
           <p class="extra verified" data-alt-verified hidden>✓ Kode benar. Jika email ini sudah dipakai untuk masuk ke akun PPI Irlandia lain, email ini tidak bisa dipakai untuk masuk ke akun ini.</p>
-          <p class="note"><em>Email ini bisa digunakan juga untuk login setelah email kampus terverifikasi.</em></p>
+          <p class="note" data-with-campus><em>Email ini bisa digunakan juga untuk login setelah email kampus terverifikasi.</em></p>
+          <p class="extra note" data-without-campus hidden><em>Email ini bisa digunakan juga untuk login setelah akun terverifikasi.</em></p>
           <p><button type="button" class="btn btn-secondary" data-alt-send>Kirim kode verifikasi</button></p>
           <div class="extra code" data-code hidden>
             <p data-code-sent></p>
@@ -112,7 +122,7 @@
             </div>
           </div>
         </fieldset>
-        <p class="ack"><label><input type="checkbox" name="acknowledge"> Saya telah membaca <strong><a href="https://sso.ppiirlandia.com/ppi/privacy" target="_blank" rel="noopener noreferrer">Pemberitahuan Privasi</a></strong> (versi 1.11) <em>(wajib dicentang)</em></label></p>
+        <p class="ack"><label><input type="checkbox" name="acknowledge"> Saya telah membaca <strong><a href="https://sso.ppiirlandia.com/ppi/privacy" target="_blank" rel="noopener noreferrer">Pemberitahuan Privasi</a></strong> (versi 1.12) <em>(wajib dicentang)</em></label></p>
         <p class="extra error" id="b1-error" role="alert" hidden></p>
         <p class="buttons"><button type="submit" class="btn"><strong>Simpan dan aktifkan akun</strong></button> <button type="button" id="b1-later" class="btn btn-secondary">Tidak sekarang</button></p>
       </form>
@@ -130,7 +140,7 @@
             <input id="set-fullname" name="fullname" type="text" autocomplete="name" maxlength="128">
           </div>
           <div class="field">
-            <span>Email kampus <span class="verified">· ✓ terverifikasi</span></span>
+            <span><span data-email-label>Email kampus</span> <span class="verified">· ✓ terverifikasi</span></span>
             <output id="set-campus-email" class="email"></output>
           </div>
           <div class="field campus" data-campus>
@@ -147,7 +157,7 @@
             <p class="pending" data-pending="studyLevel" hidden></p>
           </div>
           <div class="field">
-            <label for="set-graduation">Perkiraan lulus</label>
+            <label for="set-graduation" data-graduation-label>Perkiraan lulus</label>
             <input id="set-graduation" name="graduation" type="month" placeholder="2027-06" maxlength="7">
             <p class="pending" data-pending="expectedGraduation" hidden></p>
           </div>
@@ -169,7 +179,8 @@
           </div>
           <p class="extra verified" data-alt-verified hidden>✓ Kode benar. Jika email ini sudah dipakai untuk masuk ke akun PPI Irlandia lain, email ini tidak bisa dipakai untuk masuk ke akun ini.</p>
           <p class="note" data-alt-signin hidden>Email ini sedang dipakai untuk masuk. Untuk mengubah atau menghapusnya, ganti dulu email untuk masuk ke email kampus.</p>
-          <p class="note"><em>Email ini bisa digunakan juga untuk login setelah email kampus terverifikasi.</em> Kosongkan kolom lalu tekan Simpan untuk menghapusnya.</p>
+          <p class="note" data-with-campus><em>Email ini bisa digunakan juga untuk login setelah email kampus terverifikasi.</em> Kosongkan kolom lalu tekan Simpan untuk menghapusnya.</p>
+          <p class="extra note" data-without-campus hidden><em>Email ini bisa digunakan juga untuk login setelah akun terverifikasi.</em> Kosongkan kolom lalu tekan Simpan untuk menghapusnya.</p>
           <p><button type="button" class="btn btn-secondary" data-alt-send>Kirim kode verifikasi</button></p>
           <div class="extra code" data-code hidden>
             <p data-code-sent></p>
@@ -207,12 +218,12 @@
       <form id="d" class="switcher" novalidate hidden>
         <fieldset>
           <legend><strong>Email untuk masuk</strong></legend>
-          <p class="radio"><label><input type="radio" name="signin" value="campus"> <output data-email="campus" class="email"></output> · ✓ terverifikasi · Email kampus</label></p>
+          <p class="radio"><label><input type="radio" name="signin" value="campus"> <output data-email="campus" class="email"></output> · ✓ terverifikasi · <span data-email-kind>Email kampus</span></label></p>
           <p class="radio"><label><input type="radio" name="signin" value="alternative"> <output data-email="alternative" class="email"></output> · ✓ terverifikasi · Email alternatif</label></p>
         </fieldset>
         <p class="extra hint" data-alt-warning hidden>Jika email ini sudah dipakai untuk masuk ke akun PPI Irlandia lain, penggantian akan ditolak setelah kode diperiksa.</p>
         <p class="buttons"><button type="submit" class="btn btn-secondary">Simpan</button></p>
-        <p class="note"><em>Email alternatif bisa digunakan juga untuk login setelah email kampus terverifikasi.</em></p>
+        <p class="note" data-with-campus><em>Email alternatif bisa digunakan juga untuk login setelah email kampus terverifikasi.</em></p>
         <div class="extra code" data-code hidden>
           <p data-code-sent></p>
           <p data-part="b3" class="b3">Email universitas bisa terlambat hingga 5 menit. Periksa juga folder Spam. Contoh email universitas: nama@tcd.ie</p>

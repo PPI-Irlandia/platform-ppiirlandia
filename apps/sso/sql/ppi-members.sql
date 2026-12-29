@@ -76,13 +76,15 @@ create table if not exists ppi.members (
 );
 
 -- One row per address, unique across all accounts (section 1a). Which one
--- signs in is Logto's primaryEmail, not stored here.
+-- signs in is Logto's primaryEmail, not stored here. personal: the sign-in
+-- email of an account without a campus email (alumni, privacy notice v1.12);
+-- never recorded as campus.
 create table if not exists ppi.member_emails (
   email text primary key check (
     email = lower(email) and char_length(email) between 3 and 128 and email ~ '^[^@[:space:]]+@[^@[:space:]]+$'
   ),
   user_id text not null references ppi.members (user_id) on delete cascade,
-  kind text not null check (kind in ('campus', 'alternative')),
+  kind text not null check (kind in ('campus', 'alternative', 'personal')),
   source text not null check (source in ('imported', 'self_signup', 'member')),
   verified_at timestamptz,
   created_at timestamptz not null default now(),
@@ -157,6 +159,12 @@ alter table ppi.members drop column if exists programme_start, drop column if ex
 alter table ppi.member_corrections drop constraint if exists member_corrections_field_check;
 alter table ppi.member_corrections add constraint member_corrections_field_check
   check (field in ('university', 'study_level', 'expected_graduation', 'programme_length', 'campus_email'));
+
+-- Databases made before privacy notice v1.12: the kind personal (alumni who
+-- signed up with a personal email). Rows stay as they are.
+alter table ppi.member_emails drop constraint if exists member_emails_kind_check;
+alter table ppi.member_emails add constraint member_emails_kind_check
+  check (kind in ('campus', 'alternative', 'personal'));
 
 create index if not exists member_corrections__user_id on ppi.member_corrections (user_id);
 create index if not exists member_consents__user_id on ppi.member_consents (user_id);

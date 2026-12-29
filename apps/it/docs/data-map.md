@@ -9,7 +9,8 @@ melihat semua link dan menonaktifkan link yang disalahgunakan; setiap
 penonaktifan dicatat") and [v1.8](../../sso/docs/privacy-notice/v1.8.md)
 (tree pages: "Tim IT dapat melihat semua halaman, menyembunyikan halaman
 yang disalahgunakan, dan mengatur nama yang dicadangkan; setiap perubahan
-dicatat").
+dicatat") and [v1.12](../../sso/docs/privacy-notice/v1.12.md) (alumni
+sign-up, automatic change to alumni).
 
 **Purpose.** Let the IT team run member administration without the Logto
 console: approve self sign-ups, switch student / alumni / alumni-network,
@@ -30,7 +31,7 @@ The server checks this on every request; the browser decides nothing.
 | --- | --- | --- |
 | Name, sign-in email, sign-up date, roles | Logto Management API (server only) | Yes |
 | Whether the IT member has an authenticator app | Logto Management API, for the signed-in IT member only | No (used for the gate) |
-| Verification time, eligibility, membership type and override, university, study level, expected graduation, programme length, status, deletion date, source | Neon `ppi.members` (role `ppi_it_panel`) | Yes |
+| Verification time, eligibility, membership type and override, university, study level, expected graduation, programme length, status, deletion date, source | Neon `ppi.members` (role `ppi_it_panel`) | Yes. In "Menunggu verifikasi" the graduation month shows only as Mahasiswa or Alumni, so IT knows which proof to ask for |
 | Campus email | Neon `ppi.member_emails` | Only as the current value of a waiting campus email correction (decided by SQL, not in the panel) |
 | Corrections waiting for IT (field, current and asked value, date) | Neon `ppi.member_corrections` | Yes |
 | Whether the member gave alumni-network consent (latest choice only) | Neon `ppi.member_consents` (not the notice version) | Only as "can be Jaringan Alumni" |
@@ -76,7 +77,8 @@ It checks the IT member's access token in memory (10 minutes, Authorization
 header only, never a cookie) and sets no cookies. Everything it shows or
 changes stays in Logto and Neon ([SSO data map](../../sso/docs/data-map.md)).
 
-**The change log** (`ppi.it_changes`): who (the IT member's account ID), for
+**The change log** (`ppi.it_changes`): who (the IT member's account ID, or
+`sistem` when the lifecycle job changed a student to alumni, MEM-16), for
 which member, what (action, field, old and new value), when. For a short
 link: who, the action (`disable_link`, `enable_link`), the link's code and
 when; no member, no value, and not the reason (it stays on the link until

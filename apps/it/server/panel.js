@@ -35,6 +35,9 @@ export const LEVELS = Object.freeze(['foundation', 'bachelor', 'master', 'phd', 
 export const PROGRAMME_LENGTHS = Object.freeze(['under_1_year', '1_year_or_more']);
 export const TYPES = Object.freeze(['biasa', 'luar_biasa']);
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+/** "Oleh" in the change log when the daily lifecycle job made the change
+ * (student to alumni after graduation, MEM-16). Not an account ID. */
+export const SYSTEM_ACTOR = 'sistem';
 const USER_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 /** A short link's code (the check in apps/sso/sql/shortlink.sql). */
@@ -77,6 +80,19 @@ export function universityDomains(list) {
 export function isUniversityEmail(email, domains) {
   const host = hostOf(email);
   return Boolean(host) && domains.some((d) => host === d || host.endsWith(`.${d}`));
+}
+
+/**
+ * "student" or "alumni" for a waiting sign-up, from the graduation month the
+ * member gave ("YYYY-MM"); null without one. Alumni once the month is over.
+ * During the month itself, a university email means student (the same rule as
+ * statusOf in apps/platform/web/notice.js).
+ */
+export function signupStatus(month, universityEmail, today = new Date()) {
+  if (typeof month !== 'string' || !MONTH.test(month)) return null;
+  const now = today.toISOString().slice(0, 7);
+  if (month === now) return universityEmail ? 'student' : 'alumni';
+  return month < now ? 'alumni' : 'student';
 }
 
 function addMonths(ms, months) {
@@ -132,8 +148,9 @@ export function correctionValue(field, proposed) {
  * @param {ReturnType<import('./store.js').createStore>} deps.store
  * @param {string[]} deps.domains university email domains
  * @param {(event: string, fields?: object) => void} deps.log
+ * @param {() => Date} [deps.today] tests set the date
  */
-export function createPanel({ verify, logto, store, domains, log }) {
+export function createPanel({ verify, logto, store, domains, log, today = () => new Date() }) {
   /**
    * Every API request: a valid token with it:panel, the role it in Logto
    * right now, an authenticator app on the account, and the token says it
@@ -232,13 +249,19 @@ export function createPanel({ verify, logto, store, domains, log }) {
         .map((m) => {
           const u = byId.get(m.userId);
           const signedUp = u.createdAt ?? Date.parse(m.createdAt);
+          const universityEmail = isUniversityEmail(u.email, domains);
+          const now = today();
+          // Alumni sign up with a personal email, so the flag says nothing
+          // about them; in the graduation month itself it stays.
+          const graduated = signupStatus(m.expectedGraduation, true, now) === 'alumni';
           return {
             userId: m.userId,
             name: u.name,
             email: u.email,
             signedUpAt: new Date(signedUp).toISOString(),
             deadline: addMonths(signedUp, UNVERIFIED_MONTHS),
-            outsideList: !isUniversityEmail(u.email, domains),
+            status: signupStatus(m.expectedGraduation, universityEmail, now),
+            outsideList: !universityEmail && !graduated,
             version: m.version,
           };
         });
@@ -298,7 +321,7 @@ export function createPanel({ verify, logto, store, domains, log }) {
 
     /** Tab "Catatan perubahan". Short-link rows name the link (linkCode),
      * not a member; tree rows name the tree name (treeName) and maybe a
-     * member. */
+     * member. Rows of the daily job have the actor SYSTEM_ACTOR. */
     async changes({ userId = null, actorId = null } = {}) {
       if ((userId !== null && !userIdOk(userId)) || (actorId !== null && !userIdOk(actorId))) throw new PanelError(400, 'bad_request');
       const [rows, users] = await Promise.all([store.changes({ userId, actorId }), logto.users()]);
@@ -307,7 +330,7 @@ export function createPanel({ verify, logto, store, domains, log }) {
         ...r,
         linkCode: r.linkCode ?? null,
         treeName: r.treeName ?? null,
-        actor: byId.get(r.actorId)?.name ?? byId.get(r.actorId)?.email ?? null,
+        actor: r.actorId === SYSTEM_ACTOR ? SYSTEM_ACTOR : byId.get(r.actorId)?.name ?? byId.get(r.actorId)?.email ?? null,
         member: r.userId === null ? null : byId.get(r.userId)?.name ?? byId.get(r.userId)?.email ?? null,
       }));
     },

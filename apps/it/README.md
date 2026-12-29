@@ -79,8 +79,10 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
 Seven tabs, all text from `web/labels.js`:
 
 - **Menunggu verifikasi (n):** self sign-ups waiting for an in-person or
-  video check, with the date the account is deleted if nobody verifies it,
-  and a flag for emails outside the university list. Select up to 10, then
+  video check, with Mahasiswa or Alumni (from the graduation month they gave;
+  "—" without one), the date the account is deleted if nobody verifies it,
+  and a flag for emails outside the university list (not for alumni whose
+  graduation month is over: they use a personal email). Select up to 10, then
   approve as Pelajar or Alumni (with a confirmation).
 - **Anggota:** search by name or email. A member's detail switches the role
   (Jaringan Alumni only with the member's recorded consent) and sets the
@@ -115,7 +117,9 @@ Seven tabs, all text from `web/labels.js`:
   it (`tree.names_guard` refuses it too). Up to 10 names per action.
   Wording marked `#tree` in `web/labels.js` is a draft for the IT lead's
   approval.
-- **Catatan perubahan:** the change log, filtered by member or by IT member;
+- **Catatan perubahan:** the change log, filtered by member or by IT member,
+  or by "sistem": students the lifecycle job changed to alumni after their
+  graduation month (MEM-16);
   short-link rows show "Link: <kode>", tree rows "Tree: <nama>" (and the
   member, when there is one).
 
@@ -172,4 +176,6 @@ The end-to-end test runs `apps/sso/sql/shortlink.sql` and `tree.sql` before
 Related: [member-data.md](../sso/docs/member-data.md),
 [corrections.md](../sso/docs/corrections.md), privacy notice
 [v1.4](../sso/docs/privacy-notice/v1.4.md) (change log),
-[v1.8](../sso/docs/privacy-notice/v1.8.md) (tree pages).
+[v1.8](../sso/docs/privacy-notice/v1.8.md) (tree pages),
+[v1.12](../sso/docs/privacy-notice/v1.12.md) (alumni sign-up, automatic
+change to alumni).

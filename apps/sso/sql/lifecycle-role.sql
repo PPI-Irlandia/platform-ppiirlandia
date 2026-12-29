@@ -22,9 +22,16 @@
 --   ppi.member_corrections  read, add, change, delete (30 days after IT decided)
 --   ppi.member_consents     read, add (the official record is never changed)
 --   ppi.member_stats        add only (it never reads the statistics)
---   ppi.it_changes          delete rows older than 1 year: reads only id and
---                           at (only when it-panel.sql made the table; before
---                           that, the job skips this step)
+--   ppi.it_changes          delete rows older than 1 year, and add one row
+--                           when it changes a student to alumni (MEM-16):
+--                           reads only id, at, user_id, field, old_value and
+--                           new_value, adds only user_id, action, field,
+--                           old_value and new_value. No right on actor_id:
+--                           it cannot see which IT member made a change, and
+--                           its own rows always say "sistem" (the column's
+--                           default; it-panel.sql allows such a row only for
+--                           student to alumni). Only when it-panel.sql made
+--                           the table; before that, the job skips both steps
 -- No right on Logto's own tables, no truncate, cannot run ppi.purge_expired()
 -- or the import tool's functions, not a member of any role.
 --
@@ -66,7 +73,22 @@ grant insert on ppi.member_stats to ppi_lifecycle;
 do $$
 begin
   if to_regclass('ppi.it_changes') is not null then
-    grant select (id, at), delete on ppi.it_changes to ppi_lifecycle;
+    -- Without the default and its check, the job's rows would fail or could
+    -- say something else.
+    if not exists (
+      select 1 from information_schema.columns
+       where table_schema = 'ppi' and table_name = 'it_changes' and column_name = 'actor_id'
+         and column_default = '''sistem''::text'
+    ) or not exists (
+      select 1 from pg_constraint
+       where conrelid = to_regclass('ppi.it_changes') and conname = 'it_changes_sistem_check'
+    ) then
+      raise exception 'Run it-panel.sql first: ppi.it_changes does not know "sistem" yet';
+    end if;
+    grant select (id, at, user_id, field, old_value, new_value),
+          insert (user_id, action, field, old_value, new_value),
+          delete
+       on ppi.it_changes to ppi_lifecycle;
   end if;
 end $$;
 
@@ -103,14 +125,15 @@ begin
   ) then
     raise exception 'ppi_lifecycle has a right it must not have';
   end if;
-  -- On the change log only the columns the clean-up needs (the view above
-  -- does not list column rights).
+  -- On the change log only the columns the clean-up and the change to alumni
+  -- need, never actor_id (the view above does not list column rights).
   if exists (
     select 1 from information_schema.column_privileges
      where grantee = 'ppi_lifecycle' and table_schema = 'ppi' and table_name = 'it_changes'
-       and not (privilege_type = 'SELECT' and column_name in ('id', 'at'))
+       and not ((privilege_type = 'SELECT' and column_name in ('id', 'at', 'user_id', 'field', 'old_value', 'new_value'))
+                or (privilege_type = 'INSERT' and column_name in ('user_id', 'action', 'field', 'old_value', 'new_value')))
   ) then
-    raise exception 'ppi_lifecycle may only read id and at of ppi.it_changes';
+    raise exception 'ppi_lifecycle has a right on a column of ppi.it_changes it must not have';
   end if;
   -- The same, also through PUBLIC.
   if exists (
@@ -118,9 +141,10 @@ begin
       cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('REFERENCES')) p(priv)
      where a.attrelid = to_regclass('ppi.it_changes') and a.attnum > 0 and not a.attisdropped
        and has_column_privilege('ppi_lifecycle', a.attrelid, a.attnum, p.priv)
-       and not (p.priv = 'SELECT' and a.attname in ('id', 'at'))
+       and not ((p.priv = 'SELECT' and a.attname in ('id', 'at', 'user_id', 'field', 'old_value', 'new_value'))
+                or (p.priv = 'INSERT' and a.attname in ('user_id', 'action', 'field', 'old_value', 'new_value')))
   ) then
-    raise exception 'ppi_lifecycle may only read id and at of ppi.it_changes';
+    raise exception 'ppi_lifecycle has a right on a column of ppi.it_changes it must not have';
   end if;
   -- Also counts rights given to PUBLIC, which the views above do not list.
   if exists (
