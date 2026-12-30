@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { correctionValue, isUniversityEmail, linkReason, managedRole, MAX_CHANGES, PanelError, signupStatus, SYSTEM_ACTOR } from '../../server/panel.js';
-import { setup, token } from './fakes.js';
+import { pendataan, setup, token } from './fakes.js';
 
 const ME = 'itadmin00001';
 const bearer = async (...args) => `Bearer ${await token(...args)}`;
@@ -57,17 +57,54 @@ describe('gate: every request', () => {
 describe('lists', () => {
   test('waiting sign-ups: flagged outside the university list, with the deletion date', async () => {
     const { panel, logto, store } = setup();
-    logto.add('newbie000001', { email: 'fake.one@tcd.ie', createdAt: Date.UTC(2026, 10, 30) });
-    logto.add('newbie000002', { email: 'fake.two@example.com' });
-    logto.add('newbie000003', { roles: ['student'] }); // got a role in the console meanwhile
+    logto.add('newbie000001', { email: 'fake.one@tcd.ie', createdAt: Date.UTC(2026, 10, 30), customData: pendataan() });
+    logto.add('newbie000002', { email: 'fake.two@example.com', customData: pendataan() });
+    logto.add('newbie000003', { roles: ['student'], customData: pendataan() }); // got a role in the console meanwhile
     for (const id of ['newbie000001', 'newbie000002', 'newbie000003']) store.member(id);
     const list = await panel.pending();
-    assert.deepEqual(list.map((p) => [p.userId, p.outsideList]), [['newbie000001', false], ['newbie000002', true]]);
-    assert.equal(list[0].deadline, '2027-03-02T00:00:00.000Z');
+    // Oldest sign-up first.
+    assert.deepEqual(list.map((p) => [p.userId, p.outsideList]), [['newbie000002', true], ['newbie000001', false]]);
+    assert.equal(list[1].deadline, '2027-03-02T00:00:00.000Z');
+  });
+
+  test('waiting sign-ups: listed at once, before the daily job, and the same after it', async () => {
+    const { panel, logto, store } = setup();
+    logto.add('newbie000001', { customData: pendataan() });
+    const before = await panel.pending();
+    assert.deepEqual(before.map((p) => [p.userId, p.status]), [['newbie000001', 'student']]);
+    store.member('newbie000001'); // the job recorded the same details
+    assert.deepEqual(await panel.pending(), before);
+    for (const word of ['Trinity', 'master', '2027-09', '+353', 'Dublin', 'noticeRead']) assert.ok(!JSON.stringify(before).includes(word), word);
+  });
+
+  test('waiting sign-ups: unfinished pendataan is hidden, with or without a row', async () => {
+    const { panel, logto, store } = setup();
+    logto.add('newbie000001');
+    logto.add('newbie000002', { customData: { display: { expectedGraduation: '2027-09' } } });
+    logto.add('newbie000003', { customData: null });
+    store.member('newbie000001');
+    assert.deepEqual(await panel.pending(), []);
+    logto.customData.set('newbie000001', pendataan());
+    assert.deepEqual((await panel.pending()).map((p) => p.userId), ['newbie000001']);
+  });
+
+  test('waiting sign-ups: finished with values that fail the checks: still listed, status empty', async () => {
+    const { panel, logto } = setup();
+    logto.add('newbie000001', { customData: pendataan({ university: 'x', studyLevel: 'x', expectedGraduation: '2027-13', programmeLength: 'x' }) });
+    logto.add('newbie000002', { customData: { noticeRead: { version: 'v1.5' }, display: 'x' } });
+    assert.deepEqual((await panel.pending()).map((p) => [p.userId, p.status]), [['newbie000001', null], ['newbie000002', null]]);
+  });
+
+  test('waiting sign-ups: a finished member whose role was taken away is listed, without a deletion date', async () => {
+    const { panel, logto, store } = setup();
+    for (const id of ['member000001', 'member000002', 'member000003']) logto.add(id, { customData: pendataan() });
+    store.member('member000001', { verifiedAt: '2026-02-01', eligible: true });
+    store.member('member000002', { source: 'imported', verifiedAt: '2026-02-01', eligible: true });
+    store.member('member000003', { status: 'deleting' }); // the job is deleting this one
+    assert.deepEqual((await panel.pending()).map((p) => [p.userId, p.deadline]), [['member000001', null], ['member000002', null]]);
   });
 
   test('waiting sign-ups: Mahasiswa or Alumni from the graduation month, no flag for alumni', async () => {
-    const { panel, logto, store } = setup({ today: () => new Date('2026-12-29T12:00:00Z') });
     const cases = [
       // id, email, month, status, flagged
       ['newbie000001', 'fake.one@tcd.ie', '2027-09', 'student', false],
@@ -77,16 +114,21 @@ describe('lists', () => {
       // The graduation month itself: the email decides, the flag stays.
       ['newbie000005', 'fake.five@tcd.ie', '2026-12', 'student', false],
       ['newbie000006', 'fake.six@example.com', '2026-12', 'alumni', true],
-      // No form saved yet.
+      // No month at all.
       ['newbie000007', 'fake.seven@example.com', null, null, true],
     ];
-    for (const [id, email, expectedGraduation] of cases) {
-      logto.add(id, { email });
-      store.member(id, { expectedGraduation });
+    // From the row (the official record), and from Logto while there is no
+    // row or the row is still empty.
+    for (const from of ['row', 'logto', 'empty row']) {
+      const { panel, logto, store } = setup({ today: () => new Date('2026-12-29T12:00:00Z') });
+      for (const [id, email, expectedGraduation] of cases) {
+        logto.add(id, { email, customData: pendataan({ expectedGraduation: from === 'row' ? undefined : expectedGraduation }) });
+        if (from !== 'logto') store.member(id, { expectedGraduation: from === 'row' ? expectedGraduation : null });
+      }
+      const list = await panel.pending();
+      assert.deepEqual(list.map((p) => [p.userId, p.email, p.status, p.outsideList]), cases.map(([id, email, , status, flag]) => [id, email, status, flag]), from);
+      assert.ok(list.every((p) => !('expectedGraduation' in p)), 'the month itself is not sent');
     }
-    const list = await panel.pending();
-    assert.deepEqual(list.map((p) => [p.userId, p.email, p.status, p.outsideList]), cases.map(([id, email, , status, flag]) => [id, email, status, flag]));
-    assert.ok(list.every((p) => !('expectedGraduation' in p)), 'the month itself is not sent');
   });
 
   test('signupStatus: only a real month', () => {
@@ -124,58 +166,139 @@ describe('lists', () => {
 });
 
 describe('approve sign-ups', () => {
-  function waiting() {
+  /** One waiting sign-up; `row`: whether the daily job recorded it. */
+  function waiting({ row = true, customData = pendataan() } = {}) {
     const s = setup();
-    s.logto.add('newbie000001');
-    s.store.member('newbie000001');
+    s.logto.add('newbie000001', { customData });
+    if (row) s.store.member('newbie000001');
+    s.version = async (id = 'newbie000001') => (await s.panel.pending()).find((p) => p.userId === id)?.version;
+    s.approve = async (role, version) => (await s.panel.approve(ME, { role, items: [{ userId: 'newbie000001', version: version ?? await s.version() }] }))[0].result;
     return s;
   }
+  const study = (m) => [m.university, m.studyLevel, m.expectedGraduation, m.programmeLength];
 
-  test('gives the role in Logto, verifies and makes eligible in Neon, logs it', async () => {
-    const { panel, logto, store } = waiting();
-    const res = await panel.approve(ME, { role: 'alumni', items: [{ userId: 'newbie000001', version: 'v0' }] });
-    assert.deepEqual(res, [{ userId: 'newbie000001', result: 'ok' }]);
-    assert.deepEqual([...logto.roles.get('newbie000001')], ['alumni']);
-    const m = store.tables.members.get('newbie000001');
-    assert.equal(m.eligible, true);
-    assert.notEqual(m.verifiedAt, null);
-    assert.deepEqual(store.tables.changes.map(({ actorId, userId, action, field, oldValue, newValue }) => [actorId, userId, action, field, oldValue, newValue]),
-      [[ME, 'newbie000001', 'approve_signup', 'role', null, 'alumni']]);
+  for (const row of [true, false]) {
+    test(`gives the role in Logto, verifies and makes eligible in Neon, logs it (${row ? 'after' : 'before'} the daily job)`, async () => {
+      const { panel, logto, store, version } = waiting({ row });
+      const res = await panel.approve(ME, { role: 'alumni', items: [{ userId: 'newbie000001', version: await version() }] });
+      assert.deepEqual(res, [{ userId: 'newbie000001', result: 'ok' }]);
+      assert.deepEqual([...logto.roles.get('newbie000001')], ['alumni']);
+      const m = store.tables.members.get('newbie000001');
+      assert.equal(m.source, 'self_signup');
+      assert.equal(m.eligible, true);
+      assert.notEqual(m.verifiedAt, null);
+      assert.deepEqual(study(m), ['Trinity College Dublin', 'master', '2027-09', '1_year_or_more']);
+      assert.equal(m.membershipType, null, 'the job sets the type');
+      assert.deepEqual(store.tables.changes.map(({ actorId, userId, action, field, oldValue, newValue }) => [actorId, userId, action, field, oldValue, newValue]),
+        [[ME, 'newbie000001', 'approve_signup', 'role', null, 'alumni']]);
+      assert.deepEqual(await panel.pending(), []);
+    });
+  }
+
+  test('the official record wins over what the member typed; only empty details are filled', async () => {
+    const { store, approve } = waiting({ customData: pendataan({ expectedGraduation: '2029-09', studyLevel: 'phd' }) });
+    store.member('newbie000001', { studyLevel: null });
+    assert.equal(await approve('student'), 'ok');
+    assert.deepEqual(study(store.tables.members.get('newbie000001')), ['Trinity College Dublin', 'phd', '2027-09', '1_year_or_more']);
+  });
+
+  test('values that fail the checks are never saved; the account can still be approved', async () => {
+    const { store, approve } = waiting({ row: false, customData: pendataan({ university: '<b>', studyLevel: 'x', expectedGraduation: '2027-13', programmeLength: 12 }) });
+    assert.equal(await approve('student'), 'ok');
+    assert.deepEqual(study(store.tables.members.get('newbie000001')), [null, null, null, null]);
   });
 
   test('only student or alumni', async () => {
-    const { panel } = waiting();
+    const { panel, version } = waiting();
     for (const role of ['alumni-network', 'it', 'board', 'admin', undefined]) {
-      await refused(panel.approve(ME, { role, items: [{ userId: 'newbie000001', version: 'v0' }] }), 400, 'bad_request');
+      await refused(panel.approve(ME, { role, items: [{ userId: 'newbie000001', version: await version() }] }), 400, 'bad_request');
     }
   });
 
-  test('Logto fails: nothing saved, nothing logged', async () => {
-    const { panel, logto, store } = waiting();
-    logto.failOn = 'addRole';
-    const res = await panel.approve(ME, { role: 'student', items: [{ userId: 'newbie000001', version: 'v0' }] });
-    assert.equal(res[0].result, 'failed');
-    assert.equal(store.tables.members.get('newbie000001').verifiedAt, null);
-    assert.equal(store.tables.changes.length, 0);
+  test('Logto fails: nothing saved, nothing logged, no row left behind', async () => {
+    for (const row of [true, false]) {
+      const { logto, store, approve } = waiting({ row });
+      logto.failOn = 'addRole';
+      assert.equal(await approve('student'), 'failed');
+      assert.equal(store.tables.members.get('newbie000001')?.verifiedAt, row ? null : undefined);
+      assert.equal(store.tables.changes.length, 0);
+    }
   });
 
   test('Neon cannot commit after Logto said yes: the role is taken back', async () => {
-    const { panel, logto, store, events } = waiting();
+    const { logto, store, events, approve } = waiting({ row: false });
     store.commitFails = true;
-    const res = await panel.approve(ME, { role: 'student', items: [{ userId: 'newbie000001', version: 'v0' }] });
-    assert.equal(res[0].result, 'failed');
+    assert.equal(await approve('student'), 'failed');
     assert.deepEqual([...logto.roles.get('newbie000001')], []);
+    assert.ok(!store.tables.members.has('newbie000001'));
     assert.ok(events.some((e) => e.event === 'change_undone'));
   });
 
   test('changed since the page loaded, or already has a role: refused', async () => {
-    const { panel, logto } = waiting();
-    let res = await panel.approve(ME, { role: 'student', items: [{ userId: 'newbie000001', version: 'old' }] });
-    assert.equal(res[0].result, 'changed');
+    const { logto, version, approve } = waiting();
+    assert.equal(await approve('student', 'old'), 'changed');
+    const seen = await version();
     logto.roles.get('newbie000001').add('alumni');
-    res = await panel.approve(ME, { role: 'student', items: [{ userId: 'newbie000001', version: 'v0' }] });
-    assert.equal(res[0].result, 'changed');
+    assert.equal(await approve('student', seen), 'changed');
     assert.deepEqual(logto.calls, []);
+  });
+
+  test('the member changed the study details or the email after the list was opened: refused, nothing saved', async () => {
+    for (const change of [
+      (l) => l.customData.set('newbie000001', pendataan({ expectedGraduation: '2025-06' })),
+      (l) => Object.assign(l.people.get('newbie000001'), { email: 'other@example.com' }),
+      (l) => l.customData.set('newbie000001', {}), // no longer finished
+    ]) {
+      const { logto, store, version, approve } = waiting({ row: false });
+      const seen = await version();
+      change(logto);
+      assert.equal(await approve('student', seen), 'changed');
+      assert.ok(!store.tables.members.has('newbie000001'));
+      assert.deepEqual(logto.calls, []);
+    }
+  });
+
+  test('the daily job records the account after the list was opened: still approved', async () => {
+    const { store, version, approve } = waiting({ row: false });
+    const seen = await version();
+    store.member('newbie000001', { version: 'v9' });
+    assert.equal(await approve('student', seen), 'ok');
+  });
+
+  test('account deleted while waiting: refused, no row, log line or role', async () => {
+    const { logto, store, version, approve } = waiting({ row: false });
+    const seen = await version();
+    logto.remove('newbie000001');
+    assert.equal(await approve('student', seen), 'changed');
+    // Deleted between the look in Logto and the new row (foreign key).
+    logto.add('newbie000001', { customData: pendataan() });
+    store.accounts = new Map();
+    assert.equal(await approve('student', seen), 'changed');
+    assert.ok(!store.tables.members.has('newbie000001'));
+    assert.equal(store.tables.changes.length, 0);
+    assert.deepEqual(logto.calls, []);
+  });
+
+  test('approved twice: the second one is refused and logs nothing', async () => {
+    const { store, version, approve } = waiting({ row: false });
+    const seen = await version();
+    assert.equal(await approve('student', seen), 'ok');
+    assert.equal(await approve('alumni', seen), 'changed');
+    assert.equal(store.tables.changes.length, 1);
+  });
+
+  test('a member whose role was taken away: gets one again, the first verification time stays', async () => {
+    const { store, approve } = waiting();
+    store.member('newbie000001', { source: 'imported', verifiedAt: '2026-02-01', eligible: true });
+    assert.equal(await approve('student'), 'ok');
+    assert.equal(store.tables.members.get('newbie000001').verifiedAt, '2026-02-01');
+  });
+
+  test('an account the daily job is deleting is refused', async () => {
+    const { store, version, approve } = waiting();
+    const seen = await version();
+    store.member('newbie000001', { status: 'deleting' });
+    assert.equal(await approve('student', seen), 'changed');
   });
 
   test('never the own account', async () => {
@@ -183,6 +306,20 @@ describe('approve sign-ups', () => {
     store.member(ME, { verifiedAt: null });
     const res = await panel.approve(ME, { role: 'student', items: [{ userId: ME, version: 'v0' }] });
     assert.equal(res[0].result, 'own_account');
+  });
+
+  test('no name, email or account ID in the log, whatever happens', async () => {
+    const { logto, store, events, version, approve } = waiting({ row: false });
+    const seen = await version();
+    assert.equal(await approve('student', 'old'), 'changed');
+    logto.failOn = 'addRole';
+    assert.equal(await approve('student', seen), 'failed');
+    logto.failOn = null;
+    store.commitFails = true;
+    assert.equal(await approve('student', seen), 'failed');
+    const text = JSON.stringify(events);
+    assert.deepEqual(events.map((e) => e.event), ['change_failed', 'change_undone']);
+    for (const value of ['newbie000001', 'Fake', 'tcd.ie', ME, seen]) assert.ok(!text.includes(value), value);
   });
 
   test(`at most ${MAX_CHANGES} per action`, async () => {

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { loadAssets } from './assets.js';
 import { createVerifier } from './auth.js';
 import { LogtoAdmin } from './logto.js';
-import { createPanel, universityDomains } from './panel.js';
+import { createPanel, universityDomains, universityNames } from './panel.js';
 import { logEvent, startServer } from './server.js';
 import { loadSettings } from './settings.js';
 import { createSignupAlert, verifierRoleId } from './signup-alert.js';
@@ -28,12 +28,15 @@ function plainSvg(body) {
 let settings;
 let files;
 let domains;
+let officialNames;
 let roleId;
 let assets;
 try {
   settings = loadSettings();
   // Copied in at build time from apps/sso/docs/institutions.json (Dockerfile).
-  domains = universityDomains(JSON.parse(readFileSync(new URL('config/institutions.json', root), 'utf8')));
+  const institutions = JSON.parse(readFileSync(new URL('config/institutions.json', root), 'utf8'));
+  domains = universityDomains(institutions);
+  officialNames = universityNames(institutions);
   // Who the sign-up alert mentions in Discord (not a secret).
   roleId = verifierRoleId(JSON.parse(readFileSync(new URL('server/discord.json', root), 'utf8')));
   files = {
@@ -55,7 +58,7 @@ try {
 
 const store = createStore(settings.database);
 const logto = new LogtoAdmin({ endpoint: settings.logtoEndpoint, appId: settings.m2mAppId, appSecret: settings.m2mAppSecret });
-const panel = createPanel({ verify: createVerifier(settings), logto, store, domains, log: logEvent });
+const panel = createPanel({ verify: createVerifier(settings), logto, store, domains, officialNames, log: logEvent });
 // Only when the secret has the Discord webhook and the Logto signing key.
 const signupAlert = settings.signupAlert && createSignupAlert({
   signingKey: settings.signupAlert.hookSigningKey,

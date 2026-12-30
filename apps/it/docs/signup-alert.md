@@ -17,6 +17,11 @@ Discord channel:
   Logto sending the same request again never posts again.
 - **Only accounts waiting for verification** (no Logto role, MEM-14). An
   imported or already verified member who activates gets no alert.
+- **Same rule as the list.** "Menunggu verifikasi" in the panel shows exactly
+  these accounts (form finished, no role; one function,
+  [`server/signup-data.js`](../server/signup-data.js)), read from Logto when
+  the tab is opened. So the account is there when the message arrives, and IT
+  can approve it at once, without waiting for the daily lifecycle job.
 - **Sent by the IT panel's server** (Cloud Run `ppi-ie-it`) straight to
   Discord. Not through OpenBot or the Discord bridge.
 - **Discord down?** The sign-up is not affected (the member's save is done in

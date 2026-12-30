@@ -1,7 +1,8 @@
 // Every SQL statement of the IT panel, as the Neon role ppi_it_panel
 // (apps/sso/sql/it-panel.sql: read the ppi member tables, the short links
-// and the tree pages, change a few columns, add change-log rows; the only
-// delete is a reserved tree name without a page). The role's search_path
+// and the tree pages, change a few columns, add change-log rows and the
+// member row of a sign-up being approved; the only delete is a reserved tree
+// name without a page). The role's search_path
 // is pg_catalog, so every name carries its schema. Values always travel as
 // parameters ($1), never inside the SQL text.
 
@@ -9,8 +10,8 @@ import pg from 'pg';
 
 export class CommitError extends Error {}
 
-/** Columns of ppi.members the panel shows (no phone, county or customData:
- * those live in Logto and the panel never reads them). */
+/** Columns of ppi.members the panel shows (no phone or county: those live in
+ * Logto and the panel never reads them). */
 const MEMBER_COLUMNS = `m.user_id, m.source, m.verified_at, m.eligible, m.membership_type, m.status_override,
   m.university, m.study_level, to_char(m.expected_graduation, 'YYYY-MM') as expected_graduation,
   m.programme_length, m.status, m.delete_after, m.created_at, m.updated_at`;
@@ -106,9 +107,29 @@ function transactionApi(client) {
       const { rows } = await q(`select ${MEMBER_COLUMNS}, ${VERSION} from ppi.members m where m.user_id = $1 for update`, [userId]);
       return member(rows[0]) ?? null;
     },
-    async verify(userId) {
-      const r = await q(`update ppi.members set verified_at = now(), eligible = true, updated_at = now()
-        where user_id = $1 and verified_at is null`, [userId]);
+    /** The row of a self sign-up the lifecycle job has not recorded yet;
+     * nothing when it is there. The role may only give user_id, so the
+     * database's default source "self_signup" always applies. Waits for the
+     * job or another IT member adding the same row. False when the account
+     * no longer exists (foreign key to Logto's users): the transaction can
+     * then only be rolled back. */
+    async addMember(userId) {
+      try {
+        await q('insert into ppi.members (user_id) values ($1) on conflict do nothing', [userId]);
+        return true;
+      } catch (error) {
+        if (error?.code === '23503') return false;
+        throw error;
+      }
+    },
+    /** IT approved the account: verified now (an earlier time stays) and
+     * eligible. Study details only where the row has none yet. */
+    async approve(userId, study) {
+      const r = await q(`update ppi.members set verified_at = coalesce(verified_at, now()), eligible = true,
+          university = coalesce(university, $2), study_level = coalesce(study_level, $3),
+          expected_graduation = coalesce(expected_graduation, ($4::text || '-01')::date),
+          programme_length = coalesce(programme_length, $5), updated_at = now()
+        where user_id = $1`, [userId, study.university, study.studyLevel, study.expectedGraduation, study.programmeLength]);
       return r.rowCount;
     },
     async setType(userId, membershipType, override) {
@@ -217,14 +238,6 @@ export function createStore(database, { Pool = pg.Pool } = {}) {
     async claimSignupAlert(userId) {
       const result = await pool.query('insert into ppi.signup_alerts (user_id) values ($1) on conflict do nothing', [userId]);
       return result.rowCount === 1;
-    },
-
-    /** Self sign-ups the lifecycle job recorded and nobody verified yet. */
-    async pendingSignups() {
-      const rows = await query(`select ${MEMBER_COLUMNS}, ${VERSION} from ppi.members m
-        where m.source = 'self_signup' and m.verified_at is null and m.status = 'active'
-        order by m.created_at`);
-      return rows.map(member);
     },
 
     /** All members, or the given ones. */

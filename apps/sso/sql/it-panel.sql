@@ -50,7 +50,11 @@
 --   ppi.members             read; change only verified_at, eligible,
 --                           membership_type, status_override, university,
 --                           study_level, expected_graduation,
---                           programme_length, updated_at
+--                           programme_length, updated_at; add (user_id only:
+--                           the row of a new self sign-up IT approves before
+--                           the daily lifecycle job has recorded it; every
+--                           other column gets its default, so source is always
+--                           "self_signup" and never "imported")
 --   ppi.member_emails       read
 --   ppi.member_corrections  read; change only decided_at, accepted
 --   ppi.member_consents     read only id, user_id, choice, given, recorded_at
@@ -101,6 +105,13 @@ alter role ppi_it_panel set idle_in_transaction_session_timeout = '60s';
 alter role ppi_it_panel set search_path = pg_catalog;
 
 begin;
+
+-- ------------------------------------------------------- ppi.members --
+-- The source of a row that does not name one: only the IT panel's, whose role
+-- has no right on this column. The lifecycle job and the import name it.
+-- First in this transaction, so ppi.members is locked before the log, in the
+-- same order as an approval in the panel (no deadlock).
+alter table ppi.members alter column source set default 'self_signup';
 
 -- ------------------------------------------------------------ the log --
 create table if not exists ppi.it_changes (
@@ -251,6 +262,7 @@ grant select on ppi.members, ppi.member_emails, ppi.member_corrections, ppi.it_c
 grant select (id, user_id, choice, given, recorded_at) on ppi.member_consents to ppi_it_panel;
 grant update (verified_at, eligible, membership_type, status_override, university, study_level,
               expected_graduation, programme_length, updated_at) on ppi.members to ppi_it_panel;
+grant insert (user_id) on ppi.members to ppi_it_panel;
 grant update (decided_at, accepted) on ppi.member_corrections to ppi_it_panel;
 grant insert (actor_id, user_id, action, field, old_value, new_value, link_code, tree_name) on ppi.it_changes to ppi_it_panel;
 grant insert (user_id) on ppi.signup_alerts to ppi_it_panel;
@@ -347,6 +359,7 @@ begin
         or (privilege_type = 'UPDATE' and table_name = 'members'
             and column_name in ('verified_at', 'eligible', 'membership_type', 'status_override', 'university',
                                 'study_level', 'expected_graduation', 'programme_length', 'updated_at'))
+        or (privilege_type = 'INSERT' and table_name = 'members' and column_name = 'user_id')
         or (privilege_type = 'UPDATE' and table_name = 'member_corrections' and column_name in ('decided_at', 'accepted'))
         or (privilege_type = 'INSERT' and table_name = 'it_changes'
             and column_name in ('actor_id', 'user_id', 'action', 'field', 'old_value', 'new_value', 'link_code', 'tree_name'))
@@ -388,6 +401,7 @@ begin
         or (p.priv = 'UPDATE' and c.relname = 'members'
             and a.attname in ('verified_at', 'eligible', 'membership_type', 'status_override', 'university',
                               'study_level', 'expected_graduation', 'programme_length', 'updated_at'))
+        or (p.priv = 'INSERT' and c.relname = 'members' and a.attname = 'user_id')
         or (p.priv = 'UPDATE' and c.relname = 'member_corrections' and a.attname in ('decided_at', 'accepted'))
         or (p.priv = 'INSERT' and c.relname = 'it_changes'
             and a.attname in ('actor_id', 'user_id', 'action', 'field', 'old_value', 'new_value', 'link_code', 'tree_name'))

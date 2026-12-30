@@ -106,6 +106,38 @@ test('later saves of the same account: no second post', async () => {
   assert.equal(h.posts.length, 1);
 });
 
+test('the alert and the list "Menunggu verifikasi" agree: same accounts, whatever was saved', async () => {
+  const saved = [
+    {}, null, { noticeRead: null }, { noticeRead: 'yes' }, { noticeRead: true }, { noticeRead: {} }, { noticeRead: [] },
+    { noticeRead: { version: 'v1.5' } }, { noticeRead: { version: '1.12' }, display: 'x' }, { noticeRead: { version: '1.12' }, display: { expectedGraduation: 'x' } },
+  ];
+  const h = harness();
+  const { logto, panel } = setup();
+  const alerted = [];
+  for (const [i, customData] of saved.entries()) {
+    for (const roles of [[], ['student']]) {
+      const id = `newbie${String(i).padStart(5, '0')}${roles.length}`;
+      logto.add(id, { customData, roles });
+      h.logto.add(id, { roles });
+      const before = h.posts.length;
+      assert.equal(await h.send(payload(id, customData)), 204);
+      if (h.posts.length > before) alerted.push(id);
+    }
+  }
+  assert.equal(alerted.length, 5);
+  assert.deepEqual((await panel.pending()).map((p) => p.userId).sort(), alerted.sort());
+});
+
+test('Logto sends the request twice: one post, listed once', async () => {
+  const h = harness();
+  const { logto, panel } = setup();
+  const customData = { noticeRead: { version: '1.12' } };
+  for (const l of [logto, h.logto]) l.add('newbie000001', { customData });
+  await Promise.all([h.send(payload('newbie000001', customData)), h.send(payload('newbie000001', customData))]);
+  assert.equal(h.posts.length, 1);
+  assert.equal((await panel.pending()).length, 1);
+});
+
 test('no post: bad signature, other event, not activated, has a role, account gone', async () => {
   const h = harness();
   h.logto.add('newbie000001');

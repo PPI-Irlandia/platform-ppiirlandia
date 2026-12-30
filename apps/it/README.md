@@ -17,7 +17,9 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
           2. live checks in Logto: role it, an authenticator app (TOTP)
           then:  Logto Management API (allowlisted calls only, server/logto.js)
                  Neon, role ppi_it_panel (apps/sso/sql/it-panel.sql):
-                   ppi member tables, shortlink.links (read; disable/enable),
+                   ppi member tables (read; change a few columns; add the
+                   row of a sign-up being approved),
+                   shortlink.links (read; disable/enable),
                    tree.pages/names (read; hide/show; reserved names)
                  every change -> ppi.it_changes (kept 1 year)
 ```
@@ -39,8 +41,9 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
   diperlukan") are `customPhrases` in `apps/sso/config/logto.yaml`.
 - **Never:** delete accounts, give or remove `it` or `board` (Logto console,
   IT lead only), change the IT member's own account, more than 10 changes
-  per action, phone, county or `customData` (the sign-up alert only checks
-  whether `customData.noticeRead` is set).
+  per action, phone, county or other `customData` (only whether
+  `customData.noticeRead` is set, and the study details of a waiting
+  sign-up; never written).
 - **Every change is logged** in `ppi.it_changes`: who, what, old and new
   value, when; kept 1 year (lifecycle job). A short-link row names the link
   (`link_code`) and no member; the disable reason stays on the link, not in
@@ -65,11 +68,11 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
 
 | Path | What |
 | --- | --- |
-| `server/` | Node server (no framework): settings, token check, the gate and the actions (`panel.js`), Logto Management API allowlist (`logto.js`), Neon queries (`store.js`), routes and security headers, the sign-up alert (`signup-alert.js`, Discord role in `discord.json`) |
+| `server/` | Node server (no framework): settings, token check, the gate and the actions (`panel.js`), Logto Management API allowlist (`logto.js`), Neon queries (`store.js`), what is read from a new sign-up and the rule "finished pendataan" (`signup-data.js`), routes and security headers, the sign-up alert (`signup-alert.js`, Discord role in `discord.json`) |
 | `web/` | The page (`index.html`, `main.js` → `dist/app.js`, `style.css`), bundled with the Logto browser SDK by `npm run build`. `labels.js` holds every word the page shows, as approved by the IT lead in #it-panel |
 | `deploy/env.yaml` | Plain Cloud Run settings (the deploy adds `LOGTO_APP_ID`; the secret comes from Secret Manager) |
 | `tests/unit/` | Unit tests with fake Logto and database (`npm test`) |
-| `tests/e2e/` | End-to-end tests with a real Logto, Postgres and fake users (`sh tests/run.sh`, needs Docker) |
+| `tests/e2e/` | End-to-end tests with a real Logto, Postgres and fake users (`sh tests/run.sh`, needs Docker and Node) |
 | `docs/setup.md` | What the admin session does, once |
 | `docs/data-map.md` | What the panel reads, changes and logs |
 | `docs/signup-alert.md` | The sign-up alert to Discord: how it works, turning it on |
@@ -78,9 +81,17 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
 
 Seven tabs, all text from `web/labels.js`:
 
-- **Menunggu verifikasi (n):** self sign-ups waiting for an in-person or
-  video check, with Mahasiswa or Alumni (from the graduation month they gave;
-  "—" without one), the date the account is deleted if nobody verifies it,
+- **Menunggu verifikasi (n):** everyone who finished pendataan and has no
+  role, waiting for an in-person or video check. Read from Logto each time,
+  with the same rule as the sign-up alert, so a new sign-up is there at once;
+  an account that has not finished the form is not listed. Approving works
+  before the daily lifecycle job has seen the account: it adds the
+  `ppi.members` row with the study details the job would save, and the job
+  adds the emails, consents and membership type at its next run. If the
+  member changed something after the list was opened, the approval is refused
+  and the list has to be loaded again. Each line shows Mahasiswa or Alumni
+  (from the graduation month they gave; "—" without a valid one), the date
+  the account is deleted if nobody verifies it,
   and a flag for emails outside the university list (not for alumni whose
   graduation month is over: they use a personal email). Select up to 10, then
   approve as Pelajar or Alumni (with a confirmation).
@@ -171,7 +182,10 @@ sh tests/run.sh        # end-to-end, needs Docker
   It never creates the service or the secret and never makes it public.
 
 The end-to-end test runs `apps/sso/sql/shortlink.sql` and `tree.sql` before
-`it-panel.sql`, as the admin session does.
+`it-panel.sql` and `lifecycle-role.sql` after it, as the admin session does,
+and the daily lifecycle job (`apps/sso/tools/lifecycle`) on the same fake
+accounts, to show that approving before or after the job gives the same
+records.
 
 Related: [member-data.md](../sso/docs/member-data.md),
 [corrections.md](../sso/docs/corrections.md), privacy notice

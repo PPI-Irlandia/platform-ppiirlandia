@@ -42,16 +42,18 @@ The server checks this on every request; the browser decides nothing.
 | Reserved and system tree names: name, kind, assignee account ID, created time, whether a page uses it | Neon `tree.names`, `tree.pages` | Yes, except the assignee account ID (used only to look up the name and email below). Handles and old handles are not listed |
 | The page owner's or the name assignee's name and sign-in email | Logto Management API (the same user list) | Yes, in "Halaman tree" and "Nama dicadangkan" |
 | Accounts a reserved name can be given to: name, sign-in email, member roles, account ID | Logto Management API (accounts with one of the five member roles only) | Yes, in the "Ubah pengelola" / "Cadangkan nama" form; the account ID only as the choice sent back |
+| New sign-ups waiting for verification: whether `customData.noticeRead` is set (the member finished pendataan) and the study details the member typed (`display` and `requests`: university, study level, expected graduation, programme length), each checked again as the lifecycle job does. The rest of `customData` comes in the same answer and is dropped unread, never kept or logged ([`server/signup-data.js`](../server/signup-data.js)) | Logto Management API (server only), when the list is opened and again at the approval | Only as Mahasiswa or Alumni ("—" without a valid graduation month). The page also gets a one-way fingerprint of the email and study details, so an approval notices a change |
 | Sign-up alert: the account ID and whether `customData.noticeRead` is set. Logto's webhook request carries the whole account (name, email, phone, custom data); everything else in it is dropped unread, never kept or logged | Logto webhook `User.Data.Updated` (signed), pushed to `POST /hooks/logto` | No |
 
-Never read: phone, county, `customData` (except whether `noticeRead` is set,
-above), passwords, activity logs, the statistics table, Logto's own tables.
+Never read: phone, county, consents and other `customData` (except whether
+`noticeRead` is set and the study details of a waiting sign-up, above),
+passwords, activity logs, the statistics table, Logto's own tables.
 
 ## What it changes
 
 | Change | Where | Logged |
 | --- | --- | --- |
-| Approve a self sign-up as student or alumni | Logto role; `ppi.members.verified_at` and `eligible` | Yes |
+| Approve a self sign-up as student or alumni | Logto role; `ppi.members.verified_at` and `eligible`. When the daily lifecycle job has not recorded the account yet: also adds its `ppi.members` row, and fills the study details that are still empty with the checked values the member typed | Yes |
 | Switch student / alumni / alumni-network (alumni-network only with the member's consent) | Logto role | Yes |
 | Membership type, manual or back to automatic | `ppi.members.membership_type`, `status_override` | Yes |
 | Accept or refuse a correction (study level, expected graduation, programme length, university) | `ppi.members` field; `ppi.member_corrections.decided_at`, `accepted` | Yes |

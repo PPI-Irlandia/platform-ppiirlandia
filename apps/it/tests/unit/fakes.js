@@ -19,6 +19,22 @@ export const SETTINGS = Object.freeze({
 });
 
 export const DOMAINS = ['tcd.ie', 'ucd.ie'];
+export const OFFICIAL_NAMES = new Set(['Trinity College Dublin', 'University College Dublin']);
+
+/** What the pendataan form saves in customData (made-up values). */
+export function pendataan(display = {}, more = {}) {
+  return {
+    schema: 1,
+    noticeRead: { version: '1.12', at: '2026-12-01T10:00:00.000Z' },
+    consents: { phone: { given: true, version: '1.12', at: '2026-12-01T10:00:00.000Z' } },
+    phone: '+353000000000',
+    county: 'Dublin',
+    display: {
+      university: 'Trinity College Dublin', studyLevel: 'master', expectedGraduation: '2027-09', programmeLength: '1_year_or_more', at: '2026-12-01T10:00:00.000Z', ...display,
+    },
+    ...more,
+  };
+}
 
 const { publicKey, privateKey } = await generateKeyPair('ES384');
 const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'ES384' };
@@ -43,6 +59,7 @@ const ROLE_NAMES = [...MANAGED_ROLES, ...PROTECTED_ROLES];
 export class FakeLogto {
   constructor() {
     this.people = new Map(); // id -> { id, name, email, createdAt }
+    this.customData = new Map(); // id -> what the member saved
     this.roles = new Map(); // id -> Set of names
     this.totp = new Set();
     this.calls = [];
@@ -50,7 +67,8 @@ export class FakeLogto {
     this.failOnce = false; // true: only the next such call fails
   }
 
-  add(id, { name = `Fake ${id}`, email = `${id}@tcd.ie`, roles = [], totp = false, createdAt = Date.UTC(2026, 10, 1) } = {}) {
+  add(id, { name = `Fake ${id}`, email = `${id}@tcd.ie`, roles = [], totp = false, createdAt = Date.UTC(2026, 10, 1), customData = {} } = {}) {
+    this.customData.set(id, customData);
     this.people.set(id, { id, name, email, createdAt });
     this.roles.set(id, new Set(roles));
     if (totp) this.totp.add(id);
@@ -65,9 +83,18 @@ export class FakeLogto {
 
   async hasAuthenticator(id) { return this.totp.has(id); }
 
-  async user(id) { return this.people.get(id) ?? null; }
+  /** The account is deleted: Logto and (foreign key) Neon forget it. */
+  remove(id) {
+    for (const part of [this.people, this.roles, this.customData, this.totp]) part.delete(id);
+  }
 
-  async users() { return [...this.people.values()]; }
+  person(id, readSignup) {
+    return { ...this.people.get(id), ...(readSignup ? { signup: readSignup(this.customData.get(id)) } : {}) };
+  }
+
+  async user(id, readSignup) { return this.people.has(id) ? this.person(id, readSignup) : null; }
+
+  async users(readSignup) { return [...this.people.keys()].map((id) => this.person(id, readSignup)); }
 
   async roleMembers() {
     return new Map([...this.roles].filter(([, r]) => r.size).map(([id, r]) => [id, [...r].filter((x) => ROLE_NAMES.includes(x))]));
@@ -88,6 +115,29 @@ export class FakeLogto {
   }
 }
 
+function memberRow(userId, extra = {}) {
+  return {
+    userId,
+    source: 'self_signup',
+    verifiedAt: null,
+    eligible: false,
+    membershipType: null,
+    override: false,
+    university: 'Trinity College Dublin',
+    studyLevel: 'master',
+    expectedGraduation: '2027-09',
+    programmeLength: '1_year_or_more',
+    status: 'active',
+    deleteAfter: null,
+    createdAt: '2026-11-01T00:00:00.000Z',
+    version: 'v0',
+    ...extra,
+  };
+}
+
+/** A row as ppi.members' defaults make it: no study details yet. */
+const EMPTY_ROW = Object.freeze({ university: null, studyLevel: null, expectedGraduation: null, programmeLength: null, createdAt: 'now' });
+
 /** ppi.members, ppi.member_corrections, ppi.member_consents,
  * ppi.it_changes, shortlink.links, tree.names and tree.pages in memory, with
  * the store's interface. A transaction works on a copy that replaces the
@@ -98,6 +148,7 @@ export class FakeStore {
       members: new Map(), corrections: new Map(), consents: [], changes: [], links: new Map(), names: new Map(), pages: new Map(),
     };
     this.commitFails = false;
+    this.accounts = null; // the Logto accounts the foreign key knows (setup)
     this.clock = 0;
     this.signupAlerts = new Set(); // ppi.signup_alerts
     this.claimFails = false;
@@ -111,23 +162,7 @@ export class FakeStore {
   }
 
   member(userId, extra = {}) {
-    this.tables.members.set(userId, {
-      userId,
-      source: 'self_signup',
-      verifiedAt: null,
-      eligible: false,
-      membershipType: null,
-      override: false,
-      university: 'Trinity College Dublin',
-      studyLevel: 'master',
-      expectedGraduation: '2027-09',
-      programmeLength: '1_year_or_more',
-      status: 'active',
-      deleteAfter: null,
-      createdAt: '2026-11-01T00:00:00.000Z',
-      version: 'v0',
-      ...extra,
-    });
+    this.tables.members.set(userId, memberRow(userId, extra));
   }
 
   correction(id, userId, field, proposed) {
@@ -207,10 +242,6 @@ export class FakeStore {
     this.tables.consents.push({ userId, choice: 'alumniNetwork', given, recordedAt: this.tables.consents.length });
   }
 
-  async pendingSignups() {
-    return [...this.tables.members.values()].filter((m) => m.source === 'self_signup' && m.verifiedAt === null && m.status === 'active');
-  }
-
   async members(ids = null) {
     return [...this.tables.members.values()].filter((m) => ids === null || ids.includes(m.userId));
   }
@@ -242,10 +273,16 @@ export class FakeStore {
     const touch = (m) => { this.clock += 1; m.version = `v${this.clock}`; };
     const t = {
       lockMember: async (id) => (copy.members.has(id) ? { ...copy.members.get(id) } : null),
-      verify: async (id) => {
+      addMember: async (id) => {
+        if (this.accounts && !this.accounts.has(id)) return false;
+        if (!copy.members.has(id)) copy.members.set(id, memberRow(id, EMPTY_ROW));
+        return true;
+      },
+      approve: async (id, study) => {
         const m = copy.members.get(id);
-        if (!m || m.verifiedAt !== null) return 0;
-        Object.assign(m, { verifiedAt: 'now', eligible: true });
+        if (!m) return 0;
+        for (const [field, value] of Object.entries(study)) m[field] ??= value;
+        Object.assign(m, { verifiedAt: m.verifiedAt ?? 'now', eligible: true });
         touch(m);
         return 1;
       },
@@ -327,9 +364,10 @@ export class FakeStore {
 export function setup({ today } = {}) {
   const logto = new FakeLogto();
   const store = new FakeStore();
+  store.accounts = logto.people;
   const events = [];
   logto.add('itadmin00001', { name: 'Fake IT Admin', roles: ['it', 'student'], totp: true });
   store.member('itadmin00001', { source: 'imported', verifiedAt: '2026-01-01', eligible: true });
-  const panel = createPanel({ verify, logto, store, domains: DOMAINS, today, log: (event, fields) => events.push({ event, ...fields }) });
+  const panel = createPanel({ verify, logto, store, domains: DOMAINS, officialNames: OFFICIAL_NAMES, today, log: (event, fields) => events.push({ event, ...fields }) });
   return { logto, store, panel, events };
 }

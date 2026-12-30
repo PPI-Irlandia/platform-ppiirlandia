@@ -16,6 +16,10 @@ on:
       - "apps/sso/sql/it-panel.sql"
       - "apps/sso/sql/shortlink.sql"
       - "apps/sso/sql/tree.sql"
+      - "apps/sso/sql/lifecycle-role.sql"
+      # The panel checks a new sign-up's details as the daily job does.
+      - "apps/sso/tools/lifecycle/**"
+      - "apps/sso/tools/institutions.js"
       - "apps/sso/deploy/**"
       - ".github/workflows/it-*.yml"
   schedule:
@@ -100,6 +104,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26" # as sso-lifecycle, whose script the test runs
       - name: End-to-end tests with Logto and PostgreSQL (fake data only)
         run: sh tests/run.sh
       - name: Scan the IT panel image (fixable high and critical)

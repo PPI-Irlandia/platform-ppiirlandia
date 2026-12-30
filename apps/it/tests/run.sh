@@ -1,7 +1,8 @@
 #!/bin/sh
 # End-to-end test of the IT panel (apps/it): PostgreSQL, the pinned Logto
 # image and the panel image, all with made-up data (tests/e2e/test_it.py).
-# Needs docker, Python 3.10+ and yq or PyYAML.
+# Needs docker, Node 20+ (for the daily lifecycle job), Python 3.10+ and yq
+# or PyYAML.
 #   SKIP_BUILD=1      use an existing ${IT_IMAGE} instead of building it
 #   IT_IMAGE=name     image tag (default ppi-it:ci)
 #   KEEP_CONTAINERS=1 leave the containers running after the test

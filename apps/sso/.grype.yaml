@@ -342,3 +342,62 @@ ignore:
       name: node-forge
       version: 1.4.3
       type: npm
+  # Added 2026-12-30 (approved by adityaldy in #it-panel): Logto uses node-forge
+  # only to create the certificate of a SAML app or a SAML SSO connector, and
+  # production has neither (GUARDRAIL-EXCEPTIONS.md, SEC-15).
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-6pgf-8pq2-6hv6
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: node-forge
+      version: 1.4.3
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-hvfg-x766-5wj9
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: node-forge
+      version: 1.4.3
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-fmgx-xj44-xhxr
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: node-forge
+      version: 1.4.3
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-v534-89xw-5wvm
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: node-forge
+      version: 1.4.3
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-g43v-85q5-vxpx
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: node-forge
+      version: 1.4.3
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-3749-gxg9-4qm7
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: node-forge
+      version: 1.4.3
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-m29p-c7xq-xwj3
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: node-forge
+      version: 1.4.3
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-4f2g-8g52-xpr2
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: node-forge
+      version: 1.4.3
+      type: npm

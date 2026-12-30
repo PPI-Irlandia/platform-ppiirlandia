@@ -74,6 +74,37 @@ test('member changes still log without a link code', async () => {
   assert.doesNotMatch(pool.calls[1].text, /select m\.user_id/, 'a member row names the member directly');
 });
 
+// --------------------------------------------------------- sign-ups (#it-panel)
+
+test('approve: adds a row with only the account ID, fills only empty study details, keeps an earlier verification', async () => {
+  const { store, pool } = storeWith([]);
+  await store.transaction(async (t) => {
+    assert.equal(await t.addMember('newbie000001'), true);
+    await t.approve('newbie000001', { university: 'Trinity College Dublin', studyLevel: 'master', expectedGraduation: '2027-09', programmeLength: null });
+  });
+  const [, add, approve] = pool.calls;
+  assert.equal(add.text, 'insert into ppi.members (user_id) values ($1) on conflict do nothing');
+  assert.deepEqual(add.values, ['newbie000001']);
+  for (const part of ['verified_at = coalesce(verified_at, now())', 'eligible = true', 'university = coalesce(university, $2)', 'study_level = coalesce(study_level, $3)',
+    "expected_graduation = coalesce(expected_graduation, ($4::text || '-01')::date)", 'programme_length = coalesce(programme_length, $5)']) {
+    assert.ok(approve.text.includes(part), part);
+  }
+  assert.deepEqual(approve.values, ['newbie000001', 'Trinity College Dublin', 'master', '2027-09', null]);
+});
+
+test('addMember: false when the account is gone, other errors stay errors', async () => {
+  for (const [code, gone] of [['23503', true], ['42501', false]]) {
+    const { store, pool } = storeWith([]);
+    pool.query = async (text) => {
+      if (text.startsWith('insert')) throw Object.assign(new Error('fake'), { code });
+      return { rows: [], rowCount: 0 };
+    };
+    const run = store.transaction(async (t) => { assert.equal(await t.addMember('newbie000001'), false); return 'gone'; });
+    if (gone) assert.equal(await run, 'gone');
+    else await assert.rejects(run, (e) => e.code === '42501');
+  }
+});
+
 // ------------------------------------------------------------- tree (#tree)
 
 const PAGE = {

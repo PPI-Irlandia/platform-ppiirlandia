@@ -6,8 +6,10 @@ links, the tree pages and the role ppi_it_panel (apps/sso/sql/ppi-members.sql,
 shortlink.sql, tree.sql, it-panel.sql), the pinned
 Logto image the way the SSO deploys it (apps/sso/scripts/render_env.sh), and
 the panel image built from apps/it with the settings from deploy/env.yaml
-plus the one secret IT_PANEL_SECRET, and a fake Discord (a few lines of Node
-in the panel image) that records the sign-up alert's posts.
+plus the one secret IT_PANEL_SECRET, a fake Discord (a few lines of Node
+in the panel image) that records the sign-up alert's posts, and the daily
+lifecycle job as it is on main (apps/sso/tools/lifecycle), run against the
+same Logto and database.
 
 Logto is set up through its Management API as apps/sso/config/logto.yaml
 describes it: the API resource with the permission it:panel, the roles, the
@@ -21,7 +23,7 @@ carried by real sign-ins.
 
 Every value is made up: *.test host names, fake names, example.test
 addresses, random passwords and secrets made for this run. Run with
-tests/run.sh (needs docker, yq or PyYAML and Python 3.10+). Tests run in
+tests/run.sh (needs docker, Node 20+, yq or PyYAML and Python 3.10+). Tests run in
 order and share one set of containers.
 """
 
@@ -37,9 +39,11 @@ import secrets
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -103,6 +107,7 @@ class S:
     db_password = secrets.token_hex(16)
     pg_password = secrets.token_hex(16)
     panel_db_password = secrets.token_hex(16)
+    lifecycle_db_password = secrets.token_hex(16)
     m2m_id = "ppitestm2m" + secrets.token_hex(4)
     m2m_secret = secrets.token_hex(24)
     panel_m2m_id = "ppitestit" + secrets.token_hex(4)
@@ -122,6 +127,7 @@ class S:
     tokens: dict[str, dict] = {}
     corrections: dict[str, int] = {}
     notes: list[str] = []
+    job_output = ""
 
 
 # ---------------------------------------------------------------- helpers --
@@ -328,10 +334,71 @@ def logto_hook(user: str, event: str = "User.Data.Updated", key: str | None = No
     return status
 
 
-def activate(user: str) -> None:
-    """What B1 ("Simpan dan aktifkan akun") saves through the Account API."""
+def activate(user: str, **more: object) -> None:
+    """What B1 ("Simpan dan aktifkan akun") saves through the Account API;
+    `more`: other customData keys of the form."""
     mgmt("PATCH", f"/users/{S.users[user]['id']}/custom-data",
-         {"customData": {"noticeRead": {"version": "1.5", "at": "2026-12-01T10:00:00.000Z"}}})
+         {"customData": {"noticeRead": {"version": "1.5", "at": "2026-12-01T10:00:00.000Z"}, **more}})
+
+
+def new_sign_up(key: str, name: str, email: str) -> str:
+    """A fake self sign-up: an account without a role, form not filled in."""
+    u = {"username": f"fake_{key}_{secrets.token_hex(3)}", "password": secrets.token_urlsafe(18), "name": name, "email": email}
+    u["id"] = mgmt("POST", "/users", {"username": u["username"], "password": u["password"], "name": name, "primaryEmail": email})["id"]  # type: ignore[index]
+    S.users[key] = u
+    return u["id"]
+
+
+def waiting_list(token: str) -> dict[str, dict]:
+    """The tab "Menunggu verifikasi", by account ID."""
+    return {p["userId"]: p for p in ok(token, "/api/pending")["pending"]}
+
+
+def lifecycle_job() -> str:
+    """One run of the daily lifecycle job in apply mode, as the workflow
+    sso-lifecycle does it, with psql inside the database container."""
+    with tempfile.TemporaryDirectory(prefix="ppiit-psql-") as tmp:
+        wrapper = Path(tmp) / "psql"
+        wrapper.write_text(
+            "#!/bin/sh\nexec docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE"
+            f" -e PGSSLMODE -e PGAPPNAME {DB} psql \"$@\"\n"
+        )
+        wrapper.chmod(0o700)
+        res = run("node", str(SSO_DIR / "tools" / "lifecycle" / "lifecycle.mjs"), check=False, timeout=180, env={
+            **{k: v for k, v in os.environ.items() if not k.startswith("PG")},
+            "LOGTO_ENDPOINT": f"http://127.0.0.1:{SSO_PORT}",
+            "PPI_LIFECYCLE_APP_ID": S.m2m_id,
+            "PPI_LIFECYCLE_APP_SECRET": S.m2m_secret,
+            "PPI_LIFECYCLE_DB_URL": f"postgresql://ppi_lifecycle:{S.lifecycle_db_password}@127.0.0.1:5432/logto?sslmode=disable",
+            "PPI_LIFECYCLE_MODE": "apply",
+            "PPI_PSQL": str(wrapper),
+        })
+    assert res.returncode == 0, f"lifecycle job: {res.returncode}\n{res.stdout[-3000:]}{res.stderr[-1000:]}"
+    return res.stdout + res.stderr
+
+
+def member_records(key: str) -> dict:
+    """Everything the database and Logto keep about one member, without the
+    times and with the account's own ID and address left out."""
+    u = S.users[key]
+    who = {"who": u["id"], "email": u["email"], "alternative": u["alternative"]}
+    addresses = {u["email"]: "SIGN-IN", u["alternative"]: "ALTERNATIVE"}
+    return {
+        "member": rows("select to_jsonb(m) - 'user_id' - 'created_at' - 'updated_at' - 'verified_at' as m, verified_at is not null as verified"
+                       " from ppi.members m where user_id = :'who'", who),
+        "emails": rows("select replace(replace(email, :'email', 'SIGN-IN'), :'alternative', 'ALTERNATIVE') as email, kind, source, verified_at is not null as verified"
+                       " from ppi.member_emails where user_id = :'who' order by kind", who),
+        "consents": rows("select choice, given, version, device_at from ppi.member_consents where user_id = :'who' order by choice", who),
+        "corrections": rows("select field, proposed, decided_at from ppi.member_corrections where user_id = :'who' order by field", who),
+        "customData": without_times(mgmt("GET", f"/users/{who['who']}/custom-data"), addresses),
+        "roles": sorted(role_names(key)),
+    }
+
+
+def without_times(value: object, addresses: dict[str, str]) -> object:
+    if isinstance(value, dict):
+        return {k: without_times(v, addresses) for k, v in value.items() if k != "at"}
+    return addresses.get(value, value) if isinstance(value, str) else value
 
 
 def ok(token: str, path: str, payload: object | None = None) -> dict:
@@ -628,9 +695,10 @@ class ItPanelTests(unittest.TestCase):
     def test_06_ppi_tables_and_panel_role(self) -> None:
         """As the admin session does it (apps/sso/sql/it-panel.sql header),
         then the password the admin would reset in the Neon console."""
-        for name in ("ppi-members.sql", "shortlink.sql", "tree.sql", "it-panel.sql"):
+        for name in ("ppi-members.sql", "shortlink.sql", "tree.sql", "it-panel.sql", "lifecycle-role.sql"):
             psql((SSO_DIR / "sql" / name).read_text())
         psql("alter role ppi_it_panel password :'pw';\n", {"pw": S.panel_db_password})
+        psql("alter role ppi_lifecycle password :'pw';\n", {"pw": S.lifecycle_db_password})
 
     def test_07_fake_people(self) -> None:
         in_list = json.loads((SSO_DIR / "docs" / "institutions.json").read_text())["institutions"][0]["domains"][0]["domain"]
@@ -691,6 +759,8 @@ class ItPanelTests(unittest.TestCase):
         for row in rows("select id, user_id, field from ppi.member_corrections"):
             key = next(k for k, u in S.users.items() if u["id"] == row["user_id"])
             S.corrections[f"{key}:{row['field']}"] = row["id"]
+        # Finished pendataan; "waiting" does that in test_25.
+        activate("waiting_in_list")
         # Short links as the shortlink app would have written them (made-up
         # codes and targets), and one its creator deleted (only the code).
         psql(
@@ -777,16 +847,13 @@ class ItPanelTests(unittest.TestCase):
         session = ok(token, "/api/session")
         self.assertEqual(session, {"id": S.users["it_totp"]["id"], "name": "Fake IT Satu"})
 
-        pending = {p["userId"]: p for p in ok(token, "/api/pending")["pending"]}
-        self.assertEqual(set(pending), {S.users["waiting"]["id"], S.users["waiting_in_list"]["id"]})
-        self.assertTrue(pending[S.users["waiting"]["id"]]["outsideList"])
-        self.assertFalse(pending[S.users["waiting_in_list"]["id"]]["outsideList"])
-        self.assertEqual(pending[S.users["waiting"]["id"]]["email"], "fake.waiting@example.test")
-        # Mahasiswa or Alumni from the graduation month; none given yet: null.
-        self.assertIsNone(pending[S.users["waiting"]["id"]]["status"])
-        self.assertEqual(pending[S.users["waiting_in_list"]["id"]]["status"], "alumni")
-        for item in pending.values():
-            self.assertTrue(item["version"] and item["deadline"] > item["signedUpAt"])
+        # "waiting" has a row but has not finished pendataan: hidden.
+        pending = waiting_list(token)
+        self.assertEqual(set(pending), {S.users["waiting_in_list"]["id"]})
+        item = pending[S.users["waiting_in_list"]["id"]]
+        self.assertFalse(item["outsideList"])
+        self.assertEqual(item["status"], "alumni")  # from the graduation month
+        self.assertTrue(item["version"] and item["deadline"] > item["signedUpAt"])
 
         members = {m["userId"]: m for m in ok(token, "/api/members")["members"]}
         student = members[S.users["student"]["id"]]
@@ -894,6 +961,11 @@ class ItPanelTests(unittest.TestCase):
         u = S.users["waiting"]
         for value in (u["id"], u["username"], u["name"], u["email"]):
             self.assertNotIn(value, posts[0]["body"])
+        # In "Menunggu verifikasi" at once. Mahasiswa or Alumni comes from the
+        # graduation month; none given: null ("—").
+        item = waiting_list(token_for("it_totp"))[u["id"]]
+        self.assertEqual((item["name"], item["email"], item["status"], item["outsideList"]),
+                         ("Fake Menunggu Satu", "fake.waiting@example.test", None, True))
         # Saving again (and Logto sending again): no second post.
         self.assertEqual(logto_hook("waiting"), 204)
         self.assertEqual(logto_hook("waiting"), 204)
@@ -1271,6 +1343,148 @@ class ItPanelTests(unittest.TestCase):
         stripped = next(c for c in changes if c["id"] == before[0]["id"])
         self.assertEqual((stripped["userId"], stripped["member"], stripped["oldValue"], stripped["newValue"]), (None, None, None, None))
 
+    # --------------------------------- new sign-ups and the daily job --
+    def test_40a_new_sign_up_before_the_daily_job(self) -> None:
+        """The list needs no ppi.members row, only finished pendataan and no
+        role (the alert's rule). The daily job has not run yet."""
+        token, other = token_for("it_totp"), token_for("it_optout")
+        university = json.loads((SSO_DIR / "docs" / "institutions.json").read_text())["institutions"][0]["name"]
+        good = {"university": university, "studyLevel": "master", "expectedGraduation": f"{time.gmtime().tm_year + 1}-09", "programmeLength": "1_year_or_more"}
+
+        def approve(who: str, version: str, by: str = token) -> list[str]:
+            return results(by, "/api/approve", {"role": "student", "items": [{"userId": who, "version": version}]})
+
+        def left(who: str) -> list[dict]:
+            return rows("select (select count(*)::int from ppi.members where user_id = :'who') as member,"
+                        " (select count(*)::int from ppi.it_changes where user_id = :'who') as log,"
+                        " (select count(*)::int from users_roles where user_id = :'who') as roles", {"who": who})
+
+        nothing = [{"member": 0, "log": 0, "roles": 0}]
+        # Not finished: hidden and refused.
+        unfinished = new_sign_up("unfinished", "Fake Belum Selesai", "fake.unfinished@example.test")
+        mgmt("PATCH", f"/users/{unfinished}/custom-data", {"customData": {"display": good}})
+        self.assertNotIn(unfinished, waiting_list(token))
+        self.assertEqual(approve(unfinished, "x"), ["changed"])
+        self.assertEqual(left(unfinished), nothing)
+
+        # Finished, but nothing typed passes the checks: listed with "—" and
+        # approved without the bad values.
+        invalid = new_sign_up("invalid", "Fake Data Salah", "fake.invalid@example.test")
+        activate("invalid", display={"university": "Universitas <b>Palsu</b>", "studyLevel": "penyihir", "expectedGraduation": "2027-13", "programmeLength": 12})
+        item = waiting_list(token)[invalid]
+        self.assertIsNone(item["status"])
+        self.assertEqual(approve(invalid, item["version"]), ["ok"])
+        self.assertEqual(rows("select source, verified_at is not null as verified, eligible, university, study_level, expected_graduation, programme_length"
+                              " from ppi.members where user_id = :'who'", {"who": invalid}),
+                         [{"source": "self_signup", "verified": True, "eligible": True, "university": None, "study_level": None,
+                           "expected_graduation": None, "programme_length": None}])
+
+        # The member saves something else after IT opened the list: refused,
+        # and nothing is left; with the new list it works.
+        edited = new_sign_up("edited", "Fake Ganti Data", "fake.edited@example.test")
+        activate("edited", display=good)
+        seen = waiting_list(token)[edited]
+        self.assertEqual(seen["status"], "student")
+        for value in (university, "master", good["expectedGraduation"]):
+            self.assertNotIn(value, json.dumps(seen))
+        activate("edited", display={**good, "expectedGraduation": "2020-06"})
+        self.assertEqual(approve(edited, seen["version"]), ["changed"])
+        self.assertEqual(left(edited), nothing)
+        now = waiting_list(token)[edited]
+        self.assertEqual(now["status"], "alumni")
+        # Two IT members approve at the same moment: one role, one log row.
+        with ThreadPoolExecutor(2) as pool:
+            both = list(pool.map(lambda by: approve(edited, now["version"], by), (token, other)))
+        self.assertEqual(sorted(both), [["changed"], ["ok"]])
+        self.assertEqual(left(edited), [{"member": 1, "log": 1, "roles": 1}])
+
+        # The account is deleted while waiting: refused, nothing left behind.
+        gone = new_sign_up("gone", "Fake Hapus Akun", "fake.gone@example.test")
+        activate("gone", display=good)
+        self.assertEqual(logto_hook("gone"), 204)
+        seen = waiting_list(token)[gone]
+        mgmt("DELETE", f"/users/{gone}")
+        self.assertEqual(approve(gone, seen["version"]), ["changed"])
+        self.assertNotIn(gone, waiting_list(token))
+        self.assertEqual(left(gone), nothing)
+        self.assertEqual(rows("select 1 from ppi.signup_alerts where user_id = :'who'", {"who": gone}), [])
+
+    def test_40b_approved_before_or_after_the_daily_job_is_the_same(self) -> None:
+        """Two members type the same. The first is approved before the job
+        sees the account, the second after it: every record ends up equal,
+        and more job runs change nothing."""
+        token = token_for("it_totp")
+        first_in_list = json.loads((SSO_DIR / "docs" / "institutions.json").read_text())["institutions"][0]
+        year = time.gmtime().tm_year
+        at = "2026-12-01T10:00:00.000Z"
+        keys = ("early", "late")
+        for n, key in enumerate(keys):
+            email = f"ppi-it-e2e-{key}@{first_in_list['domains'][0]['domain']}"
+            new_sign_up(key, f"Fake Kembar {n + 1}", email)
+            S.users[key]["alternative"] = f"fake.{key}.lain@example.test"
+            activate(
+                key, schema=1, alternativeEmail={"address": S.users[key]["alternative"], "at": at}, phone="+353870000000", county="Dublin",
+                consents={"phone": {"given": True, "version": "1.5", "at": at}, "county": {"given": True, "version": "1.5", "at": at}},
+                display={"campusEmail": email, "university": first_in_list["name"], "studyLevel": "master",
+                         "expectedGraduation": f"{year + 1}-09", "programmeLength": "1_year_or_more", "at": at},
+                # Later than shown: waits for IT either way (MEM-02).
+                requests={"expectedGraduation": {"value": f"{year + 2}-09", "at": at}},
+            )
+        early, late = (S.users[k]["id"] for k in keys)
+
+        # Logto sends the webhook twice for the first: one alert. For the
+        # second it is lost: no alert. Both are listed, once, without a row.
+        posts = len(discord_posts())
+        self.assertEqual([logto_hook("early"), logto_hook("early")], [204, 204])
+        self.assertEqual(len(discord_posts()), posts + 1)
+        listed = [p["userId"] for p in ok(token, "/api/pending")["pending"]]
+        self.assertEqual((listed.count(early), listed.count(late)), (1, 1))
+        self.assertEqual(rows("select 1 from ppi.members where user_id in (:'early', :'late')", ids()), [])
+        before = waiting_list(token)
+
+        # Approve the first now.
+        saved = {k: mgmt("GET", f"/users/{S.users[k]['id']}")["updatedAt"] for k in keys}  # type: ignore[index]
+        self.assertEqual(results(token, "/api/approve", {"role": "student", "items": [{"userId": early, "version": before[early]["version"]}]}), ["ok"])
+        self.assertEqual(role_names("early"), {"student"})
+        self.assertEqual(rows("select verified_at = updated_at as same, now() - verified_at < interval '1 minute' as recent from ppi.members where user_id = :'early'", ids()),
+                         [{"same": True, "recent": True}])
+        verified = rows("select verified_at from ppi.members where user_id = :'early'", ids())
+
+        # The job, then the second approval. The list opened before the job
+        # ran still counts: the job recorded what IT saw.
+        S.job_output += lifecycle_job()
+        self.assertEqual(waiting_list(token)[late], before[late])
+        self.assertEqual(results(token, "/api/approve", {"role": "student", "items": [{"userId": late, "version": before[late]["version"]}]}), ["ok"])
+        # The official consent time is Logto's, not moved by the approval.
+        for key in keys:
+            self.assertEqual(rows("select distinct (extract(epoch from recorded_at) * 1000)::bigint as at from ppi.member_consents where user_id = :'who'",
+                                  {"who": S.users[key]["id"]}), [{"at": saved[key]}], key)
+
+        S.job_output += lifecycle_job()
+        a, b = (member_records(k) for k in keys)
+        self.assertEqual(a, b)
+        self.assertEqual(len(a["member"]), 1)
+        member = a["member"][0]
+        self.assertTrue(member["verified"])
+        self.assertEqual({k: member["m"][k] for k in ("source", "eligible", "membership_type", "university", "study_level", "expected_graduation", "programme_length", "status")},
+                         {"source": "self_signup", "eligible": True, "membership_type": "biasa", "university": first_in_list["name"], "study_level": "master",
+                          "expected_graduation": f"{year + 1}-09-01", "programme_length": "1_year_or_more", "status": "active"})
+        self.assertEqual(a["emails"], [
+            {"email": "ALTERNATIVE", "kind": "alternative", "source": "member", "verified": False},
+            {"email": "SIGN-IN", "kind": "campus", "source": "self_signup", "verified": True}])
+        self.assertEqual([(c["choice"], c["given"]) for c in a["consents"]], [("county", True), ("notice", True), ("phone", True)])
+        self.assertEqual([(c["field"], c["proposed"], c["decided_at"]) for c in a["corrections"]], [("expected_graduation", f"{year + 2}-09", None)])
+        self.assertEqual(a["roles"], ["student"])
+        # Once more: nothing changes, nothing doubles, the approval time stays.
+        S.job_output += lifecycle_job()
+        self.assertEqual([member_records(k) for k in keys], [a, a])
+        self.assertEqual(rows("select verified_at from ppi.members where user_id = :'early'", ids()), verified)
+        self.assertEqual(rows("select action, count(*)::int as n from ppi.it_changes where user_id in (:'early', :'late') group by action", ids()),
+                         [{"action": "approve_signup", "n": 2}])
+        # The bad values of test_40a stay out after the job, too.
+        self.assertEqual(rows("select university, study_level, expected_graduation, programme_length, eligible from ppi.members where user_id = :'invalid'", ids()),
+                         [{"university": None, "study_level": None, "expected_graduation": None, "programme_length": None, "eligible": True}])
+
     def test_41_no_member_data_in_logs(self) -> None:
         text = logs(WEB)
         self.assertIn('"event":"panel_change"', text)
@@ -1280,7 +1494,11 @@ class ItPanelTests(unittest.TestCase):
             for value in (u["id"], u["username"], u["password"], u["name"], u.get("email"), u.get("secret")):
                 if value:
                     self.assertNotIn(value, text)
-        for value in ("eyJ", S.panel_db_password, S.panel_m2m_secret, S.hook_key, S.discord_token, "discord.test", "example.test", "Fake University"):
+        for u in S.users.values():
+            for value in (u["id"], u["name"], u.get("email"), u.get("alternative")):
+                if value:
+                    self.assertNotIn(value, S.job_output)
+        for value in ("+353870000000", "penyihir", "Palsu", "eyJ", S.panel_db_password, S.panel_m2m_secret, S.hook_key, S.discord_token, "discord.test", "example.test", "Fake University"):
             self.assertNotIn(value, text)
 
     def test_42_bad_settings_refuse_to_start(self) -> None:

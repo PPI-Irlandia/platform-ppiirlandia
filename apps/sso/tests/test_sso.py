@@ -807,6 +807,7 @@ class SsoTests(unittest.TestCase):
             res = psql(sql, user="ppi_member_data", check=False)
             self.assertNotEqual(res.returncode, 0, sql)
             self.assertIn("permission denied", res.stderr, sql)
+        self.it_panel_adds_member()
         # A value without a member, and an unknown action, are refused.
         for sql, check in (
             ("insert into ppi.it_changes (actor_id, action, old_value) values ('fake-it-lead', 'set_role', 'x')", "it_changes_check"),
@@ -821,6 +822,9 @@ class SsoTests(unittest.TestCase):
             ("grant delete on ppi.member_stats to public;", "can delete or write where it must not: member_stats"),
             ("grant select (version) on ppi.member_consents to public;", "can use a column it must not: member_consents.version SELECT"),
             ("grant update (status) on ppi.members to public;", "can use a column it must not: members.status UPDATE"),
+            ("grant insert (source) on ppi.members to public;", "can use a column it must not: members.source INSERT"),
+            ("grant insert (verified_at) on ppi.members to public;", "can use a column it must not: members.verified_at INSERT"),
+            ("grant insert on ppi.members to public;", "can use a column it must not: members.source INSERT"),
         ):
             psql(widen, user="logto")
             try:
@@ -865,6 +869,52 @@ class SsoTests(unittest.TestCase):
             psql(sql_file("it-panel.sql"), user="logto")
         psql(sql_file("it-panel.sql"), user="logto")
         psql(sql_file("lifecycle-role.sql"), user="logto")
+
+    def it_panel_adds_member(self) -> None:
+        """Approving a sign-up before the lifecycle job recorded it: the panel
+        adds the member row with the account ID alone (called by test 44a)."""
+        query(
+            "insert into users (tenant_id, id, primary_email) values ('default', 'fake-it-new', 'fake-it-new@example.com');",
+            user="logto",
+        )
+        # The two statements of apps/it/server/store.js; twice is one row.
+        for _ in range(2):
+            psql("insert into ppi.members (user_id) values ('fake-it-new') on conflict do nothing", user="ppi_it_panel")
+        row = "select source || '|' || coalesce(verified_at::text, '') || '|' || eligible || '|' || status || '|' || num_nulls(membership_type, university, study_level, expected_graduation, programme_length, delete_after) from ppi.members where user_id = 'fake-it-new'"
+        self.assertEqual(query(row), "self_signup||false|active|6")
+        # The daily job's own insert (tools/lifecycle/lib.mjs) then adds nothing.
+        psql("insert into ppi.members (user_id, source) values ('fake-it-new', 'self_signup') on conflict do nothing", user="ppi_lifecycle")
+        self.assertEqual(query("select count(*) from ppi.members where user_id = 'fake-it-new'"), "1")
+        # Only the account ID: nothing else can be chosen at the insert.
+        self.assertEqual(
+            query(
+                "select string_agg(column_name, ',') from information_schema.column_privileges"
+                " where table_schema = 'ppi' and table_name = 'members' and grantee in ('ppi_it_panel', 'PUBLIC') and privilege_type = 'INSERT'"
+            ),
+            "user_id",
+        )
+        for column, value in (
+            ("source", "'self_signup'"), ("source", "'imported'"), ("verified_at", "now()"), ("eligible", "true"),
+            ("status_override", "true"), ("status", "'active'"), ("created_at", "now()"), ("delete_after", "null"),
+        ):
+            sql = f"insert into ppi.members (user_id, {column}) values ('fake-it-b', {value})"
+            res = psql(sql, user="ppi_it_panel", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn("permission denied", res.stderr, sql)
+        # Only an account that exists in Logto.
+        res = psql("insert into ppi.members (user_id) values ('fake-it-none') on conflict do nothing", user="ppi_it_panel", check=False)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("members_user_id_fkey", res.stderr)
+        # An existing row is not overwritten through "on conflict".
+        res = psql(
+            "insert into ppi.members (user_id) values ('fake-it-new') on conflict (user_id) do update set source = 'imported'",
+            user="ppi_it_panel", check=False,
+        )
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("permission denied", res.stderr)
+        # The row goes with the account.
+        query("delete from users where id = 'fake-it-new'", user="logto")
+        self.assertEqual(query("select count(*) from ppi.members where user_id = 'fake-it-new'"), "0")
 
     def test_44b_it_changes_strip_and_clean_up(self) -> None:
         query(
