@@ -6,8 +6,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
-  ACTION_LABELS, BUTTONS, COLUMNS, EMPTY, HEADINGS, INTROS, MAX_CHANGES, MAX_REASON, MESSAGES, REASON_HELP, SYSTEM_ACTOR, TABS,
-  approveConfirm, clicksText, disableConfirm, enableConfirm, failureText, formatDate, formatDateTime, formatMonth,
+  ACTION_LABELS, BUTTONS, COLUMNS, EMAIL_LABELS, EMAIL_RESEND, EMPTY, HEADINGS, INTROS, MAX_CHANGES, MAX_REASON, MESSAGES, REASON_HELP, SYSTEM_ACTOR, TABS,
+  approveConfirm, clicksText, disableConfirm, emailGroups, emailGroupText, emailLabel, enableConfirm, failureText, formatDate, formatDateTime, formatMonth,
   linkLogText, linkStatusText, reasonOk, resultText, programmeLabel, rolesText, selectedText, shortLink, signupStatusLabel, statusLabel,
   tabText, typeLabel, valueText,
   NAME_KIND_LABELS, NO_ASSIGNEE, NO_ORG_ASSIGNEE, NO_PAGE, NOT_APPLICABLE, PAGE_EXISTS, PAGE_KIND_LABELS, TREE_HOST,
@@ -83,6 +83,25 @@ test('results of a change action in words', () => {
   assert.equal(resultText([{ result: 'changed' }, { result: 'failed' }]), 'Data belum tersimpan. Coba lagi nanti.');
   assert.equal(resultText([]), 'Data belum tersimpan. Coba lagi nanti.');
   assert.equal(failureText('something_new'), 'Data belum tersimpan. Coba lagi nanti.');
+});
+
+test('the approval email: IT sees how it went, and "Kirim ulang" only where it can help', () => {
+  assert.deepEqual({ ...EMAIL_LABELS }, {
+    sent: 'Email pemberitahuan terkirim', sending: 'Email sedang dikirim', failed: 'Email gagal dikirim', uncertain: 'Status email tidak pasti',
+  });
+  assert.deepEqual([...EMAIL_RESEND], ['failed', 'uncertain']);
+  assert.equal(BUTTONS.resendEmail, 'Kirim ulang');
+  assert.equal(MESSAGES.emailUncertainConfirm, 'Email mungkin sudah terkirim. Kirim lagi?');
+  assert.equal(emailLabel(null), null, 'approved before this email existed');
+  const groups = emailGroups([
+    { userId: 'a', result: 'ok', email: 'failed' }, { userId: 'b', result: 'ok', email: 'sent' }, { userId: 'c', result: 'changed' }, { userId: 'd', result: 'ok', email: 'sent' },
+  ]);
+  assert.deepEqual(groups, [{ state: 'sent', userIds: ['b', 'd'] }, { state: 'failed', userIds: ['a'] }]);
+  assert.equal(emailGroupText(groups[1]), 'Email gagal dikirim.');
+  assert.equal(emailGroupText(groups[0], ['Fake Budi', 'Fake Sari']), 'Email pemberitahuan terkirim: Fake Budi, Fake Sari');
+  assert.equal(emailGroupText({ state: 'already' }), 'Email sudah terkirim atau sedang dikirim.');
+  // Asked before an uncertain email goes out again; the server checks too.
+  assert.match(web('main.js'), /if \(confirmed && !\(await confirmDialog\(MESSAGES\.emailUncertainConfirm, BUTTONS\.resendEmail\)\)\) return;/);
 });
 
 test('the page script never writes HTML from strings', () => {

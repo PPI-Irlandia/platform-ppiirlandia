@@ -1,6 +1,7 @@
 -- PPI Irlandia SSO: the IT change log (ppi.it_changes), the sign-up alert
--- list (ppi.signup_alerts) and the limited role of the IT panel (apps/it,
--- it.ppiirlandia.com), ppi_it_panel. Rules:
+-- list (ppi.signup_alerts), the approval email list (ppi.approval_emails) and
+-- the limited role of the IT panel (apps/it, it.ppiirlandia.com),
+-- ppi_it_panel. Rules:
 -- guardrails/03-ppi-membership.md MEM-15, docs/member-data.md, privacy notice
 -- v1.4 (IT change log, kept 1 year), v1.7 (short links: IT can disable a
 -- misused link; every disable and re-enable is logged), v1.8 (tree pages: IT
@@ -46,6 +47,14 @@
 -- already activated in the form at that moment are put in, so they never get
 -- an alert late.
 --
+-- The approval email list (apps/it/docs/approval-email.md): one row per account
+-- whose first approval in the panel gets the one email "Akun PPI Irlandia Anda
+-- sudah aktif": the account ID, the state of that email, and when it changed.
+-- No name and no email address. The panel adds the row together with the
+-- approval, and may only send after it changed the state itself, so two clicks
+-- never send two emails. A row goes with its account (on delete cascade from
+-- public.users). Accounts approved before this table have no row: no email.
+--
 -- What the role can do, and nothing else:
 --   ppi.members             read; change only verified_at, eligible,
 --                           membership_type, status_override, university,
@@ -75,6 +84,8 @@
 --                           delete)
 --   ppi.signup_alerts       add (user_id only; cannot read, change or
 --                           delete, cannot set the time)
+--   ppi.approval_emails     read; add (user_id only: every row starts as
+--                           "pending"); change only status and at; no delete
 -- No other delete, no right on ppi.member_stats or Logto's own tables, no
 -- truncate, cannot run any ppi, shortlink or tree function (so it cannot
 -- delete a member's link or page, or add one), not a member of any role.
@@ -246,12 +257,27 @@ end $$;
 comment on table ppi.signup_alerts is
   'Sign-up alert to Discord (apps/it/docs/signup-alert.md): accounts that had their one alert, and when. Goes with the account.';
 
+-- --------------------------------------------------- approval emails --
+create table if not exists ppi.approval_emails (
+  user_id text primary key references public.users (id) on delete cascade,
+  -- pending: approved, not sent yet. sending: one request is sending it now.
+  -- sent: accepted by the mail server. failed: certainly not sent. uncertain:
+  -- the connection broke while sending, so it may have arrived.
+  status text not null default 'pending'
+    check (status in ('pending', 'sending', 'sent', 'failed', 'uncertain')),
+  at timestamptz not null default now()
+);
+
+comment on table ppi.approval_emails is
+  'Email after the first approval (apps/it/docs/approval-email.md): account, state and when; no name or email address. Goes with the account.';
+
 -- ------------------------------------------------------------- grants --
 -- A new function can be run by everyone (PUBLIC) until revoked; the trigger
 -- does not need that right.
 revoke all on function ppi.it_changes_strip() from public;
 revoke all on ppi.it_changes from public;
 revoke all on ppi.signup_alerts from public;
+revoke all on ppi.approval_emails from public;
 
 revoke all on all tables in schema ppi from ppi_it_panel;
 revoke all on all sequences in schema ppi from ppi_it_panel;
@@ -266,6 +292,8 @@ grant insert (user_id) on ppi.members to ppi_it_panel;
 grant update (decided_at, accepted) on ppi.member_corrections to ppi_it_panel;
 grant insert (actor_id, user_id, action, field, old_value, new_value, link_code, tree_name) on ppi.it_changes to ppi_it_panel;
 grant insert (user_id) on ppi.signup_alerts to ppi_it_panel;
+grant select on ppi.approval_emails to ppi_it_panel;
+grant insert (user_id), update (status, at) on ppi.approval_emails to ppi_it_panel;
 
 -- The short links (shortlink.sql): list them, disable with a reason, enable
 -- again. Nothing else: no new links, no deletes, no target changes.
@@ -322,12 +350,12 @@ begin
     raise exception 'ppi_it_panel must not be a member of any role';
   end if;
 
-  -- Whole-table rights: read only, on five tables; delete on tree.names.
+  -- Whole-table rights: read only, on these tables; delete on tree.names.
   select string_agg(table_schema || '.' || table_name || ' ' || privilege_type, ', ') into problem
     from information_schema.role_table_grants
    where grantee = 'ppi_it_panel'
      and not (table_schema = 'ppi'
-              and table_name in ('members', 'member_emails', 'member_corrections', 'it_changes')
+              and table_name in ('members', 'member_emails', 'member_corrections', 'it_changes', 'approval_emails')
               and privilege_type = 'SELECT')
      and not (table_schema = 'shortlink' and table_name = 'links' and privilege_type = 'SELECT')
      and not (table_schema = 'tree' and table_name = 'names' and privilege_type = 'DELETE');
@@ -353,7 +381,7 @@ begin
               and privilege_type in ('INSERT', 'UPDATE'))
      and not (table_schema = 'tree' and table_name = 'names' and column_name = 'name' and privilege_type = 'INSERT')
      and not (table_schema = 'ppi' and (
-           (privilege_type = 'SELECT' and table_name in ('members', 'member_emails', 'member_corrections', 'it_changes'))
+           (privilege_type = 'SELECT' and table_name in ('members', 'member_emails', 'member_corrections', 'it_changes', 'approval_emails'))
         or (privilege_type = 'SELECT' and table_name = 'member_consents'
             and column_name in ('id', 'user_id', 'choice', 'given', 'recorded_at'))
         or (privilege_type = 'UPDATE' and table_name = 'members'
@@ -363,7 +391,9 @@ begin
         or (privilege_type = 'UPDATE' and table_name = 'member_corrections' and column_name in ('decided_at', 'accepted'))
         or (privilege_type = 'INSERT' and table_name = 'it_changes'
             and column_name in ('actor_id', 'user_id', 'action', 'field', 'old_value', 'new_value', 'link_code', 'tree_name'))
-        or (privilege_type = 'INSERT' and table_name = 'signup_alerts' and column_name = 'user_id')));
+        or (privilege_type = 'INSERT' and table_name = 'signup_alerts' and column_name = 'user_id')
+        or (privilege_type = 'INSERT' and table_name = 'approval_emails' and column_name = 'user_id')
+        or (privilege_type = 'UPDATE' and table_name = 'approval_emails' and column_name in ('status', 'at'))));
   if problem is not null then
     raise exception 'ppi_it_panel has a column right it must not have: %', problem;
   end if;
@@ -395,7 +425,7 @@ begin
    where n.nspname = 'ppi' and c.relkind in ('r', 'v', 'm', 'p', 'f')
      and has_column_privilege('ppi_it_panel', c.oid, a.attnum, p.priv)
      and not (
-           (p.priv = 'SELECT' and c.relname in ('members', 'member_emails', 'member_corrections', 'it_changes'))
+           (p.priv = 'SELECT' and c.relname in ('members', 'member_emails', 'member_corrections', 'it_changes', 'approval_emails'))
         or (p.priv = 'SELECT' and c.relname = 'member_consents'
             and a.attname in ('id', 'user_id', 'choice', 'given', 'recorded_at'))
         or (p.priv = 'UPDATE' and c.relname = 'members'
@@ -405,7 +435,9 @@ begin
         or (p.priv = 'UPDATE' and c.relname = 'member_corrections' and a.attname in ('decided_at', 'accepted'))
         or (p.priv = 'INSERT' and c.relname = 'it_changes'
             and a.attname in ('actor_id', 'user_id', 'action', 'field', 'old_value', 'new_value', 'link_code', 'tree_name'))
-        or (p.priv = 'INSERT' and c.relname = 'signup_alerts' and a.attname = 'user_id'));
+        or (p.priv = 'INSERT' and c.relname = 'signup_alerts' and a.attname = 'user_id')
+        or (p.priv = 'INSERT' and c.relname = 'approval_emails' and a.attname = 'user_id')
+        or (p.priv = 'UPDATE' and c.relname = 'approval_emails' and a.attname in ('status', 'at')));
   if problem is not null then
     raise exception 'ppi_it_panel can use a column it must not: %', problem;
   end if;
@@ -512,4 +544,4 @@ begin
   end if;
 end $$;
 
-\echo 'Done: ppi.it_changes and ppi.signup_alerts ready; ppi_it_panel can use the ppi member tables, the short links and the tree pages as the IT panel needs, and nothing else.'
+\echo 'Done: ppi.it_changes, ppi.signup_alerts and ppi.approval_emails ready; ppi_it_panel can use the ppi member tables, the short links and the tree pages as the IT panel needs, and nothing else.'

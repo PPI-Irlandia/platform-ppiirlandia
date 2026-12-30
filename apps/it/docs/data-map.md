@@ -19,7 +19,9 @@ stop misuse of the link shortener (`s.ppiirlandia.com`) by disabling a link;
 stop misuse of the link pages (`tree.ppiirlandia.com`) by hiding a page, and
 reserve the names of organisation pages and give each to the member who
 manages it. Every change is logged. Also: one Discord alert per new sign-up waiting for
-verification, without personal data ([signup-alert.md](signup-alert.md)).
+verification, without personal data ([signup-alert.md](signup-alert.md)); and one email to
+a member when IT approves them for the first time
+([approval-email.md](approval-email.md)).
 
 **Who can use it.** Only accounts with the Logto role `it` (given and removed
 by the IT lead in the console) that signed in with their authenticator app.
@@ -30,6 +32,7 @@ The server checks this on every request; the browser decides nothing.
 | Data | From | Shown to IT |
 | --- | --- | --- |
 | Name, sign-in email, sign-up date, roles | Logto Management API (server only) | Yes |
+| State of the email after the first approval | Neon `ppi.approval_emails` | Yes: sent, being sent, failed or uncertain |
 | Whether the IT member has an authenticator app | Logto Management API, for the signed-in IT member only | No (used for the gate) |
 | Verification time, eligibility, membership type and override, university, study level, expected graduation, programme length, status, deletion date, source | Neon `ppi.members` (role `ppi_it_panel`) | Yes. In "Menunggu verifikasi" the graduation month shows only as Mahasiswa or Alumni, so IT knows which proof to ask for |
 | Campus email | Neon `ppi.member_emails` | Only as the current value of a waiting campus email correction (decided by SQL, not in the panel) |
@@ -60,7 +63,7 @@ passwords, activity logs, the statistics table, Logto's own tables.
 | Disable a short link with a reason (1–200 characters), or enable it again | `shortlink.links.disabled_at`, `disabled_reason` only | Yes: the action and the link code (no reason, no member) |
 | Hide a tree page with a reason (1–200 characters), or show it again | `tree.pages.hidden_at`, `hidden_reason` only | Yes: the action, the page name and the owner or assignee if they have a `ppi.members` row (no reason) |
 | Reserve a tree name (to a member with a member role, or to nobody), change its assignee, delete it when no page uses it | `tree.names`: insert (`name`, `assignee_id`), `assignee_id`, delete of a reserved name | Yes: the action, the name and the new assignee if they have a `ppi.members` row |
-
+| Send the member the one email about their first approval, again only when it failed or is uncertain | Brevo; `ppi.approval_emails`: account ID, status, time | No (not a member change) |
 | Mark an account as alerted (once) | `ppi.signup_alerts`: account ID; the database sets the time | No (not a member change) |
 
 Never: delete an account, give or remove `it` or `board`, change the IT
@@ -99,6 +102,15 @@ its one Discord alert went out, so saving the form again never alerts again.
 Kept while the account exists, deleted with it (database key). The panel can
 only add an account ID: it cannot read, change or delete the list.
 
+**The approval email list** (`ppi.approval_emails`): the account ID, the state
+of its one email ("Akun PPI Irlandia Anda sudah aktif") and when that last
+changed, so it is never sent twice by accident and IT sees whether it went
+out. No name and no email address: both are read from Logto when the email is
+sent, and not kept. Kept while the account exists, deleted with it (database
+key). The panel cannot delete from the list. Lawful basis: legitimate
+interest (telling a member their account works), as for the other service
+emails; the member's sign-in address is used for nothing new.
+
 ## What stays in the IT member's browser
 
 Needed for the sign-in, plus the theme choice (privacy notice v1.6
@@ -126,9 +138,10 @@ section 9, MEM-04). No cookies.
 | Where | What | Kept for |
 | --- | --- | --- |
 | Cloud Run request logs (IP, full URL, browser) | Every request | **Not kept**: excluded before the service is public ([setup.md](setup.md) step 7) |
-| Cloud Logging, app output | Start-up, refusals and changes as event names and counts (`panel_refused`, `panel_change` with the action and number of items, never a link code, tree name, target or reason, `change_undone`, `server_error` with a database error code; for the sign-up alert `signup_alert_sent`, `signup_alert_failed` with Discord's HTTP status, `signup_hook_refused`, `signup_hook_unavailable`). Never a member ID, name, email, value, token or the Discord webhook URL (GDPR-07) | Bucket default (30 days) |
+| Cloud Logging, app output | Start-up, refusals and changes as event names and counts (`panel_refused`, `panel_change` with the action and number of items, never a link code, tree name, target or reason, `change_undone`, `server_error` with a database error code; for the sign-up alert `signup_alert_sent`, `signup_alert_failed` with Discord's HTTP status, `signup_hook_refused`, `signup_hook_unavailable`; for the approval email `approval_email` with how many were sent, failed or uncertain and the mail server's error code). Never a member ID, name, email, value, token, the Discord webhook URL or the Brevo login or key (GDPR-07) | Bucket default (30 days) |
 | Logto `logs` table | Each webhook delivery to the panel with its request body (the whole account, see above) | **About 1 day**: `sso-log-purge` deletes them at every daily run ([SSO data map](../../sso/docs/data-map.md)) |
 | Discord, the verifiers' channel | The alert: the fixed text, the role mention and the panel link. **No personal data**; only the post time | Until deleted in Discord |
+| Brevo, sending log | The approval email: recipient address, subject, time, whether delivered; opens and clicks (tracking is on for every PPI email, board decision) | 1 month |
 | GitHub Actions | `it-deploy`: the image name. CI: fake test data only | GitHub's default (90 days) |
 
 ## Access
@@ -137,7 +150,7 @@ section 9, MEM-04). No cookies.
 | --- | --- | --- |
 | IT members (role `it`, authenticator app) | The lists and changes above, short links and tree pages included | The panel, with their own sign-in |
 | IT lead | Gives and removes `it` and `board`; resets a lost authenticator; campus email corrections (SQL, logged by hand, [corrections.md](../../sso/docs/corrections.md)) | Logto console, admin session |
-| Service account `ppi-ie-it` | The secret `ppi-ie-it-config` (also the Discord webhook URL and the Logto webhook signing key for the sign-up alert): the machine-to-machine Logto app (whole Management API; [`server/logto.js`](../server/logto.js) allows only the calls this page lists) and the `ppi_it_panel` role ([`sql/it-panel.sql`](../../sso/sql/it-panel.sql)) | Secret Manager, only this account |
+| Service account `ppi-ie-it` | The secret `ppi-ie-it-config` (also the Discord webhook URL and the Logto webhook signing key for the sign-up alert, and the login and key `ppi-ie-it` for Brevo's SMTP server, used by nothing else): the machine-to-machine Logto app (whole Management API; [`server/logto.js`](../server/logto.js) allows only the calls this page lists) and the `ppi_it_panel` role ([`sql/it-panel.sql`](../../sso/sql/it-panel.sql)) | Secret Manager, only this account |
 | GitHub / CI | Code and **fake** test data only | Public repository |
 
 ## Third parties
@@ -146,4 +159,7 @@ Google Cloud (Cloud Run, Secret Manager, Cloud Logging, europe-west1) and
 Neon (Frankfurt), as in the
 [SSO data map](../../sso/docs/data-map.md#third-parties-processors-and-recipients).
 **Discord** gets the sign-up alert: no personal data, only the post time.
+**Brevo** (SMTP relay, EU) gets the email after the first approval: the
+member's sign-in address and name. Privacy notice v1.12 section 5 names Brevo
+for PPI Irlandia's emails.
 The page loads nothing from other sites.

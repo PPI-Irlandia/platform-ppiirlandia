@@ -8,9 +8,13 @@
 //   {"logtoAppId": "...", "logtoAppSecret": "...",
 //    "databaseUrl": "postgresql://ppi_it_panel:PASSWORD@HOST/logto",
 //    "discordWebhookUrl": "https://discord.com/api/webhooks/ID/TOKEN",
-//    "logtoHookSigningKey": "..."}
-// The last two are optional, both or neither: the sign-up alert to Discord
-// (docs/signup-alert.md). Without them the panel runs without the alert.
+//    "logtoHookSigningKey": "...",
+//    "smtpLogin": "<Brevo SMTP login>", "smtpKey": "<Brevo SMTP key>"}
+// Optional, both or neither: discordWebhookUrl and logtoHookSigningKey, the
+// sign-up alert to Discord (docs/signup-alert.md); smtpLogin and smtpKey, the
+// email after an approval (docs/approval-email.md). Without them the panel
+// runs without the alert; without the SMTP pair it approves as always, and
+// that email shows as failed.
 // Error messages name the setting, never its value.
 
 // http:// and a database without TLS only for made-up test hosts: the
@@ -20,7 +24,13 @@ const APP_ID = /^[a-z0-9]{8,64}$/;
 const SECRET_TEXT = /^[\x21-\x7e]{16,256}$/;
 const DISCORD_PATH = /^\/api\/webhooks\/\d{17,20}\/[A-Za-z0-9_-]{30,100}$/;
 const HOOK_KEY = /^[A-Za-z0-9_-]{16,256}$/;
-const SECRET_KEYS = ['logtoAppId', 'logtoAppSecret', 'databaseUrl', 'discordWebhookUrl', 'logtoHookSigningKey'];
+const SECRET_KEYS = ['logtoAppId', 'logtoAppSecret', 'databaseUrl', 'discordWebhookUrl', 'logtoHookSigningKey', 'smtpLogin', 'smtpKey'];
+const SMTP_CREDENTIAL = /^[\x21-\x7e]{1,256}$/;
+
+// Brevo's SMTP relay, port 587 with STARTTLS required, as Blast Mail
+// (apps/blast/server/settings.js).
+export const SMTP_HOST = 'smtp-relay.brevo.com';
+export const SMTP_PORT = 587;
 
 export function checkOrigin(name, value) {
   if (typeof value !== 'string' || value === '') throw new Error(`${name} is not set`);
@@ -116,6 +126,21 @@ export function discordWebhookUrl(value) {
   return value;
 }
 
+/**
+ * Where the approval email goes: Brevo in production. SMTP_HOST and SMTP_PORT
+ * exist only for the tests' fake SMTP server and are refused for any real
+ * host name.
+ */
+export function smtpConfig(env) {
+  const host = env.SMTP_HOST ?? '';
+  const port = env.SMTP_PORT ?? '';
+  if (host === '' && port === '') return Object.freeze({ host: SMTP_HOST, port: SMTP_PORT, requireTLS: true });
+  if (!TEST_HOST.test(host)) throw new Error('SMTP_HOST may only name a test host; production always uses Brevo');
+  const number = Number(port);
+  if (!Number.isInteger(number) || number < 1 || number > 65535) throw new Error('SMTP_PORT must be a port number');
+  return Object.freeze({ host, port: number, requireTLS: false });
+}
+
 export function loadSecret(text) {
   let data;
   try {
@@ -138,11 +163,24 @@ export function loadSecret(text) {
     }
     signupAlert = Object.freeze({ discordWebhookUrl: discordWebhookUrl(data.discordWebhookUrl), hookSigningKey: data.logtoHookSigningKey });
   }
+  if (Object.hasOwn(data, 'smtpLogin') !== Object.hasOwn(data, 'smtpKey')) {
+    throw new Error('IT_PANEL_SECRET: smtpLogin and smtpKey go together (both or neither)');
+  }
+  let smtpLogin = null;
+  if (Object.hasOwn(data, 'smtpLogin')) {
+    for (const key of ['smtpLogin', 'smtpKey']) {
+      if (typeof data[key] !== 'string' || !SMTP_CREDENTIAL.test(data[key])) {
+        throw new Error(`IT_PANEL_SECRET.${key} must be printable characters without spaces (1-256)`);
+      }
+    }
+    smtpLogin = Object.freeze({ user: data.smtpLogin, pass: data.smtpKey });
+  }
   return Object.freeze({
     m2mAppId: data.logtoAppId,
     m2mAppSecret: data.logtoAppSecret,
     database: Object.freeze(databaseConfig(data.databaseUrl)),
     signupAlert,
+    smtpLogin,
   });
 }
 
@@ -152,7 +190,8 @@ export function loadSettings(env = process.env) {
   const port = Number(env.PORT ?? '8080');
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be a port number');
   const logtoEndpoint = checkOrigin('LOGTO_ENDPOINT', env.LOGTO_ENDPOINT);
-  const secret = loadSecret(env.IT_PANEL_SECRET);
+  const { smtpLogin, ...secret } = loadSecret(env.IT_PANEL_SECRET);
+  const smtpServer = smtpConfig(env);
   if (secret.m2mAppId === appId) throw new Error('IT_PANEL_SECRET.logtoAppId must be the machine-to-machine app, not "PPI IT"');
   return Object.freeze({
     port,
@@ -164,5 +203,6 @@ export function loadSettings(env = process.env) {
     publicUrl: checkOrigin('PUBLIC_URL', env.PUBLIC_URL),
     platformUrl: checkOrigin('PLATFORM_URL', env.PLATFORM_URL),
     ...secret,
+    smtp: smtpLogin && Object.freeze({ ...smtpServer, ...smtpLogin }),
   });
 }

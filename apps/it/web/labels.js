@@ -29,6 +29,9 @@ export const MESSAGES = Object.freeze({
   ownAccount: 'Anda tidak dapat mengubah akun Anda sendiri.',
   alumniLocked: 'Jaringan Alumni hanya bisa dipilih jika anggota sudah memberi persetujuan.',
   protectedRoles: 'Peran Tim IT dan BPH hanya diatur oleh IT lead di konsol Logto.',
+  // The email after an approval (IT lead, #it-panel, 30 Dec 2026).
+  emailAlready: 'Email sudah terkirim atau sedang dikirim.',
+  emailUncertainConfirm: 'Email mungkin sudah terkirim. Kirim lagi?',
   campusEmail: 'Koreksi email kampus dilakukan oleh IT lead, tidak di panel ini.',
   manualNote: 'Jenis yang diatur manual tidak lagi diubah otomatis oleh sistem untuk akun ini.',
   deletedAccount: '(akun sudah dihapus)',
@@ -98,6 +101,7 @@ export const BUTTONS = Object.freeze({
   accept: 'Terima',
   refuse: 'Tolak',
   signOut: 'Keluar',
+  resendEmail: 'Kirim ulang',
   // #shortlink
   searchLinks: 'Cari kode atau link',
   disableLink: 'Nonaktifkan',
@@ -170,6 +174,17 @@ export const STATUS_LABELS = Object.freeze({
   deleting: 'Akan dihapus',
 });
 
+/** The email after an approval (server/approval-email.js). "Terkirim":
+ * accepted by the mail server. */
+export const EMAIL_LABELS = Object.freeze({
+  sent: 'Email pemberitahuan terkirim',
+  sending: 'Email sedang dikirim',
+  failed: 'Email gagal dikirim',
+  uncertain: 'Status email tidak pasti',
+});
+/** The states with "Kirim ulang". */
+export const EMAIL_RESEND = Object.freeze(['failed', 'uncertain']);
+
 export const FIELD_LABELS = Object.freeze({
   study_level: 'Jenjang studi',
   expected_graduation: 'Perkiraan lulus',
@@ -241,6 +256,27 @@ export const levelLabel = (level) => (level ? LEVEL_LABELS[level] ?? String(leve
 export const programmeLabel = (length) => (length ? PROGRAMME_LABELS[length] ?? String(length) : DASH);
 export const fieldLabel = (field) => FIELD_LABELS[field] ?? String(field ?? DASH);
 export const actionLabel = (action) => ACTION_LABELS[action] ?? String(action);
+
+/** The approval email's state in words, or null when there is none. */
+export const emailLabel = (state) => EMAIL_LABELS[state] ?? null;
+
+/**
+ * What the page says about the emails of one action, best news first: one
+ * entry per state that occurs, with the accounts it is about.
+ * @param {{ userId: string, email?: string }[]} results
+ * @returns {{ state: string, userIds: string[] }[]}
+ */
+export function emailGroups(results) {
+  return ['sent', 'already', 'failed', 'uncertain']
+    .map((state) => ({ state, userIds: results.filter((r) => r.email === state).map((r) => r.userId) }))
+    .filter((group) => group.userIds.length);
+}
+
+/** One group's line; the names only when the action had several people. */
+export function emailGroupText({ state }, names = []) {
+  const text = state === 'already' ? MESSAGES.emailAlready : `${emailLabel(state)}.`;
+  return names.length ? `${text.replace(/\.$/, '')}: ${names.join(', ')}` : text;
+}
 
 /** A stored value in words, by the field it belongs to. */
 export function valueText(field, value) {

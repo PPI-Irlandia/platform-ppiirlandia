@@ -383,7 +383,8 @@ changed. Kept with the account (Art. 7(1)); deleted with it.
   adds rows
   to `it_changes` (never changes or deletes them, cannot set their time);
   adds only `user_id` to `signup_alerts` (cannot read, change or delete
-  them, cannot set their time). Never deletes, never changes `members.status` (the lifecycle job's). At
+  them, cannot set their time); reads `approval_emails`, adds only `user_id`
+  there and changes only `status` and `at`. Never deletes, never changes `members.status` (the lifecycle job's). At
   most 3 connections.
 
 All three: no right on Logto's own tables, no `truncate`, no other role,
@@ -409,6 +410,16 @@ database). The IT panel adds a row the first time a new account without a
 role saves "Simpan dan aktifkan akun", and posts in Discord only when the
 row is new, so a later save never alerts again. Deleted with the account
 (database key). The Discord post itself carries no personal data.
+
+**`ppi.approval_emails`**, the email after the first approval
+([`sql/it-panel.sql`](../sql/it-panel.sql),
+[approval-email.md](../../it/docs/approval-email.md)): the account ID
+(`user_id`), the state of its one email (`status`: `pending`, `sending`,
+`sent`, `failed` or `uncertain`) and when that last changed (`at`). No name
+and no email address. The IT panel adds the row together with the first
+approval and sends only after it changed the status itself, so nobody gets
+the email twice by accident. Members approved before this table, and
+imported members, have no row. Deleted with the account (database key).
 
 **Programme length migration (notice v1.5).** `programme_start` and
 `programme_months` were never filled; `programme_length` replaces them. Two

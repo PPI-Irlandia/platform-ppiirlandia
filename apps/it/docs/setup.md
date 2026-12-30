@@ -154,6 +154,28 @@ Add it as a new version the same way (`umask 077`, file, `gcloud secrets
 versions add`, `shred -u`), then re-run `it-deploy`. Without the two keys the
 panel runs as before, without the alert.
 
+**Email after the first approval** ([approval-email.md](approval-email.md)):
+two more keys, both or neither, added **only after the version that knows
+them is live** (an older version refuses to start with them):
+
+```json
+{"logtoAppId":"APP_ID_FROM_3.2",
+ "logtoAppSecret":"APP_SECRET_FROM_3.2",
+ "databaseUrl":"postgresql://ppi_it_panel:PASSWORD_FROM_2@DIRECT_HOST/logto",
+ "discordWebhookUrl":"https://discord.com/api/webhooks/ID/TOKEN",
+ "logtoHookSigningKey":"SIGNING_KEY_FROM_LOGTO",
+ "smtpLogin":"BREVO_SMTP_LOGIN",
+ "smtpKey":"BREVO_SMTP_KEY"}
+```
+
+- `smtpLogin`: Brevo > SMTP & API > SMTP, the login shown on that page.
+- `smtpKey`: a new SMTP key on the same page, named `ppi-ie-it`, only for
+  this panel.
+
+Keep the values of the other keys. Then restart the panel (approval-email.md,
+"Turning it on" step 4). Without the two keys the panel approves as always and
+shows "Email gagal dikirim".
+
 ## 5. GitHub variables (repository, not secrets)
 
 | Variable | Value |
@@ -235,4 +257,5 @@ date ([SSO README](../../sso/README.md#privacy-notice-versions)).
   panel access ends at once (the server checks the role on every request).
 - Secret rotation: add a new version to `ppi-ie-it-config` (same JSON shape,
   step 4), then re-run `it-deploy` or deploy a new revision. The Discord
-  webhook and the Logto signing key: [signup-alert.md](signup-alert.md).
+  webhook and the Logto signing key: [signup-alert.md](signup-alert.md). The
+  Brevo key: [approval-email.md](approval-email.md).

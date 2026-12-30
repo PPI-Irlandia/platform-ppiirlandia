@@ -181,7 +181,7 @@ describe('approve sign-ups', () => {
     test(`gives the role in Logto, verifies and makes eligible in Neon, logs it (${row ? 'after' : 'before'} the daily job)`, async () => {
       const { panel, logto, store, version } = waiting({ row });
       const res = await panel.approve(ME, { role: 'alumni', items: [{ userId: 'newbie000001', version: await version() }] });
-      assert.deepEqual(res, [{ userId: 'newbie000001', result: 'ok' }]);
+      assert.deepEqual(res, [{ userId: 'newbie000001', result: 'ok', email: 'sent' }]);
       assert.deepEqual([...logto.roles.get('newbie000001')], ['alumni']);
       const m = store.tables.members.get('newbie000001');
       assert.equal(m.source, 'self_signup');

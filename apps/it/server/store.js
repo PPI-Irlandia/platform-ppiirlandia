@@ -1,10 +1,10 @@
 // Every SQL statement of the IT panel, as the Neon role ppi_it_panel
 // (apps/sso/sql/it-panel.sql: read the ppi member tables, the short links
 // and the tree pages, change a few columns, add change-log rows and the
-// member row of a sign-up being approved; the only delete is a reserved tree
-// name without a page). The role's search_path
-// is pg_catalog, so every name carries its schema. Values always travel as
-// parameters ($1), never inside the SQL text.
+// member row of a sign-up being approved, keep the state of its approval
+// email; the only delete is a reserved tree name without a page). The role's
+// search_path is pg_catalog, so every name carries its schema. Values always
+// travel as parameters ($1), never inside the SQL text.
 
 import pg from 'pg';
 
@@ -96,6 +96,11 @@ function nameRow(row) {
   };
 }
 
+/** Whether an approval email has been "pending" or "sending" for too long:
+ * the request that should have finished it is gone (a request ends within 2
+ * minutes). The database's clock, so every instance agrees. */
+const EMAIL_STALE = "(e.status in ('pending', 'sending') and e.at < now() - interval '5 minutes')";
+
 /** The member a tree change-log row names: the account only when it has a
  * ppi.members row (the log's foreign key), else no member. */
 const MEMBER_OR_NULL = '(select m.user_id from ppi.members m where m.user_id = $2)';
@@ -131,6 +136,25 @@ function transactionApi(client) {
           programme_length = coalesce(programme_length, $5), updated_at = now()
         where user_id = $1`, [userId, study.university, study.studyLevel, study.expectedGraduation, study.programmeLength]);
       return r.rowCount;
+    },
+    /** The one approval email of this account, not sent yet. False when it
+     * already has one. The role may only give user_id. */
+    async addApprovalEmail(userId) {
+      const r = await q('insert into ppi.approval_emails (user_id) values ($1) on conflict do nothing', [userId]);
+      return r.rowCount === 1;
+    },
+    /** The state of an account's approval email, locked until the
+     * transaction ends; null when it has none. */
+    async lockApprovalEmail(userId) {
+      const { rows } = await q(`select e.status, ${EMAIL_STALE} as stale from ppi.approval_emails e where e.user_id = $1 for update`, [userId]);
+      return rows[0] ? { status: rows[0].status, stale: rows[0].stale === true } : null;
+    },
+    /** Marks the email as being sent by this request. The time (as text, to
+     * keep the microseconds) is the token finishApprovalEmail needs. */
+    async takeApprovalEmail(userId) {
+      const { rows } = await q(`update ppi.approval_emails set status = 'sending', at = clock_timestamp()
+        where user_id = $1 returning at::text as token`, [userId]);
+      return rows[0].token;
     },
     async setType(userId, membershipType, override) {
       const r = await q(`update ppi.members set membership_type = $2, status_override = $3, updated_at = now()
@@ -238,6 +262,27 @@ export function createStore(database, { Pool = pg.Pool } = {}) {
     async claimSignupAlert(userId) {
       const result = await pool.query('insert into ppi.signup_alerts (user_id) values ($1) on conflict do nothing', [userId]);
       return result.rowCount === 1;
+    },
+
+    /** Saves how sending ended, only for the request that holds `token`
+     * (takeApprovalEmail). False when another request took it since. */
+    async finishApprovalEmail(userId, token, status) {
+      const result = await pool.query(`update ppi.approval_emails set status = $3, at = now()
+        where user_id = $1 and status = 'sending' and at = $2::timestamptz`, [userId, token, status]);
+      return result.rowCount === 1;
+    },
+
+    /** What the panel shows for the approval email of each given account:
+     * sending, sent, failed or uncertain; accounts without one are left out.
+     * After 5 minutes "pending" is failed (nothing was sent) and "sending"
+     * uncertain (it may have been). */
+    async approvalEmails(userIds) {
+      const rows = await query(`select e.user_id, case
+          when e.status = 'pending' then case when ${EMAIL_STALE} then 'failed' else 'sending' end
+          when ${EMAIL_STALE} then 'uncertain'
+          else e.status end as state
+        from ppi.approval_emails e where e.user_id = any($1::text[])`, [userIds]);
+      return new Map(rows.map((r) => [r.user_id, r.state]));
     },
 
     /** All members, or the given ones. */

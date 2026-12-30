@@ -54,13 +54,20 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
   transaction and one Logto call; if one fails, the other is undone.
 - **One secret** (`IT_PANEL_SECRET`, Secret Manager `ppi-ie-it-config`): the
   machine-to-machine Logto app and the `ppi_it_panel` connection string;
-  optionally the Discord webhook URL and the Logto webhook signing key.
+  optionally the Discord webhook URL and the Logto webhook signing key, and
+  the Brevo SMTP login and key.
 - **Sign-up alert** ([docs/signup-alert.md](docs/signup-alert.md)): Logto's
   signed webhook calls `POST /hooks/logto`; when an account without a role
   activates in the pendataan form, one Discord message (no personal data,
   only the role in `server/discord.json` is pinged), once per account
   (`ppi.signup_alerts`).
   No cookies; tokens only in the Authorization header.
+- **Email after the first approval**
+  ([docs/approval-email.md](docs/approval-email.md)): once the approval is
+  saved, the member gets one email through Brevo. IT sees whether it was sent
+  and can send a failed one again ("Kirim ulang"); a failure never changes
+  the approval. One email per account (`ppi.approval_emails`: account ID,
+  state, time).
 - **Logs** carry event names and counts only, never a member ID, name,
   email or value (GDPR-07).
 
@@ -68,7 +75,7 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
 
 | Path | What |
 | --- | --- |
-| `server/` | Node server (no framework): settings, token check, the gate and the actions (`panel.js`), Logto Management API allowlist (`logto.js`), Neon queries (`store.js`), what is read from a new sign-up and the rule "finished pendataan" (`signup-data.js`), routes and security headers, the sign-up alert (`signup-alert.js`, Discord role in `discord.json`) |
+| `server/` | Node server (no framework): settings, token check, the gate and the actions (`panel.js`), Logto Management API allowlist (`logto.js`), Neon queries (`store.js`), what is read from a new sign-up and the rule "finished pendataan" (`signup-data.js`), routes and security headers, the sign-up alert (`signup-alert.js`, Discord role in `discord.json`), the approval email (`approval-email.js`, its text in `email.js`, and `mailer.js`, a copy of Blast Mail's) |
 | `web/` | The page (`index.html`, `main.js` → `dist/app.js`, `style.css`), bundled with the Logto browser SDK by `npm run build`. `labels.js` holds every word the page shows, as approved by the IT lead in #it-panel |
 | `deploy/env.yaml` | Plain Cloud Run settings (the deploy adds `LOGTO_APP_ID`; the secret comes from Secret Manager) |
 | `tests/unit/` | Unit tests with fake Logto and database (`npm test`) |
@@ -76,6 +83,7 @@ browser ──sign in (PKCE, acr_values=urn:logto:acr:mfa)──> sso.ppiirlandi
 | `docs/setup.md` | What the admin session does, once |
 | `docs/data-map.md` | What the panel reads, changes and logs |
 | `docs/signup-alert.md` | The sign-up alert to Discord: how it works, turning it on |
+| `docs/approval-email.md` | The email after the first approval: how it works, turning it on |
 
 ## Screens
 
@@ -94,11 +102,14 @@ Seven tabs, all text from `web/labels.js`:
   the account is deleted if nobody verifies it,
   and a flag for emails outside the university list (not for alumni whose
   graduation month is over: they use a personal email). Select up to 10, then
-  approve as Pelajar or Alumni (with a confirmation).
+  approve as Pelajar or Alumni (with a confirmation). The result says whether
+  the member's email was sent.
 - **Anggota:** search by name or email. A member's detail switches the role
   (Jaringan Alumni only with the member's recorded consent) and sets the
   membership type by hand or back to automatic. Up to 10 role changes at
-  once. The IT member's own account cannot be changed.
+  once. The IT member's own account cannot be changed. The status also shows
+  the state of the approval email, with "Kirim ulang" when it failed or is
+  uncertain.
 - **Koreksi (n):** study corrections waiting for IT, accept or refuse each
   one. Campus email corrections stay with the IT lead (SQL).
 - **Link pendek:** every short link that is not deleted (newest first, up
@@ -181,7 +192,8 @@ sh tests/run.sh        # end-to-end, needs Docker
   `production` approval, then deploys to `ppi-ie-it`.
   It never creates the service or the secret and never makes it public.
 
-The end-to-end test runs `apps/sso/sql/shortlink.sql` and `tree.sql` before
+The end-to-end test uses a fake Brevo (Blast Mail's
+`apps/blast/tests/e2e/fake-smtp.mjs`), never the real one. It runs `apps/sso/sql/shortlink.sql` and `tree.sql` before
 `it-panel.sql` and `lifecycle-role.sql` after it, as the admin session does,
 and the daily lifecycle job (`apps/sso/tools/lifecycle`) on the same fake
 accounts, to show that approving before or after the job gives the same

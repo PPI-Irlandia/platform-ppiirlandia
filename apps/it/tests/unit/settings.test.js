@@ -85,3 +85,24 @@ test('the sign-up alert: optional, both keys or neither, a real Discord webhook 
       (e) => !e.message.includes(TOKEN) && !e.message.includes(HOOK) && /IT_PANEL_SECRET/.test(e.message), JSON.stringify(over));
   }
 });
+
+test('the approval email: optional, both SMTP keys or neither; Brevo with TLS unless a test host', () => {
+  const KEY = 'fake-smtp-key-0123456789';
+  const LOGIN = 'fake-login@smtp-brevo.example';
+  assert.equal(loadSettings(env()).smtp, null);
+  const good = loadSettings(env({ IT_PANEL_SECRET: secret({ smtpLogin: LOGIN, smtpKey: KEY }) }));
+  assert.deepEqual(good.smtp, { host: 'smtp-relay.brevo.com', port: 587, requireTLS: true, user: LOGIN, pass: KEY });
+  assert.ok(!('smtpLogin' in good));
+  const fake = loadSettings(env({ IT_PANEL_SECRET: secret({ smtpLogin: LOGIN, smtpKey: KEY }), SMTP_HOST: 'smtp.test', SMTP_PORT: '2525' }));
+  assert.deepEqual([fake.smtp.host, fake.smtp.port, fake.smtp.requireTLS], ['smtp.test', 2525, false]);
+  for (const over of [
+    { smtpLogin: LOGIN }, { smtpKey: KEY }, { smtpLogin: '', smtpKey: KEY }, { smtpLogin: LOGIN, smtpKey: '' }, { smtpLogin: LOGIN, smtpKey: null },
+    { smtpLogin: `${LOGIN} x`, smtpKey: KEY }, { smtpLogin: LOGIN, smtpKey: `${KEY}\n` }, { smtpLogin: LOGIN, smtpKey: 'x'.repeat(257) },
+  ]) {
+    assert.throws(() => loadSettings(env({ IT_PANEL_SECRET: secret(over) })),
+      (e) => !e.message.includes(KEY) && !e.message.includes(LOGIN) && /IT_PANEL_SECRET/.test(e.message), JSON.stringify(over));
+  }
+  for (const over of [{ SMTP_HOST: 'smtp.example.com', SMTP_PORT: '587' }, { SMTP_PORT: '2525' }, { SMTP_HOST: 'smtp.test' }, { SMTP_HOST: 'smtp.test', SMTP_PORT: '0' }]) {
+    assert.throws(() => loadSettings(env(over)), /SMTP_/, JSON.stringify(over));
+  }
+});

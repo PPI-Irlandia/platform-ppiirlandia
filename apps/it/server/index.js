@@ -4,9 +4,11 @@
 
 import { readFileSync } from 'node:fs';
 
+import { createApprovalEmail } from './approval-email.js';
 import { loadAssets } from './assets.js';
 import { createVerifier } from './auth.js';
 import { LogtoAdmin } from './logto.js';
+import { createMailer } from './mailer.js';
 import { createPanel, universityDomains, universityNames } from './panel.js';
 import { logEvent, startServer } from './server.js';
 import { loadSettings } from './settings.js';
@@ -58,7 +60,10 @@ try {
 
 const store = createStore(settings.database);
 const logto = new LogtoAdmin({ endpoint: settings.logtoEndpoint, appId: settings.m2mAppId, appSecret: settings.m2mAppSecret });
-const panel = createPanel({ verify: createVerifier(settings), logto, store, domains, officialNames, log: logEvent });
+// Without the SMTP login and key in the secret there is no mailer: approving
+// works as always and the email shows as failed.
+const approvalEmail = createApprovalEmail({ mailer: settings.smtp && createMailer(settings.smtp), store, log: logEvent });
+const panel = createPanel({ verify: createVerifier(settings), logto, store, approvalEmail, domains, officialNames, log: logEvent });
 // Only when the secret has the Discord webhook and the Logto signing key.
 const signupAlert = settings.signupAlert && createSignupAlert({
   signingKey: settings.signupAlert.hookSigningKey,
@@ -71,7 +76,7 @@ const signupAlert = settings.signupAlert && createSignupAlert({
 });
 const server = startServer({ settings, panel, files, assets, signupAlert });
 server.listen(settings.port, () => {
-  logEvent('ready', { port: settings.port, domains: domains.length, signupAlert: Boolean(signupAlert) });
+  logEvent('ready', { port: settings.port, domains: domains.length, signupAlert: Boolean(signupAlert), approvalEmail: Boolean(settings.smtp) });
 });
 
 // Cloud Run sends SIGTERM before stopping an instance.

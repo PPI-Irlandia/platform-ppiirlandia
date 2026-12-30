@@ -2,6 +2,7 @@
 // member data (MEM-13): every name and address here is invented.
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 
+import { createApprovalEmail } from '../../server/approval-email.js';
 import { createVerifier } from '../../server/auth.js';
 import { MANAGED_ROLES, PROTECTED_ROLES } from '../../server/logto.js';
 import { createPanel } from '../../server/panel.js';
@@ -138,15 +139,44 @@ function memberRow(userId, extra = {}) {
 /** A row as ppi.members' defaults make it: no study details yet. */
 const EMPTY_ROW = Object.freeze({ university: null, studyLevel: null, expectedGraduation: null, programmeLength: null, createdAt: 'now' });
 
+/** Brevo in memory, with the mailer's interface (server/mailer.js). What an
+ * address makes it do: refuse550… failed, silent… uncertain. */
+export class FakeMailer {
+  constructor() {
+    this.sent = []; // { to, raw } of every accepted email
+    this.down = false; // true: Brevo cannot be reached, or refuses the key
+    this.wait = null; // a promise: sending takes until it is resolved
+    this.breaks = false; // true: an error nobody planned for
+  }
+
+  async sendAll(messages) {
+    if (this.wait) await this.wait;
+    if (this.breaks) throw new Error(`fake mailer broke for ${messages[0].to}`);
+    if (this.down) return { unavailable: true, results: messages.map(({ to }) => ({ to, status: 'release', error: null })) };
+    return {
+      unavailable: false,
+      results: messages.map(({ to, raw }) => {
+        if (to.startsWith('refuse550')) return { to, status: 'failed', error: 'smtp-550' };
+        if (to.startsWith('silent')) return { to, status: 'uncertain', error: 'timeout' };
+        this.sent.push({ to, raw: raw.toString('utf8') });
+        return { to, status: 'sent', error: null };
+      }),
+    };
+  }
+}
+
 /** ppi.members, ppi.member_corrections, ppi.member_consents,
- * ppi.it_changes, shortlink.links, tree.names and tree.pages in memory, with
- * the store's interface. A transaction works on a copy that replaces the
- * tables only when it succeeds. */
+ * ppi.it_changes, ppi.approval_emails, shortlink.links, tree.names and
+ * tree.pages in memory, with the store's interface. A transaction works on a
+ * copy that replaces the tables only when it succeeds; one runs at a time
+ * (Neon's row locks). */
 export class FakeStore {
   constructor() {
     this.tables = {
-      members: new Map(), corrections: new Map(), consents: [], changes: [], links: new Map(), names: new Map(), pages: new Map(),
+      members: new Map(), corrections: new Map(), consents: [], changes: [], links: new Map(), names: new Map(), pages: new Map(), emails: new Map(),
     };
+    this.queue = Promise.resolve(); // the transaction before this one
+    this.finishFails = false;
     this.commitFails = false;
     this.accounts = null; // the Logto accounts the foreign key knows (setup)
     this.clock = 0;
@@ -260,7 +290,36 @@ export class FakeStore {
     return this.tables.changes.filter((r) => (userId === null || r.userId === userId) && (actorId === null || r.actorId === actorId)).reverse();
   }
 
-  async transaction(fn) {
+  /** An approval email; `minutes`: how long ago it got this status. */
+  approvalEmail(userId, status, minutes = 0) {
+    this.tables.emails.set(userId, { status, at: Date.now() - minutes * 60_000, token: null });
+  }
+
+  async approvalEmails(ids) {
+    const stale = (e) => ['pending', 'sending'].includes(e.status) && e.at < Date.now() - 5 * 60_000;
+    const shown = (e) => (e.status === 'pending' ? (stale(e) ? 'failed' : 'sending') : stale(e) ? 'uncertain' : e.status);
+    return new Map([...this.tables.emails].filter(([id]) => ids.includes(id)).map(([id, e]) => [id, shown(e)]));
+  }
+
+  finishApprovalEmail(userId, token, status) {
+    return this.locked(async () => {
+      if (this.finishFails) throw Object.assign(new Error(`fake Neon down for ${userId}`), { code: '57P01' });
+      const e = this.tables.emails.get(userId);
+      if (e?.status !== 'sending' || e.token !== token) return false;
+      Object.assign(e, { status, at: Date.now() });
+      return true;
+    });
+  }
+
+  locked(fn) {
+    const run = this.queue.then(fn);
+    this.queue = run.catch(() => {});
+    return run;
+  }
+
+  transaction(fn) { return this.locked(() => this.runTransaction(fn)); }
+
+  async runTransaction(fn) {
     const copy = {
       members: new Map([...this.tables.members].map(([k, v]) => [k, { ...v }])),
       corrections: new Map([...this.tables.corrections].map(([k, v]) => [k, { ...v }])),
@@ -269,6 +328,7 @@ export class FakeStore {
       links: new Map([...this.tables.links].map(([k, v]) => [k, { ...v }])),
       names: new Map([...this.tables.names].map(([k, v]) => [k, { ...v }])),
       pages: new Map([...this.tables.pages].map(([k, v]) => [k, { ...v }])),
+      emails: new Map([...this.tables.emails].map(([k, v]) => [k, { ...v }])),
     };
     const touch = (m) => { this.clock += 1; m.version = `v${this.clock}`; };
     const t = {
@@ -285,6 +345,20 @@ export class FakeStore {
         Object.assign(m, { verifiedAt: m.verifiedAt ?? 'now', eligible: true });
         touch(m);
         return 1;
+      },
+      addApprovalEmail: async (id) => {
+        if (copy.emails.has(id)) return false;
+        copy.emails.set(id, { status: 'pending', at: Date.now(), token: null });
+        return true;
+      },
+      lockApprovalEmail: async (id) => {
+        const e = copy.emails.get(id);
+        return e ? { status: e.status, stale: ['pending', 'sending'].includes(e.status) && e.at < Date.now() - 5 * 60_000 } : null;
+      },
+      takeApprovalEmail: async (id) => {
+        this.clock += 1;
+        Object.assign(copy.emails.get(id), { status: 'sending', at: Date.now(), token: `t${this.clock}` });
+        return `t${this.clock}`;
       },
       setType: async (id, membershipType, override) => {
         const m = copy.members.get(id);
@@ -360,14 +434,16 @@ export class FakeStore {
 }
 
 /** A panel with a fake Logto and Neon, and one IT member "itadmin00001"
- * with the role it and an authenticator app. */
-export function setup({ today } = {}) {
+ * with the role it and an authenticator app. `mailer` null: no SMTP key. */
+export function setup({ today, mailer = new FakeMailer() } = {}) {
   const logto = new FakeLogto();
   const store = new FakeStore();
   store.accounts = logto.people;
   const events = [];
   logto.add('itadmin00001', { name: 'Fake IT Admin', roles: ['it', 'student'], totp: true });
   store.member('itadmin00001', { source: 'imported', verifiedAt: '2026-01-01', eligible: true });
-  const panel = createPanel({ verify, logto, store, domains: DOMAINS, officialNames: OFFICIAL_NAMES, today, log: (event, fields) => events.push({ event, ...fields }) });
-  return { logto, store, panel, events };
+  const log = (event, fields) => events.push({ event, ...fields });
+  const approvalEmail = createApprovalEmail({ mailer, store, log });
+  const panel = createPanel({ verify, logto, store, approvalEmail, domains: DOMAINS, officialNames: OFFICIAL_NAMES, today, log });
+  return { logto, store, panel, events, mailer };
 }

@@ -7,7 +7,8 @@ shortlink.sql, tree.sql, it-panel.sql), the pinned
 Logto image the way the SSO deploys it (apps/sso/scripts/render_env.sh), and
 the panel image built from apps/it with the settings from deploy/env.yaml
 plus the one secret IT_PANEL_SECRET, a fake Discord (a few lines of Node
-in the panel image) that records the sign-up alert's posts, and the daily
+in the panel image) that records the sign-up alert's posts, a fake Brevo
+(apps/blast/tests/e2e/fake-smtp.mjs) that keeps the approval emails, and the daily
 lifecycle job as it is on main (apps/sso/tools/lifecycle), run against the
 same Logto and database.
 
@@ -40,10 +41,13 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
+from email import message_from_string, policy
+from email.message import EmailMessage
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -69,9 +73,13 @@ SSO = "ppiit-sso"
 WEB = "ppiit-web"
 BAD = "ppiit-bad"
 DISCORD = "ppiit-discord"
+SMTP = "ppiit-smtp"
+NOKEY = "ppiit-nokey"
 SSO_PORT = 18280
 WEB_PORT = 18290
 DISCORD_PORT = 18295
+SMTP_VIEW_PORT = 18296
+NOKEY_PORT = 18297
 # Inside the docker network the containers reach each other by these names,
 # on the container port 8080 (the database on 5432). From the host we connect
 # to 127.0.0.1 and send the same Host header.
@@ -79,6 +87,7 @@ SSO_HOST = "sso.test:8080"
 WEB_HOST = "it.test:8080"
 DB_HOST = "db.test"  # settings.js allows sslmode=disable only on *.test
 DISCORD_HOST = "discord.test:8080"  # settings.js allows http:// only on *.test
+FAKE_SMTP = APP_DIR.parent / "blast" / "tests" / "e2e" / "fake-smtp.mjs"
 VERIFIER_ROLE = "1585396008182091857"  # apps/it/server/discord.json
 # The fake Discord: records each webhook post, GET /posts lists them.
 FAKE_DISCORD_JS = (
@@ -115,6 +124,9 @@ class S:
     # The Logto webhook's signing key and the Discord webhook token.
     hook_key = secrets.token_urlsafe(24)
     discord_token = secrets.token_urlsafe(51)
+    # Brevo's SMTP login and key.
+    smtp_login = "fake-login@brevo.test"
+    smtp_key = secrets.token_urlsafe(24)
     mgmt_token = ""
     env: dict[str, str] = {}
     resource = ""
@@ -289,13 +301,17 @@ def panel_env(**overrides: str) -> dict[str, str]:
         "databaseUrl": f"postgresql://ppi_it_panel:{S.panel_db_password}@{DB_HOST}:5432/logto?sslmode=disable",
         "discordWebhookUrl": f"http://{DISCORD_HOST}/api/webhooks/123456789012345678/{S.discord_token}",
         "logtoHookSigningKey": S.hook_key,
+        "smtpLogin": S.smtp_login,
+        "smtpKey": S.smtp_key,
     })
+    # The fake Brevo; settings.js takes only a *.test host here.
+    env.update(SMTP_HOST="smtp.test", SMTP_PORT="2525")
     env.update(overrides)
     return env
 
 
 def api(token: str | None, path: str, payload: object | None = None, headers: dict | None = None,
-        method: str | None = None) -> tuple[int, dict, object]:
+        method: str | None = None, port: int = WEB_PORT) -> tuple[int, dict, object]:
     """A call to the panel's API as the page makes it (POST with JSON and
     the page's Origin)."""
     h: dict[str, str] = {}
@@ -307,7 +323,7 @@ def api(token: str | None, path: str, payload: object | None = None, headers: di
         h["Origin"] = PUBLIC_URL
         body = json.dumps(payload).encode()
     h.update(headers or {})
-    status, res_headers, raw = request(WEB_PORT, WEB_HOST, path, method or ("POST" if body is not None else "GET"), h, body)
+    status, res_headers, raw = request(port, WEB_HOST, path, method or ("POST" if body is not None else "GET"), h, body)
     return status, res_headers, (json.loads(raw) if raw[:1] in (b"{", b"[") else raw)
 
 
@@ -315,6 +331,48 @@ def discord_posts() -> list[dict]:
     status, _, raw = request(DISCORD_PORT, DISCORD_HOST, "/posts")
     assert status == 200, status
     return json.loads(raw)
+
+
+def emails() -> list[dict]:
+    """Every email the fake Brevo accepted since clear_emails(): the envelope
+    and the message."""
+    status, _, raw = request(SMTP_VIEW_PORT, "smtp.test:8080", "/messages")
+    assert status == 200, status
+    return [{**m, "message": message_from_string(m["data"], policy=policy.default)} for m in json.loads(raw)]
+
+
+def clear_emails() -> None:
+    assert request(SMTP_VIEW_PORT, "smtp.test:8080", "/messages", "DELETE")[0] == 200
+
+
+def email_part(message: EmailMessage, kind: str) -> str:
+    return message.get_body((kind,)).get_content().replace("\r\n", "\n")  # type: ignore[union-attr]
+
+
+def approve_new(key: str, name: str, email: str, role: str = "student", port: int = WEB_PORT) -> dict:
+    """A fake sign-up that finished pendataan, approved; its result."""
+    token = token_for("it_totp")
+    who = new_sign_up(key, name, email)
+    activate(key)
+    version = waiting_list(token)[who]["version"]
+    status, _, body = api(token, "/api/approve", {"role": role, "items": [{"userId": who, "version": version}]}, port=port)
+    assert status == 200, status
+    return body["results"][0]  # type: ignore[index]
+
+
+def resend(key: str, by: str = "it_totp", **more: bool) -> dict:
+    return ok(token_for(by), "/api/resend-email", {"items": [{"userId": S.users[key]["id"], **more}]})["results"][0]
+
+
+def email_shown(key: str) -> str | None:
+    """The email's state in the tab "Anggota"."""
+    who = S.users[key]
+    return next(m["approvalEmail"] for m in ok(token_for("it_totp"), "/api/members")["members"] if m["userId"] == who["id"])
+
+
+def set_email_row(key: str, status: str, minutes: int) -> None:
+    psql("update ppi.approval_emails set status = :'status', at = now() - make_interval(mins => :minutes) where user_id = :'who';\n",
+         {"status": status, "minutes": str(minutes), "who": S.users[key]["id"]})
 
 
 def logto_hook(user: str, event: str = "User.Data.Updated", key: str | None = None) -> int:
@@ -593,7 +651,7 @@ def token_for(user: str) -> str:
 
 
 def cleanup() -> None:
-    for name in (BAD, WEB, DISCORD, SSO, DB):
+    for name in (BAD, NOKEY, WEB, SMTP, DISCORD, SSO, DB):
         run("docker", "rm", "-f", "-v", name, check=False)
     run("docker", "network", "rm", NET, check=False)
 
@@ -626,6 +684,10 @@ class ItPanelTests(unittest.TestCase):
         start_container(DISCORD, IT_IMAGE, {}, DISCORD_PORT, "discord.test",
                         extra=["--entrypoint", "node"], command=["-e", FAKE_DISCORD_JS])
         wait_for(DISCORD, "fake discord ready")
+        start_container(SMTP, IT_IMAGE, {"FAKE_SMTP_USER": S.smtp_login, "FAKE_SMTP_PASS": S.smtp_key, "FAKE_HTTP_PORT": "8080"},
+                        SMTP_VIEW_PORT, "smtp.test", extra=["--entrypoint", "node", "-v", f"{FAKE_SMTP}:/fake/fake-smtp.mjs:ro"],
+                        command=["/fake/fake-smtp.mjs"])
+        wait_for(SMTP, "fake smtp on")
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -981,6 +1043,9 @@ class ItPanelTests(unittest.TestCase):
         version = next(p["version"] for p in ok(token, "/api/pending")["pending"] if p["userId"] == waiting)
         self.assertEqual(results(token, "/api/approve", {"role": "student", "items": [{"userId": waiting, "version": version}]}), ["ok"])
         self.assertEqual(role_names("waiting"), {"student"})
+        # One email, to the sign-in address; its state holds no address.
+        self.assertEqual([m["to"] for m in emails()], [[S.users["waiting"]["email"]]])
+        self.assertEqual(rows("select status from ppi.approval_emails where user_id = :'waiting'", ids()), [{"status": "sent"}])
         row = rows("select verified_at is not null as verified, eligible from ppi.members where user_id = :'waiting'", ids())
         self.assertEqual(row, [{"verified": True, "eligible": True}])
         log = rows("select actor_id, user_id, action, field, old_value, new_value from ppi.it_changes where user_id = :'waiting'", ids())
@@ -1334,6 +1399,7 @@ class ItPanelTests(unittest.TestCase):
         mgmt("DELETE", f"/users/{S.users['waiting']['id']}")
         self.assertEqual(rows("select 1 from ppi.members where user_id = :'waiting'", ids()), [])
         self.assertEqual(rows("select 1 from ppi.signup_alerts where user_id = :'waiting'", ids()), [])
+        self.assertEqual(rows("select 1 from ppi.approval_emails where user_id = :'waiting'", ids()), [])
         after = rows(f"select actor_id, user_id, action, field, old_value, new_value, at is not null as at from ppi.it_changes where id = {int(before[0]['id'])}")
         self.assertEqual(after, [{"actor_id": S.users["it_totp"]["id"], "user_id": None, "action": "approve_signup",
                                   "field": "role", "old_value": None, "new_value": None, "at": True}])
@@ -1485,11 +1551,163 @@ class ItPanelTests(unittest.TestCase):
         self.assertEqual(rows("select university, study_level, expected_graduation, programme_length, eligible from ppi.members where user_id = :'invalid'", ids()),
                          [{"university": None, "study_level": None, "expected_graduation": None, "programme_length": None, "eligible": True}])
 
+    # ------------------------------------- the email after an approval --
+    def test_40c_approval_email_for_both_roles(self) -> None:
+        clear_emails()
+        people = (("mail_student", "Fake <b>Nama</b> & Sons", "fake.mail.student@example.test", "student"),
+                  ("mail_alumni", "Fake Email Alumni", "fake.mail.alumni@example.test", "alumni"))
+        for key, name, email, role in people:
+            self.assertEqual(approve_new(key, name, email, role), {"userId": S.users[key]["id"], "result": "ok", "email": "sent"})
+            self.assertEqual(role_names(key), {role})
+            self.assertEqual(email_shown(key), "sent")
+        got = emails()
+        self.assertEqual([(m["from"], m["to"]) for m in got], [("noreply@ppiirlandia.com", [p[2]]) for p in people])
+        for (_, name, email, _), sent in zip(people, got):
+            message = sent["message"]
+            self.assertEqual({h: str(message[h]) for h in ("From", "To", "Subject")}, {
+                "From": "PPI Irlandia <noreply@ppiirlandia.com>", "To": email,
+                "Subject": "Akun PPI Irlandia Anda sudah aktif"})
+            # The exact address: tests/unit/mailer.test.js.
+            self.assertTrue(str(message["Reply-To"]).endswith("@ppi.id"))
+            for absent in ("Cc", "Bcc", "List-Unsubscribe"):
+                self.assertIsNone(message[absent], absent)
+            text = email_part(message, "plain")
+            self.assertTrue(text.startswith(f"Halo {name},\n\nAkun Anda sudah diverifikasi oleh tim PPI Irlandia."), text)
+            self.assertIn(f"Masuk dengan email ini: {email}. Kami akan mengirim kode masuk ke email tersebut.", text)
+            html = email_part(message, "html")
+            self.assertIn('href="https://platform.ppiirlandia.com"', html)
+            self.assertNotIn("<b>", html)
+        self.assertIn("Halo Fake &lt;b&gt;Nama&lt;/b&gt; &amp; Sons,", email_part(got[0]["message"], "html"))
+        # Not for a later role change or the daily job, and never twice.
+        token = token_for("it_totp")
+        self.assertEqual(results(token, "/api/role", {"role": "alumni", "items": [{"userId": S.users["mail_student"]["id"], "from": "student"}]}), ["ok"])
+        S.job_output += lifecycle_job()
+        self.assertEqual(resend("mail_student", confirmed=True)["email"], "already")
+        self.assertEqual(len(emails()), 2)
+        # Accounts approved before this email existed: no state, no button.
+        self.assertIsNone(email_shown("alumni"))
+        self.assertEqual(resend("alumni")["result"], "changed")
+
+    def test_40d_refused_then_sent_again_by_two_it_members_at_once(self) -> None:
+        clear_emails()
+        res = approve_new("mail_refused", "Fake Email Ditolak", "refuse550.fake@example.test")
+        self.assertEqual((res["result"], res["email"]), ("ok", "failed"))
+        who = S.users["mail_refused"]["id"]
+        # The approval stays, whatever the email does.
+        self.assertEqual(role_names("mail_refused"), {"student"})
+        self.assertEqual(rows("select m.verified_at is not null as verified, m.eligible, e.status from ppi.members m"
+                              " join ppi.approval_emails e using (user_id) where user_id = :'who'", {"who": who}),
+                         [{"verified": True, "eligible": True, "status": "failed"}])
+        self.assertEqual(email_shown("mail_refused"), "failed")
+        self.assertEqual(emails(), [])
+        # The address is corrected in Logto; four clicks by two people.
+        S.users["mail_refused"]["email"] = "fake.mail.corrected@example.test"
+        mgmt("PATCH", f"/users/{who}", {"primaryEmail": S.users["mail_refused"]["email"]})
+        for by in ("it_totp", "it_optout"):
+            token_for(by)
+        with ThreadPoolExecutor(4) as pool:
+            clicks = list(pool.map(lambda by: resend("mail_refused", by)["email"], ("it_totp", "it_totp", "it_optout", "it_optout")))
+        self.assertEqual(sorted(clicks), ["already", "already", "already", "sent"])
+        self.assertEqual([m["to"] for m in emails()], [[S.users["mail_refused"]["email"]]])
+        self.assertEqual(email_shown("mail_refused"), "sent")
+        self.assertEqual(rows("select count(*)::int as n from ppi.it_changes where user_id = :'who'", {"who": who}), [{"n": 1}])
+
+    def test_40e_uncertain_and_a_panel_that_stops_while_sending(self) -> None:
+        clear_emails()
+        # Brevo never answers after the message.
+        self.assertEqual(approve_new("mail_silent", "Fake Email Sunyi", "silent.fake@example.test")["email"], "uncertain")
+        self.assertEqual(role_names("mail_silent"), {"student"})
+        self.assertEqual(resend("mail_silent")["email"], "uncertain", "not without IT's confirmation")
+        S.users["mail_silent"]["email"] = "fake.mail.heard@example.test"
+        mgmt("PATCH", f"/users/{S.users['mail_silent']['id']}", {"primaryEmail": S.users["mail_silent"]["email"]})
+        self.assertEqual(emails(), [])
+        self.assertEqual(resend("mail_silent", confirmed=True)["email"], "sent")
+        self.assertEqual(len(emails()), 1)
+
+        # The panel is killed while it waits for Brevo's answer.
+        def approve_and_lose_the_answer() -> None:
+            try:
+                approve_new("mail_killed", "Fake Panel Mati", "silent.killed@example.test")
+            except (OSError, http.client.HTTPException):
+                pass
+
+        token_for("it_totp")
+        click = threading.Thread(target=approve_and_lose_the_answer)
+        click.start()
+        for _ in range(100):
+            if rows("select 1 from ppi.approval_emails where status = 'sending'"):
+                break
+            time.sleep(0.1)
+        docker("kill", WEB)
+        click.join(60)
+        docker("start", WEB)
+        for _ in range(60):
+            try:
+                if api(None, "/api/session")[0] == 401:
+                    break
+            except (OSError, http.client.HTTPException):
+                pass
+            time.sleep(0.5)
+        self.assertEqual(role_names("mail_killed"), {"student"}, "the approval was saved before the email")
+        self.assertEqual(email_shown("mail_killed"), "sending")
+        self.assertEqual(resend("mail_killed", confirmed=True)["email"], "already")
+        S.users["mail_killed"]["email"] = "fake.mail.restarted@example.test"
+        mgmt("PATCH", f"/users/{S.users['mail_killed']['id']}", {"primaryEmail": S.users["mail_killed"]["email"]})
+        # A few minutes later (the database's clock): not "sending" forever.
+        set_email_row("mail_killed", "sending", 4)
+        self.assertEqual(email_shown("mail_killed"), "sending")
+        set_email_row("mail_killed", "sending", 6)
+        self.assertEqual(email_shown("mail_killed"), "uncertain")
+        self.assertEqual(resend("mail_killed")["email"], "uncertain")
+        self.assertEqual(len(emails()), 1)
+        self.assertEqual(resend("mail_killed", confirmed=True)["email"], "sent")
+        self.assertEqual(emails()[-1]["to"], ["fake.mail.restarted@example.test"])
+        # Stopped before sending anything: certainly not sent.
+        set_email_row("mail_killed", "pending", 6)
+        self.assertEqual(email_shown("mail_killed"), "failed")
+
+    def test_40f_email_row_goes_with_the_account_and_holds_no_name_or_address(self) -> None:
+        self.assertEqual([r["c"] for r in rows("select column_name as c from information_schema.columns"
+                                               " where table_schema = 'ppi' and table_name = 'approval_emails' order by 1")], ["at", "status", "user_id"])
+        table = json.dumps(rows("select * from ppi.approval_emails"))
+        self.assertIn(S.users["mail_alumni"]["id"], table)
+        for u in S.users.values():
+            for value in (u["name"], u.get("email")):
+                if value:
+                    self.assertNotIn(value, table)
+        self.assertNotIn("@", table)
+        who = {"who": S.users["mail_alumni"]["id"]}
+        mgmt("DELETE", f"/users/{who['who']}")
+        self.assertEqual(rows("select 1 from ppi.approval_emails where user_id = :'who'", who), [])
+        self.assertEqual(resend("mail_alumni")["result"], "changed")
+
+    def test_40g_without_the_smtp_key_the_panel_starts_and_approves(self) -> None:
+        clear_emails()
+        env = panel_env()
+        secret = json.loads(env["IT_PANEL_SECRET"])
+        del secret["smtpLogin"], secret["smtpKey"]
+        start_container(NOKEY, IT_IMAGE, {**env, "IT_PANEL_SECRET": json.dumps(secret)}, NOKEY_PORT, "nokey.test")
+        wait_for(NOKEY, READY)
+        res = approve_new("mail_nokey", "Fake Tanpa Kunci", "fake.mail.nokey@example.test", port=NOKEY_PORT)
+        self.assertEqual((res["result"], res["email"]), ("ok", "failed"))
+        self.assertEqual(role_names("mail_nokey"), {"student"})
+        text = logs(NOKEY)
+        self.assertIn('"approvalEmail":false', text)
+        self.assertIn('"reason":"no_smtp_key"', text)
+        for value in (S.users["mail_nokey"]["id"], "Fake Tanpa Kunci", "example.test"):
+            self.assertNotIn(value, text)
+        self.assertEqual(emails(), [])
+        # The key is there now: the same button sends it.
+        self.assertEqual(resend("mail_nokey")["email"], "sent")
+        self.assertEqual(len(emails()), 1)
+
     def test_41_no_member_data_in_logs(self) -> None:
         text = logs(WEB)
         self.assertIn('"event":"panel_change"', text)
         self.assertIn('"event":"panel_refused"', text)
         self.assertIn('"event":"signup_alert_sent"', text)
+        self.assertIn('"event":"approval_email"', text)
+        self.assertIn('"codes":["smtp-550"]', text)
         for u in S.users.values():
             for value in (u["id"], u["username"], u["password"], u["name"], u.get("email"), u.get("secret")):
                 if value:
@@ -1498,7 +1716,7 @@ class ItPanelTests(unittest.TestCase):
             for value in (u["id"], u["name"], u.get("email"), u.get("alternative")):
                 if value:
                     self.assertNotIn(value, S.job_output)
-        for value in ("+353870000000", "penyihir", "Palsu", "eyJ", S.panel_db_password, S.panel_m2m_secret, S.hook_key, S.discord_token, "discord.test", "example.test", "Fake University"):
+        for value in ("+353870000000", "penyihir", "Palsu", "eyJ", S.panel_db_password, S.panel_m2m_secret, S.hook_key, S.discord_token, S.smtp_login, S.smtp_key, "discord.test", "smtp.test", "refuse550", "silent", "example.test", "Fake University"):
             self.assertNotIn(value, text)
 
     def test_42_bad_settings_refuse_to_start(self) -> None:
@@ -1516,6 +1734,12 @@ class ItPanelTests(unittest.TestCase):
                                              "databaseUrl": f"postgresql://ppi_it_panel:{S.panel_db_password}@{DB_HOST}:5432/logto?sslmode=disable",
                                              "discordWebhookUrl": f"https://discord.com/api/webhooks/123456789012345678/{S.discord_token}"})},
              "discordWebhookUrl and logtoHookSigningKey go together"),
+            # The SMTP key without its login, and a real mail host.
+            ({"IT_PANEL_SECRET": json.dumps({"logtoAppId": S.panel_m2m_id, "logtoAppSecret": S.panel_m2m_secret,
+                                             "databaseUrl": f"postgresql://ppi_it_panel:{S.panel_db_password}@{DB_HOST}:5432/logto?sslmode=disable",
+                                             "smtpKey": S.smtp_key})},
+             "smtpLogin and smtpKey go together"),
+            ({"SMTP_HOST": "smtp.example.com"}, "SMTP_HOST may only name a test host"),
         )
         for overrides, message in cases:
             env = panel_env(**overrides)
@@ -1526,7 +1750,7 @@ class ItPanelTests(unittest.TestCase):
             out = res.stdout + res.stderr
             self.assertNotEqual(res.returncode, 0, message)
             self.assertIn(message, out)
-            for secret in (S.db_password, S.panel_db_password, S.panel_m2m_secret, S.discord_token, S.hook_key):
+            for secret in (S.db_password, S.panel_db_password, S.panel_m2m_secret, S.discord_token, S.hook_key, S.smtp_key):
                 self.assertNotIn(secret, out)
 
 

@@ -349,9 +349,10 @@ test('messages carry an icon and words; the badge has its background', () => {
   assert.doesNotMatch(flag, /color/);
 });
 
+// The warning icon uses the text colour: --warning is just under 3:1 in light.
 test('the status icons pass 3:1 on the message surface in both themes', () => {
   for (const [name, theme] of [['light', LIGHT], ['dark', DARK]]) {
-    for (const role of ['success', 'danger', 'primary']) {
+    for (const role of ['success', 'danger', 'primary', 'text']) {
       for (const bg of ['surface', 'surface-alt']) {
         const ratio = contrast(theme[role], theme[bg]);
         assert.ok(ratio >= 3, `${name}: ${role} on ${bg} is ${ratio.toFixed(2)}`);
