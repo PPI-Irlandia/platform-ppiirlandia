@@ -7,6 +7,8 @@
 //
 // No personal data in the message: no name, email, phone, university or
 // account ID. Only the role in discord.json is mentioned (allowed_mentions).
+// The panel's list "Menunggu verifikasi" uses the same rule (finished
+// pendataan, no role), so the account is there when the message arrives.
 //
 // Logto calls POST /hooks/logto on every User.Data.Updated, signed with the
 // webhook's signing key. The request carries account data (name, email,
@@ -22,6 +24,8 @@
 // so a retry cannot post twice.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
+
+import { finishedPendataan } from './signup-data.js';
 
 const SIGNATURE = /^[0-9a-f]{64}$/;
 const USER_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -101,9 +105,8 @@ export function createSignupAlert({ signingKey, discordUrl, roleId, panelUrl, lo
     }
     if (payload?.event !== EVENT) return 204;
     const id = payload.data?.id;
-    const notice = payload.data?.customData?.noticeRead;
     // Not activated in the pendataan form (yet).
-    if (typeof id !== 'string' || !USER_ID.test(id) || typeof notice !== 'object' || notice === null) return 204;
+    if (typeof id !== 'string' || !USER_ID.test(id) || !finishedPendataan(payload.data.customData)) return 204;
 
     let roles;
     try {

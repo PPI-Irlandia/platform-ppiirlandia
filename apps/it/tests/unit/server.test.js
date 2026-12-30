@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 
 import { FONT_FILES, ICON_FILES, LOADER_COLOURS, LOGO_CSP, LOGO_PATH, loadAssets } from '../../server/assets.js';
 import { startServer } from '../../server/server.js';
-import { SETTINGS, setup, token } from './fakes.js';
+import { pendataan, SETTINGS, setup, token } from './fakes.js';
 
 const files = {
   html: Buffer.from('<!doctype html><title>fake panel</title>'),
@@ -24,7 +24,7 @@ const logged = [];
 
 before(async () => {
   fake = setup();
-  fake.logto.add('newbie000001');
+  fake.logto.add('newbie000001', { customData: pendataan() });
   fake.store.member('newbie000001');
   fake.logto.add('creator00001', { name: 'Fake Sari', email: 'sari@example.com' });
   fake.store.link('rapat-umum', { creatorId: 'creator00001', target: 'https://example.com/agenda-rapat' });

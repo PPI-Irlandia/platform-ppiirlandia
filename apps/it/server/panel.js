@@ -8,6 +8,12 @@
 // never shows a change that did not happen. If Neon's COMMIT fails after
 // Logto succeeded, the Logto change is undone.
 //
+// Waiting sign-ups come from Logto itself: everyone who finished pendataan
+// and has no role, the same rule as the sign-up alert (server/signup-data.js),
+// so nobody waits for the daily lifecycle job. Approving adds the ppi.members
+// row when the job has not done it yet, with the study details the job would
+// save; the job adds the rest (emails, consents, membership type) later.
+//
 // Short links (apps/sso/sql/shortlink.sql): IT sees every link that is not
 // deleted, with the creator's name and email, and disables a misused link
 // with a reason or enables it again. The change log keeps only the action
@@ -23,6 +29,7 @@
 
 import { AuthError, bearerToken, usedAuthenticator } from './auth.js';
 import { MANAGED_ROLES, PROTECTED_ROLES } from './logto.js';
+import { finishedPendataan, LEVELS, MONTH, PROGRAMME_LENGTHS, signupVersion, studyDetails } from './signup-data.js';
 import { CommitError } from './store.js';
 
 export const IT_ROLE = 'it';
@@ -30,11 +37,7 @@ export const IT_ROLE = 'it';
 export const MAX_CHANGES = 10;
 /** Unverified self sign-ups are deleted 3 months after sign-up (lifecycle job). */
 export const UNVERIFIED_MONTHS = 3;
-export const LEVELS = Object.freeze(['foundation', 'bachelor', 'master', 'phd', 'other']);
-/** Lama program studi (privacy notice v1.5): a category, never months. */
-export const PROGRAMME_LENGTHS = Object.freeze(['under_1_year', '1_year_or_more']);
 export const TYPES = Object.freeze(['biasa', 'luar_biasa']);
-const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 /** "Oleh" in the change log when the daily lifecycle job made the change
  * (student to alumni after graduation, MEM-16). Not an account ID. */
 export const SYSTEM_ACTOR = 'sistem';
@@ -75,6 +78,11 @@ function hostOf(email) {
 /** The domains of apps/sso/docs/institutions.json. */
 export function universityDomains(list) {
   return list.institutions.flatMap((i) => i.domains.map((d) => d.domain));
+}
+
+/** The official university names of apps/sso/docs/institutions.json. */
+export function universityNames(list) {
+  return new Set(list.institutions.map((i) => i.name));
 }
 
 export function isUniversityEmail(email, domains) {
@@ -147,10 +155,11 @@ export function correctionValue(field, proposed) {
  * @param {import('./logto.js').LogtoAdmin} deps.logto
  * @param {ReturnType<import('./store.js').createStore>} deps.store
  * @param {string[]} deps.domains university email domains
+ * @param {Set<string>} deps.officialNames official university names
  * @param {(event: string, fields?: object) => void} deps.log
  * @param {() => Date} [deps.today] tests set the date
  */
-export function createPanel({ verify, logto, store, domains, log, today = () => new Date() }) {
+export function createPanel({ verify, logto, store, domains, officialNames, log, today = () => new Date() }) {
   /**
    * Every API request: a valid token with it:panel, the role it in Logto
    * right now, an authenticator app on the account, and the token says it
@@ -209,6 +218,18 @@ export function createPanel({ verify, logto, store, domains, log, today = () => 
     return new Map(users.map((u) => [u.id, u]));
   }
 
+  /** What a waiting sign-up's customData says: finished pendataan, and the
+   * study details that pass the checks. Nothing else of it is kept. */
+  function readSignup(customData) {
+    return { finished: finishedPendataan(customData), study: studyDetails(customData, { officialNames, today: today() }) };
+  }
+
+  /** The study details of a waiting sign-up: the official record, and what
+   * the member typed where the record is still empty. */
+  function studyOf(row, typed) {
+    return Object.fromEntries(Object.entries(typed).map(([field, value]) => [field, row?.[field] ?? value]));
+  }
+
   /** Whether the account holds one of the five member roles in Logto right
    * now (the same live lookup as the gate). False when it does not exist. */
   async function hasMemberRole(userId) {
@@ -239,32 +260,38 @@ export function createPanel({ verify, logto, store, domains, log, today = () => 
       return { id: actorId, name: me?.name ?? null };
     },
 
-    /** Tab "Menunggu verifikasi". */
+    /** Tab "Menunggu verifikasi": every account that finished pendataan and
+     * has no role, oldest first, with or without a ppi.members row. Only an
+     * account the lifecycle job is deleting right now is left out. */
     async pending() {
-      const [rows, users, roleMap] = await Promise.all([store.pendingSignups(), logto.users(), logto.roleMembers()]);
-      const byId = people(users);
-      return rows
-        // Someone who got a role in the console meanwhile is not waiting.
-        .filter((m) => byId.has(m.userId) && !(roleMap.get(m.userId)?.length))
-        .map((m) => {
-          const u = byId.get(m.userId);
-          const signedUp = u.createdAt ?? Date.parse(m.createdAt);
+      const [rows, users, roleMap] = await Promise.all([store.members(), logto.users(readSignup), logto.roleMembers()]);
+      const rowOf = new Map(rows.map((m) => [m.userId, m]));
+      const now = today();
+      return users
+        .filter((u) => u.signup.finished && !(roleMap.get(u.id)?.length) && (rowOf.get(u.id)?.status ?? 'active') === 'active')
+        .map((u) => {
+          const m = rowOf.get(u.id);
+          const study = studyOf(m, u.signup.study);
+          const signedUp = u.createdAt ?? (m ? Date.parse(m.createdAt) : now.getTime());
           const universityEmail = isUniversityEmail(u.email, domains);
-          const now = today();
           // Alumni sign up with a personal email, so the flag says nothing
           // about them; in the graduation month itself it stays.
-          const graduated = signupStatus(m.expectedGraduation, true, now) === 'alumni';
+          const graduated = signupStatus(study.expectedGraduation, true, now) === 'alumni';
+          // The job deletes only unverified self sign-ups; a member whose
+          // role was taken away is not deleted.
+          const kept = m && (m.verifiedAt !== null || m.source !== 'self_signup' || m.override);
           return {
-            userId: m.userId,
+            userId: u.id,
             name: u.name,
             email: u.email,
             signedUpAt: new Date(signedUp).toISOString(),
-            deadline: addMonths(signedUp, UNVERIFIED_MONTHS),
-            status: signupStatus(m.expectedGraduation, universityEmail, now),
+            deadline: kept ? null : addMonths(signedUp, UNVERIFIED_MONTHS),
+            status: signupStatus(study.expectedGraduation, universityEmail, now),
             outsideList: !universityEmail && !graduated,
-            version: m.version,
+            version: signupVersion(u.email, study),
           };
-        });
+        })
+        .sort((a, b) => a.signedUpAt.localeCompare(b.signedUpAt));
     },
 
     /** Tab "Anggota": everyone with a ppi.members row, filtered by name or email. */
@@ -529,7 +556,8 @@ export function createPanel({ verify, logto, store, domains, log, today = () => 
       });
     },
 
-    /** Approve self sign-ups as student or alumni. Item: {userId, version}. */
+    /** Approve waiting sign-ups as student or alumni. Item: {userId, version}.
+     * Works before the daily job has seen the account. */
     async approve(actorId, body) {
       const role = body?.role;
       if (!['student', 'alumni'].includes(role)) throw new PanelError(400, 'bad_request');
@@ -541,11 +569,22 @@ export function createPanel({ verify, logto, store, domains, log, today = () => 
         results.push({
           userId: it.userId,
           result: await change(async (t, onUndo) => {
-            const m = await t.lockMember(it.userId);
-            if (!m || m.source !== 'self_signup' || m.verifiedAt !== null || m.status !== 'active' || m.version !== it.version) throw new PanelError(409, 'changed');
+            // Read again now, not taken from the page: the account may be
+            // gone, or the member may have saved something else.
+            const u = await logto.user(it.userId, readSignup);
+            if (!u?.signup.finished) throw new PanelError(409, 'changed');
+            let m = await t.lockMember(it.userId);
+            if (!m) {
+              // The daily job has not recorded this sign-up yet.
+              if (!(await t.addMember(it.userId))) throw new PanelError(409, 'changed');
+              m = await t.lockMember(it.userId);
+            }
+            const study = studyOf(m, u.signup.study);
+            if (m?.status !== 'active' || signupVersion(u.email, study) !== it.version) throw new PanelError(409, 'changed');
+            // After the lock: a second IT member sees the first one's role.
             const roles = await logto.rolesOf(it.userId);
             if (roles === null || roles.length) throw new PanelError(409, 'changed');
-            await t.verify(it.userId);
+            await t.approve(it.userId, study);
             await t.log({ actorId, userId: it.userId, action: 'approve_signup', field: 'role', oldValue: null, newValue: role });
             await logto.addRole(it.userId, role);
             onUndo(() => logto.removeRole(it.userId, role));

@@ -87,6 +87,16 @@ test('a missing account has no roles; only name and email are kept', async () =>
   assert.deepEqual(await admin.user('fakeuser0001'), { id: 'fakeuser0001', name: 'Fake', email: 'fake@tcd.ie', createdAt: 1 });
 });
 
+test('customData: only what the sign-up reader makes of it, never the rest', async () => {
+  const account = { id: 'fakeuser0001', name: 'Fake', primaryEmail: 'fake@tcd.ie', customData: { x: 1, phone: '+353000' }, createdAt: 1 };
+  const { admin } = fakeLogto({ '/users/fakeuser0001': [200, account], '/users?page=1&page_size=100': [200, [account]] });
+  const read = (customData) => ({ x: customData.x });
+  const expected = { id: 'fakeuser0001', name: 'Fake', email: 'fake@tcd.ie', createdAt: 1, signup: { x: 1 } };
+  assert.deepEqual(await admin.user('fakeuser0001', read), expected);
+  assert.deepEqual(await admin.users(read), [expected]);
+  assert.deepEqual(Object.keys((await admin.users())[0]), ['id', 'name', 'email', 'createdAt']);
+});
+
 test('the machine-to-machine token is reused', async () => {
   const { admin, tokens } = fakeLogto();
   await admin.hasAuthenticator('fakeuser0001');

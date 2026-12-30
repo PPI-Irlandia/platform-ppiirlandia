@@ -7,7 +7,8 @@
 // This file is the limit instead: every request must match ALLOWED below,
 // and role changes are only ever for the roles in MANAGED_ROLES, looked up by
 // name. Never: deleting or changing accounts, the roles it and board,
-// customData, passwords, MFA settings, apps or any other Logto setting.
+// customData (read for the waiting sign-ups, never written), passwords, MFA
+// settings, apps or any other Logto setting.
 // Errors name the route, never a user ID or a value (GDPR-07).
 
 export const MANAGEMENT_API = 'https://default.logto.app/api';
@@ -59,13 +60,16 @@ async function errorCode(res) {
   }
 }
 
-/** A person as the panel shows them: name and sign-in email only. */
-function person(u) {
+/** A person as the panel shows them: name and sign-in email only.
+ * `readSignup` (the waiting sign-ups, server/signup-data.js) adds what it
+ * makes of customData as `signup`; the rest of customData is dropped here. */
+function person(u, readSignup) {
   return {
     id: u.id,
     name: typeof u.name === 'string' && u.name.trim() ? u.name.trim().slice(0, 128) : null,
     email: typeof u.primaryEmail === 'string' ? u.primaryEmail.slice(0, 128) : null,
     createdAt: Number.isFinite(u.createdAt) ? u.createdAt : null,
+    ...(readSignup ? { signup: readSignup(u.customData) } : {}),
   };
 }
 
@@ -194,16 +198,18 @@ export class LogtoAdmin {
     return Array.isArray(list) && list.some((v) => v?.type === 'Totp');
   }
 
-  /** One account (name, email, sign-up time); null when it does not exist. */
-  async user(userId) {
+  /** One account (name, email, sign-up time; `signup` with readSignup);
+   * null when it does not exist. */
+  async user(userId, readSignup) {
     if (!idOk(userId)) return null;
     const u = await this.call('GET', `/users/${userId}`, undefined, { missing: null });
-    return isObject(u) && typeof u.id === 'string' ? person(u) : null;
+    return isObject(u) && typeof u.id === 'string' ? person(u, readSignup) : null;
   }
 
-  /** Every account: name, email and sign-up time only. */
-  async users() {
-    return (await this.paged('/users')).filter((u) => isObject(u) && typeof u.id === 'string').map(person);
+  /** Every account: name, email and sign-up time only (`signup` with
+   * readSignup). */
+  async users(readSignup) {
+    return (await this.paged('/users')).filter((u) => isObject(u) && typeof u.id === 'string').map((u) => person(u, readSignup));
   }
 
   /** User roles by name -> id. */

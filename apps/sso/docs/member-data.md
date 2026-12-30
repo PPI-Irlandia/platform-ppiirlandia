@@ -87,8 +87,8 @@ address is kept as `personal`, never as campus email (MEM-02).
 | Personal email (alumni without a campus email) | `ppi.member_emails`, `kind = personal` | The lifecycle job, from the self sign-up email when its domain is not on the university list. After a switch of the sign-in email it follows `primaryEmail`; the old one becomes the alternative email |
 | Alternative email (optional, e.g. Gmail) | `customData.alternativeEmail` (what the member gave), then `ppi.member_emails`, `kind = alternative` | The member (B1, Pengaturan); the lifecycle job copies it |
 | Which one signs in | Logto `primaryEmail` (source of truth, never copied as such) | Sign-up or import; then **the member** (switcher D, Account API) |
-| Source | `ppi.members.source`: `imported` / `self_signup` | Import tool / lifecycle job |
-| Verification status | `ppi.members.verified_at` (null = waiting) and the role in Logto | Import: verified at once. Self sign-up: when IT approves it in the IT panel (role, `verified_at` and `eligible` in one step); for a role given in the console instead, the job records the time |
+| Source | `ppi.members.source`: `imported` / `self_signup` | Import tool / lifecycle job; `self_signup` when the IT panel adds the row |
+| Verification status | `ppi.members.verified_at` (null = waiting) and the role in Logto | Import: verified at once. Self sign-up: when IT approves it in the IT panel (role, `verified_at` and `eligible` in one step, also before the job has seen the account); for a role given in the console instead, the job records the time |
 | Study details | Official: `ppi.members`. Display: `customData.display` (section 1b) | Import tool; the member (straight away, except the three changes that wait for IT); the lifecycle job applies them |
 | Changes waiting for IT | `customData.requests`, then `ppi.member_corrections` | The member asks, the lifecycle job queues, IT decides |
 
@@ -307,9 +307,9 @@ agents have no database access). No other Neon project, $0.
 
 | Column | Type | Set by |
 | --- | --- | --- |
-| `user_id` | text, primary key (Logto user ID) | IT import / lifecycle job |
-| `source` | `imported` / `self_signup` | Import tool / lifecycle job (first time it sees the account) |
-| `verified_at` | timestamp, null while waiting for IT | Import tool (at once) / lifecycle job (when IT gave a role) |
+| `user_id` | text, primary key (Logto user ID) | IT import / lifecycle job / IT panel (approving a sign-up the job has not seen yet) |
+| `source` | `imported` / `self_signup` | Import tool / lifecycle job (first time it sees the account); default `self_signup`, for the IT panel, which has no right to set it |
+| `verified_at` | timestamp, null while waiting for IT | Import tool (at once) / IT panel (at the approval) / lifecycle job (when IT gave a role in the console) |
 | `eligible` | boolean, not null | IT only (MEM-05) |
 | `membership_type` | `biasa` / `luar_biasa`, null when ended | IT (AD Pasal 18) |
 | `university` | text, up to 200 characters: an official name from [institutions.json](institutions.json), so statistics group correctly; null when not known | Import tool (a KPU name not on the list is left empty, an existing value kept), IT; the member's change (job applies it, only a name on the list) |
@@ -377,7 +377,10 @@ changed. Kept with the account (Art. 7(1)); deleted with it.
   `member_corrections`, the consents (not their version); changes only
   `members.verified_at`, `eligible`, `membership_type`, `status_override`,
   `university`, `study_level`, `expected_graduation`, `programme_length`,
-  `updated_at`, and `member_corrections.decided_at`, `accepted`; adds rows
+  `updated_at`, and `member_corrections.decided_at`, `accepted`; adds a
+  `members` row with only `user_id` (every other column gets its default, so
+  never as `imported`) for a sign-up it approves before the job recorded it;
+  adds rows
   to `it_changes` (never changes or deletes them, cannot set their time);
   adds only `user_id` to `signup_alerts` (cannot read, change or delete
   them, cannot set their time). Never deletes, never changes `members.status` (the lifecycle job's). At
@@ -714,7 +717,7 @@ Who may do what:
 | --- | --- | --- |
 | Platform dashboard, Logto app "PPI Platform" (`platform.ppiirlandia.com/`) | Roles (`app:<id>` permissions; role names for messages E1/E2) | `customData`, emails, phone, county, Neon data |
 | Account pages, Logto app "PPI Akun" (`platform.ppiirlandia.com/akun/`) | The member's own `customData` (with the display copy), name, sign-in email and role names (to show "terverifikasi" or "menunggu verifikasi"), through the Account API and the ID token, with the member's own sign-in, in the browser only | Other members' data; Neon (never connects to it); the platform server never sees `customData` |
-| IT panel, Logto app "PPI IT" (`it.ppiirlandia.com`, [apps/it](../../it), role `it` with an authenticator app only, MEM-15) | Name, sign-in email, roles and sign-up date (Management API, server only); the `ppi` rows through `ppi_it_panel`; the change log | Phone, county, `customData`; deleting accounts; giving or removing `it` or `board`; more than 10 changes per action |
+| IT panel, Logto app "PPI IT" (`it.ppiirlandia.com`, [apps/it](../../it), role `it` with an authenticator app only, MEM-15) | Name, sign-in email, roles and sign-up date (Management API, server only); of `customData` only whether pendataan is finished and the study details of a waiting sign-up; the `ppi` rows through `ppi_it_panel`; the change log | Phone, county, other `customData`; changing `customData`; deleting accounts; giving or removing `it` or `board`; more than 10 changes per action |
 | Link shortener, Logto app "PPI Shortlink" (`s.ppiirlandia.com`, [apps/shortlink](../../shortlink), `app:shortlink`, every role) | The member's account ID from their own sign-in; `shortlink.links` through `ppi_shortlink` (section 3a) | Names, emails, `customData`, Neon `ppi` tables; visitor data of a short link (only the click count goes up) |
 | IT panel, short links (notice v1.7 section 5) | Every short link that is not deleted, with its creator's name and sign-in email ([apps/it data map](../../it/docs/data-map.md)); disables and re-enables a link with a reason, logged | Changing a target, deleting or adding links |
 | Link pages, Logto app "PPI Tree" (`tree.ppiirlandia.com`, [apps/tree](../../tree), `app:tree`, every role) | The member's account ID from their own sign-in; the `tree` tables through `ppi_tree` (section 3b); public pages need no sign-in | Names, emails, `customData`, Neon `ppi` tables; visitor data of a page or link (only the click count goes up) |
@@ -752,7 +755,7 @@ flowchart LR
 | Deletion | Within 3 months; Logto user, `ppi.members` row and corrections together; the creator ID on the member's short links goes at once with the account (database key), the links keep working (notice v1.7 section 6); the member's personal tree page, its links and handles go at once, an organisation page they managed stays without its assignee ID (notice v1.8 section 6); backups age out in 30 days (MEM-10) |
 | Optional data | Removes `phone` / `county` without a current consent (MEM-10) |
 | Study details | Applies the member's direct changes from `display` to `ppi.members`; queues a later graduation, a different study level or a different programme length (from `requests`, or found in `display`) in `ppi.member_corrections`; writes Neon's values back to `display` (section 1b) |
-| New accounts | A Logto user without a `ppi.members` row: adds one, `source = self_signup`, not verified, and its sign-in email: as campus email when it is a university address, otherwise as personal email (MEM-02, MEM-14) |
+| New accounts | A Logto user without a `ppi.members` row: adds one, `source = self_signup`, not verified, and its sign-in email: as campus email when it is a university address, otherwise as personal email (MEM-02, MEM-14). When IT already approved the account in the panel, the row (with the study details) is there and the job adds the rest |
 | Verification | A waiting self sign-up that IT gave a role: sets `verified_at` |
 | Unverified self sign-ups | Still no role 3 months after sign-up: deleted (notice section 6; counts towards the brake) |
 | Emails | Records the alternative email and every new sign-in email in `ppi.member_emails`, marks Logto-checked addresses verified, and lists addresses already used by another account for IT |
@@ -812,5 +815,6 @@ How it runs (same idea as `sso-log-purge`):
    [`tools/import/`](../tools/import/README.md); run by the IT lead only, never
    by a bot. Still open: when, after the blockers in the README are cleared.
 5. ~~How IT sees self sign-ups waiting for verification~~: decided, the
-   IT panel's list "Menunggu verifikasi" (MEM-15), which flags emails outside
+   IT panel's list "Menunggu verifikasi" (MEM-15), read from Logto each time
+   (pendataan finished, no role), which flags emails outside
    the university list. The lifecycle job's summary still counts them.
