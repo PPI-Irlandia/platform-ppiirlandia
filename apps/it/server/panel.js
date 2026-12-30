@@ -154,12 +154,13 @@ export function correctionValue(field, proposed) {
  * @param {(token: string) => Promise<object>} deps.verify from createVerifier()
  * @param {import('./logto.js').LogtoAdmin} deps.logto
  * @param {ReturnType<import('./store.js').createStore>} deps.store
+ * @param {ReturnType<import('./approval-email.js').createApprovalEmail>} deps.approvalEmail
  * @param {string[]} deps.domains university email domains
  * @param {Set<string>} deps.officialNames official university names
  * @param {(event: string, fields?: object) => void} deps.log
  * @param {() => Date} [deps.today] tests set the date
  */
-export function createPanel({ verify, logto, store, domains, officialNames, log, today = () => new Date() }) {
+export function createPanel({ verify, logto, store, approvalEmail, domains, officialNames, log, today = () => new Date() }) {
   /**
    * Every API request: a valid token with it:panel, the role it in Logto
    * right now, an authenticator app on the account, and the token says it
@@ -305,7 +306,8 @@ export function createPanel({ verify, logto, store, domains, officialNames, log,
         .filter(({ u }) => !q || (u.name ?? '').toLowerCase().includes(q) || (u.email ?? '').toLowerCase().includes(q))
         .sort((a, b) => (a.u.name ?? a.u.email ?? '').localeCompare(b.u.name ?? b.u.email ?? '', 'id'))
         .slice(0, 200);
-      const consent = await store.alumniConsent(list.map(({ m }) => m.userId));
+      const ids = list.map(({ m }) => m.userId);
+      const [consent, emails] = await Promise.all([store.alumniConsent(ids), store.approvalEmails(ids)]);
       return list.map(({ m, u }) => {
         const roles = roleMap.get(m.userId) ?? [];
         return {
@@ -323,6 +325,7 @@ export function createPanel({ verify, logto, store, domains, officialNames, log,
           status: m.status,
           verified: m.verifiedAt !== null,
           alumniConsent: consent.get(m.userId) === true,
+          approvalEmail: emails.get(m.userId) ?? null,
           version: m.version,
         };
       });
@@ -557,16 +560,20 @@ export function createPanel({ verify, logto, store, domains, officialNames, log,
     },
 
     /** Approve waiting sign-ups as student or alumni. Item: {userId, version}.
-     * Works before the daily job has seen the account. */
+     * Works before the daily job has seen the account. An account approved
+     * for the first time gets one email, only after its approval is saved
+     * (approval-email.js); its result then has `email`: how that went. */
     async approve(actorId, body) {
       const role = body?.role;
       if (!['student', 'alumni'].includes(role)) throw new PanelError(400, 'bad_request');
       const list = items(body.items);
       const results = [];
+      const toEmail = [];
       for (const it of list) {
         if (!userIdOk(it?.userId) || typeof it.version !== 'string') { results.push({ userId: null, result: 'bad_request' }); continue; }
         if (it.userId === actorId) { results.push({ userId: it.userId, result: 'own_account' }); continue; }
-        results.push({
+        let person = null;
+        const entry = {
           userId: it.userId,
           result: await change(async (t, onUndo) => {
             // Read again now, not taken from the page: the account may be
@@ -584,12 +591,50 @@ export function createPanel({ verify, logto, store, domains, officialNames, log,
             // After the lock: a second IT member sees the first one's role.
             const roles = await logto.rolesOf(it.userId);
             if (roles === null || roles.length) throw new PanelError(409, 'changed');
+            // Only the first approval ever; part of the approval, so there is
+            // no email without it.
+            if (m.verifiedAt === null && await t.addApprovalEmail(it.userId)) person = { userId: u.id, name: u.name, email: u.email };
             await t.approve(it.userId, study);
             await t.log({ actorId, userId: it.userId, action: 'approve_signup', field: 'role', oldValue: null, newValue: role });
             await logto.addRole(it.userId, role);
             onUndo(() => logto.removeRole(it.userId, role));
           }),
-        });
+        };
+        results.push(entry);
+        if (entry.result === 'ok' && person) toEmail.push({ entry, person });
+      }
+      // Every approval above is saved; nothing here can change it.
+      if (toEmail.length) {
+        const outcomes = await approvalEmail.deliver(toEmail.map(({ person }) => person));
+        for (const [i, { entry }] of toEmail.entries()) entry.email = outcomes[i];
+      }
+      return results;
+    },
+
+    /** "Kirim ulang": the approval email of accounts whose email failed or
+     * is uncertain. Item: {userId, confirmed?}; confirmed: IT accepted that
+     * an uncertain email may arrive twice. The result's `email` says how it
+     * went. Not a change to the member, so not in the change log. */
+    async resendEmail(actorId, body) {
+      const list = items(body?.items);
+      const results = [];
+      const toEmail = [];
+      for (const it of list) {
+        if (!userIdOk(it?.userId) || ![undefined, true, false].includes(it.confirmed)) { results.push({ userId: null, result: 'bad_request' }); continue; }
+        if (it.userId === actorId) { results.push({ userId: it.userId, result: 'own_account' }); continue; }
+        // The address and the roles as they are now, before anything is sent.
+        const u = await logto.user(it.userId);
+        if (!u || !(await hasMemberRole(it.userId))) { results.push({ userId: it.userId, result: 'changed' }); continue; }
+        const entry = { userId: it.userId, result: 'ok' };
+        results.push(entry);
+        toEmail.push({ entry, person: { userId: it.userId, name: u.name, email: u.email, confirmed: it.confirmed === true } });
+      }
+      if (toEmail.length) {
+        const outcomes = await approvalEmail.deliver(toEmail.map(({ person }) => person));
+        for (const [i, { entry }] of toEmail.entries()) {
+          if (outcomes[i] === 'changed') entry.result = 'changed'; // no email to send again
+          else entry.email = outcomes[i];
+        }
       }
       return results;
     },

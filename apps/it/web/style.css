@@ -206,6 +206,35 @@ main.container {
   mask-image: url("/ui/icons/circle-x.svg");
 }
 
+.notice.warning {
+  border-inline-start-color: var(--warning);
+  font-weight: 600;
+}
+
+/* The icon in text colour: --warning is under 3:1 here in the light theme. */
+.notice.warning::before {
+  background-color: var(--text);
+  -webkit-mask-image: url("/ui/icons/triangle-alert.svg");
+  mask-image: url("/ui/icons/triangle-alert.svg");
+}
+
+.notice-text {
+  margin: 0;
+}
+
+.notice .btn {
+  margin-block-start: var(--space-3);
+}
+
+/* The approval email's state in a member's row, with "Kirim ulang". */
+.email-state {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  margin-block-start: var(--space-2);
+  font-size: var(--text-small);
+}
+
 /* "⚠ Email di luar daftar universitas": a symbol and words, in text colour. */
 .flag {
   margin-block-start: var(--space-1);

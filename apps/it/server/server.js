@@ -21,6 +21,7 @@
 //   POST /api/approve, /api/role, /api/type, /api/decide, /api/link-status,
 //        /api/page-status, /api/reserve-name, /api/assign-name,
 //        /api/unreserve-name     changes (JSON)
+//   POST /api/resend-email      the email after an approval, once more
 //   POST /hooks/logto           Logto's webhook for the sign-up alert
 //                               (signup-alert.js; signed, no gate; 404 when
 //                               the alert is not set up)
@@ -44,6 +45,7 @@ const MAX_HOOK_BODY = 64 * 1024;
 const POSTS = Object.freeze({
   '/api/approve': 'approve', '/api/role': 'setRole', '/api/type': 'setType', '/api/decide': 'decide', '/api/link-status': 'linkStatus',
   '/api/page-status': 'pageStatus', '/api/reserve-name': 'reserveName', '/api/assign-name': 'assignName', '/api/unreserve-name': 'unreserveName',
+  '/api/resend-email': 'resendEmail',
 });
 
 export function securityHeaders(settings) {

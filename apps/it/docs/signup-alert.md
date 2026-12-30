@@ -82,7 +82,8 @@ panel:  1. signature right?                      no  -> 401
    activated (they never get a late alert) and gives the panel's role the
    right to add to it:
    `psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/it-panel.sql`.
-   It should end with "Done: ppi.it_changes and ppi.signup_alerts ready".
+   It should end with "Done: ppi.it_changes, ppi.signup_alerts and
+   ppi.approval_emails ready".
 3. In Discord: the verifiers' channel > Edit Channel > Integrations >
    Webhooks > New Webhook > Copy Webhook URL.
 4. In the Logto console: Webhooks > "IT panel sign-up alert" > Signing key.

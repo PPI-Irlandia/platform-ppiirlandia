@@ -255,7 +255,7 @@ test('approve through the API: result per item, log without IDs', async () => {
   const pending = await (await fetch(`${base}/api/pending`, { headers: await auth() })).json();
   const res = await post('/api/approve', { role: 'student', items: [{ userId: 'newbie000001', version: pending.pending[0].version }] });
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { results: [{ userId: 'newbie000001', result: 'ok' }] });
+  assert.deepEqual(await res.json(), { results: [{ userId: 'newbie000001', result: 'ok', email: 'sent' }] });
   const entry = logged.find((e) => e.event === 'panel_change' && e.action === 'approve');
   assert.deepEqual(entry, { event: 'panel_change', action: 'approve', items: 1, ok: 1 });
   assert.ok(!JSON.stringify(logged).includes('newbie000001'));

@@ -663,7 +663,7 @@ class SsoTests(unittest.TestCase):
         )
         for _ in range(2):  # safe to run again
             res = psql(sql_file("it-panel.sql"), user="logto")
-            self.assertIn("Done: ppi.it_changes and ppi.signup_alerts ready; ppi_it_panel can use", res.stdout)
+            self.assertIn("Done: ppi.it_changes, ppi.signup_alerts and ppi.approval_emails ready; ppi_it_panel can use", res.stdout)
             self.assertIn("Now run lifecycle-role.sql again", res.stderr)
             # No short links yet (test 46 runs shortlink.sql): no right on them.
             self.assertIn("shortlink.links is missing: the IT panel gets no right on short links", res.stderr)
@@ -734,6 +734,47 @@ class SsoTests(unittest.TestCase):
             res = psql(sql, user="ppi_it_panel", check=False)
             self.assertNotEqual(res.returncode, 0, sql)
             self.assertIn("permission denied", res.stderr, sql)
+        # ppi.approval_emails: read, add an account ID, change the state and its time.
+        self.assertEqual(
+            query(
+                "select string_agg(grantee || ' ' || column_name || ' ' || privilege_type, ',' order by grantee, column_name, privilege_type)"
+                " from information_schema.column_privileges where table_schema = 'ppi' and table_name = 'approval_emails'"
+                " and grantee in ('ppi_it_panel', 'ppi_lifecycle', 'ppi_member_data', 'PUBLIC')"
+            ),
+            "ppi_it_panel at SELECT,ppi_it_panel at UPDATE,ppi_it_panel status SELECT,ppi_it_panel status UPDATE,"
+            "ppi_it_panel user_id INSERT,ppi_it_panel user_id SELECT",
+        )
+        # No column for a name or an email address.
+        self.assertEqual(
+            query("select string_agg(column_name || ' ' || data_type, ',' order by column_name) from information_schema.columns"
+                  " where table_schema = 'ppi' and table_name = 'approval_emails'"),
+            "at timestamp with time zone,status text,user_id text",
+        )
+        for _ in range(2):
+            psql("insert into ppi.approval_emails (user_id) values ('fake-sa-new') on conflict do nothing", user="ppi_it_panel")
+        self.assertEqual(query("select string_agg(user_id || ' ' || status, ',') from ppi.approval_emails"), "fake-sa-new pending")
+        psql("update ppi.approval_emails set status = 'sending', at = clock_timestamp() where user_id = 'fake-sa-new'", user="ppi_it_panel")
+        psql(sql_file("it-panel.sql"), user="logto")  # run again: the state stays
+        self.assertEqual(query("select status from ppi.approval_emails"), "sending")
+        for sql in (
+            "insert into ppi.approval_emails (user_id, status) values ('fake-sa-old', 'sent')",
+            "update ppi.approval_emails set user_id = 'fake-sa-old'",
+            "delete from ppi.approval_emails",
+            "truncate ppi.approval_emails",
+        ):
+            res = psql(sql, user="ppi_it_panel", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn("permission denied", res.stderr, sql)
+        for sql, check in (
+            ("update ppi.approval_emails set status = 'fake@example.com'", "approval_emails_status_check"),
+            ("insert into ppi.approval_emails (user_id) values ('fake-sa-none')", "approval_emails_user_id_fkey"),
+        ):
+            res = psql(sql, user="ppi_it_panel", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn(check, res.stderr, sql)
+        for role in ("ppi_member_data", "ppi_lifecycle"):
+            res = psql("select count(*) from ppi.approval_emails", user=role, check=False)
+            self.assertIn("permission denied", res.stderr, role)
         # Only Logto accounts: an unknown ID is refused.
         res = psql("insert into ppi.signup_alerts (user_id) values ('fake-sa-none') on conflict do nothing", user="ppi_it_panel", check=False)
         self.assertNotEqual(res.returncode, 0)
@@ -741,6 +782,7 @@ class SsoTests(unittest.TestCase):
         # The row goes with the account.
         query("delete from users where id in ('fake-sa-old', 'fake-sa-new')", user="logto")
         self.assertEqual(query("select count(*) from ppi.signup_alerts where user_id like 'fake-sa-%'"), "0")
+        self.assertEqual(query("select count(*) from ppi.approval_emails"), "0")
         query(
             "insert into users (tenant_id, id, primary_email) values ('default', 'fake-it-a', 'fake-it-a@example.com');"
             "insert into ppi.members (user_id, source) values ('fake-it-a', 'self_signup');"
@@ -849,6 +891,16 @@ class SsoTests(unittest.TestCase):
                 self.assertIn("permission denied", res.stderr, sql)
         finally:
             psql("revoke all on ppi.signup_alerts from public;", user="logto")
+        # The same on the approval emails.
+        psql("grant delete, insert (status) on ppi.approval_emails to public;", user="logto")
+        try:
+            psql(sql_file("it-panel.sql"), user="logto")
+            for view in ("column_privileges", "table_privileges"):
+                self.assertEqual(query(
+                    f"select count(*) from information_schema.{view}"
+                    " where table_schema = 'ppi' and table_name = 'approval_emails' and grantee = 'PUBLIC'"), "0", view)
+        finally:
+            psql("revoke all on ppi.approval_emails from public;", user="logto")
         psql("grant select (actor_id) on ppi.it_changes to public;", user="logto")
         try:
             res = psql(sql_file("lifecycle-role.sql"), user="logto", check=False)
@@ -1155,7 +1207,7 @@ class SsoTests(unittest.TestCase):
             else:
                 self.assertIn("Role ppi_shortlink exists; keeping its password.", res.stderr)
         res = psql(sql_file("it-panel.sql"), user="logto")
-        self.assertIn("Done: ppi.it_changes and ppi.signup_alerts ready; ppi_it_panel can use", res.stdout)
+        self.assertIn("Done: ppi.it_changes, ppi.signup_alerts and ppi.approval_emails ready; ppi_it_panel can use", res.stdout)
         self.assertNotIn("shortlink.links is missing", res.stderr)
         psql(sql_file("backup-role.sql"), user="logto")
         res = psql(sql_file("shortlink.sql"), user="logto")

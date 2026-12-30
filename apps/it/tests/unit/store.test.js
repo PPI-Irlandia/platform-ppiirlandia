@@ -171,3 +171,26 @@ test('the change log returns the tree name', async () => {
   assert.equal(row.treeName, 'fake-ppi');
   assert.match(pool.calls[0].text, /link_code, tree_name from ppi\.it_changes/);
 });
+
+test('approval email: added in the approval, taken under a lock, finished only by the request that took it', async () => {
+  const { store, pool } = storeWith([{}, { rowCount: 1 }, { rows: [{ status: 'sending', stale: true }] }, { rows: [{ token: '2026-12-30 10:00:00.123456+00' }] }, {}, { rowCount: 1 }, { rowCount: 0 }]);
+  const token = await store.transaction(async (t) => {
+    assert.equal(await t.addApprovalEmail('member000001'), true);
+    assert.deepEqual(await t.lockApprovalEmail('member000001'), { status: 'sending', stale: true });
+    return t.takeApprovalEmail('member000001');
+  });
+  assert.equal(await store.finishApprovalEmail('member000001', token, 'sent'), true);
+  assert.equal(await store.finishApprovalEmail('member000001', token, 'sent'), false);
+  const [, add, lock, take, , finish] = pool.calls;
+  assert.match(add.text, /^insert into ppi\.approval_emails \(user_id\) values \(\$1\) on conflict do nothing$/);
+  assert.match(lock.text, /interval '5 minutes'.* for update$/s);
+  assert.match(take.text, /set status = 'sending', at = clock_timestamp\(\)/);
+  assert.match(finish.text, /where user_id = \$1 and status = 'sending' and at = \$2::timestamptz$/);
+  assert.deepEqual(finish.values, ['member000001', '2026-12-30 10:00:00.123456+00', 'sent']);
+});
+
+test('approval email: the states the panel shows, by account', async () => {
+  const { store, pool } = storeWith([{ rows: [{ user_id: 'member000001', state: 'uncertain' }] }]);
+  assert.deepEqual(await store.approvalEmails(['member000001', 'member000002']), new Map([['member000001', 'uncertain']]));
+  assert.deepEqual(pool.calls[0].values, [['member000001', 'member000002']]);
+});

@@ -25,8 +25,8 @@ FROM scratch AS brand
 FROM scratch AS ui
 
 # Build stage: bundle the page script (Logto browser SDK) with esbuild, then
-# drop the build tools so only the server's runtime packages (jose, pg) are
-# left.
+# drop the build tools so only the server's runtime packages (jose,
+# nodemailer, pg) are left.
 FROM docker.io/library/node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /build
 COPY package.json package-lock.json ./

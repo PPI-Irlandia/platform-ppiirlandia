@@ -18,11 +18,11 @@
 import LogtoClient from '@logto/browser';
 
 import {
-  ACCEPT_CONFIRM, ALL, BUTTONS, COLUMNS, EMPTY, HEADINGS, INTROS, MANUAL_BADGE, MAX_CHANGES, MESSAGES, NAME_KIND_LABELS,
+  ACCEPT_CONFIRM, ALL, BUTTONS, COLUMNS, EMAIL_RESEND, EMPTY, HEADINGS, INTROS, MANUAL_BADGE, MAX_CHANGES, MESSAGES, NAME_KIND_LABELS,
   NO_ASSIGNEE, NO_ORG_ASSIGNEE, NO_PAGE, NOT_APPLICABLE, OUTSIDE_LIST, PAGE_EXISTS, PANEL_ROLES, REASON_HELP,
   REFUSE_CONFIRM, SYSTEM_ACTOR, TABS, TYPE_LABELS,
   actionLabel, approveConfirm, assignConfirm, assigneeHeading, bulkRoleText, clicksText, disableConfirm, enableConfirm,
-  failureText, fieldLabel, formatDate, formatDateTime, formatMonth, hideConfirm, levelLabel, linkLogText,
+  emailGroups, emailGroupText, emailLabel, failureText, fieldLabel, formatDate, formatDateTime, formatMonth, hideConfirm, levelLabel, linkLogText,
   linkStatusText, nameOk, pageKindLabel, pageStatusText, personText, programmeLabel, reasonOk, reserveConfirm,
   resultText, roleLabel, rolesText, selectedText, shortLink, signupStatusLabel, statusLabel, tabText, treeLogText, treePage, typeLabel,
   unhideConfirm, unreserveConfirm, valueText,
@@ -98,6 +98,8 @@ const state = {
   assignees: [],
   assigneeSearch: '',
   assigneeId: '',
+  // The approval emails of the last action: { userId, name, email } each.
+  emails: [],
 };
 
 let client;
@@ -304,16 +306,24 @@ function checkbox(set, id, label, disabled) {
 
 const nameOf = (person) => person.name || person.email || '—';
 
-/** Sends one change action, shows its result, then reloads the lists. */
-async function change(path, body) {
+/** Sends one change action, shows its result, then reloads the lists.
+ * `emails`: the email lines to keep on the page (resendEmails). */
+async function change(path, body, { emails = [], show = resultText } = {}) {
+  const names = new Map([...state.members, ...state.pending, ...emails].map((p) => [p.userId, nameOf(p)]));
   state.busy = true;
+  state.emails = emails;
   notice('');
   render();
   try {
     const { results } = await api(path, body);
-    const text = resultText(results);
+    const text = show(results);
     const allSaved = results.every((r) => r.result === 'ok' || r.result === 'unchanged');
     notice(text, allSaved ? 'info' : 'error');
+    const answered = new Set(results.map((r) => r.userId));
+    state.emails = [
+      ...emails.filter((e) => !answered.has(e.userId)),
+      ...results.filter((r) => r.email).map((r) => ({ userId: r.userId, name: names.get(r.userId) ?? null, email: r.email })),
+    ];
     return results;
   } catch (error) {
     if (await stopOn(error)) return null;
@@ -323,6 +333,61 @@ async function change(path, body) {
     state.busy = false;
     await load().catch(handleLoadError);
   }
+}
+
+/** "Kirim ulang": the approval email once more. An uncertain one may have
+ * arrived, so IT confirms first; the server refuses it without that.
+ * @param {{ userId: string }[]} people
+ * @param {{ emails?: object[] }} [options] the email lines to keep */
+async function resendEmails(people, emailState, { emails = [] } = {}) {
+  const confirmed = emailState === 'uncertain';
+  if (confirmed && !(await confirmDialog(MESSAGES.emailUncertainConfirm, BUTTONS.resendEmail))) return;
+  const items = people.map((p) => (confirmed ? { userId: p.userId, confirmed } : { userId: p.userId }));
+  // The email lines say how it went; only a refusal needs words of its own.
+  const show = (results) => {
+    const refused = results.find((r) => r.result !== 'ok');
+    return refused ? failureText(refused.result) : '';
+  };
+  await change('/api/resend-email', { items }, { emails, show });
+  render();
+}
+
+function resendButton(onclick, focus) {
+  return h('button', { type: 'button', class: 'btn btn-secondary', 'data-focus': focus, disabled: state.busy, onclick }, BUTTONS.resendEmail);
+}
+
+/** How the emails of the last action went, one line per state, under the
+ * message about the approval itself. Drawn only when they change, so a
+ * screen reader does not read them again at every click. */
+let drawnEmails = null;
+function renderEmails() {
+  const box = byId('email-notices');
+  if (drawnEmails === state.emails) {
+    for (const button of box.querySelectorAll('button')) button.disabled = state.busy;
+    return;
+  }
+  drawnEmails = state.emails;
+  const several = state.emails.length > 1;
+  const focused = box.contains(document.activeElement);
+  box.replaceChildren(...emailGroups(state.emails).map((group) => {
+    const people = state.emails.filter((e) => e.email === group.state);
+    const kind = { failed: ' error', uncertain: ' warning' }[group.state] ?? '';
+    return h('div', { class: `notice${kind}`, 'data-email': group.state }, h('div', {},
+      h('p', { class: 'notice-text' }, emailGroupText(group, several ? people.map(nameOf) : [])),
+      EMAIL_RESEND.includes(group.state) ? resendButton(() => resendEmails(people, group.state, { emails: state.emails }), `resend-${group.state}`) : null));
+  }));
+  // The button that was pressed is gone: the keyboard stays at the answer.
+  if (focused) box.focus();
+}
+
+/** The approval email in a member's row, under the address it went to (the
+ * last columns are off screen on a laptop); nothing for accounts without one. */
+function emailCell(m) {
+  const text = emailLabel(m.approvalEmail);
+  if (!text) return null;
+  return h('div', { class: 'email-state' }, h('span', {}, text),
+    EMAIL_RESEND.includes(m.approvalEmail) && m.userId !== state.me?.id
+      ? resendButton(() => resendEmails([m], m.approvalEmail), `resend-${m.userId}`) : null);
 }
 
 // ------------------------------------------------------------ the tabs ---
@@ -466,7 +531,7 @@ function renderMembers() {
         if (state.openMember) document.querySelector('.detail')?.scrollIntoView({ block: 'nearest' });
       },
     }, m.name ?? m.email ?? '—')),
-    h('td', {}, m.email ?? '—'),
+    h('td', {}, m.email ?? '—', emailCell(m)),
     h('td', {}, rolesText(m.roles)),
     h('td', {}, m.university ?? '—'),
     h('td', {}, levelLabel(m.studyLevel)),
@@ -799,6 +864,7 @@ function render() {
       byId(`tab-${state.tab}`).focus();
     },
   }, label)));
+  renderEmails();
   const panel = byId('tab-panel');
   // The tab is drawn again after every change; keep the keyboard focus on
   // the same checkbox or name.

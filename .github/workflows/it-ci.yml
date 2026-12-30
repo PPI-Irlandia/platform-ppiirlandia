@@ -21,6 +21,12 @@ on:
       - "apps/sso/tools/lifecycle/**"
       - "apps/sso/tools/institutions.js"
       - "apps/sso/deploy/**"
+      # The panel's mailer is a copy of Blast Mail's (tests/unit/mailer.test.js,
+      # email.test.js), tested with its fake SMTP server.
+      - "apps/blast/server/mailer.js"
+      - "apps/blast/server/email.js"
+      - "apps/blast/package.json"
+      - "apps/blast/tests/e2e/fake-smtp.mjs"
       - ".github/workflows/it-*.yml"
   schedule:
     - cron: "47 6 * * 1" # Mondays 06:47 UTC
