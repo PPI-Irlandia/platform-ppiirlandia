@@ -17,6 +17,9 @@
 //      requests for one tab. The logo loader from 2 s, a second line from
 //      10 s that stays until the browser has left, retries after "no answer"
 //      and 503, and "Coba lagi" after 90 s.
+//   I  Two accounts in one browser (two-accounts.mjs): the dashboard still
+//      holds account A while the account pages sign in as B. Both end as B,
+//      or the page says so and offers "Keluar"; never back and forth.
 //
 // Needs docker, Chrome and yq (or Python with PyYAML). Run through
 // tests/signin/run.sh, which builds the three app images first.
@@ -36,6 +39,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { Browser, sleep } from './browser.mjs';
+import { twoAccounts } from './two-accounts.mjs';
 import { applyChanges, whatToAsk } from '../../apps/platform/web/notice.js';
 import { MESSAGES as QR_MESSAGES } from '../../apps/qr/web/labels.js';
 import { MESSAGES as IT_MESSAGES } from '../../apps/it/web/labels.js';
@@ -89,6 +93,7 @@ const S = {
   scopes: {}, // name -> ID
   roles: {}, // name -> ID
   apps: {}, // logto.yaml name -> ID
+  completeData: null, // customData that leaves nothing to ask
   users: {}, // key -> {id, username, password, secret?, lastStep?}
   browser: null,
 };
@@ -448,6 +453,7 @@ async function setUp() {
   }, '2026-12-20T10:00:00.000Z');
   const ask = whatToAsk(customData);
   assert.ok(!ask.acknowledge && !ask.programme && ask.items.length === 0, 'the made-up answers leave nothing to ask');
+  S.completeData = customData;
   for (const [key, name, roles, authenticator] of [
     ['studentA', 'Fake Mahasiswa A', ['student'], false],
     ['studentB', 'Fake Mahasiswa B', ['student'], false],
@@ -1006,4 +1012,45 @@ test('H: a sleeping Logto: the loader from 2 s, a second line from 10 s, retries
   } finally {
     for (const p of people) await p.close();
   }
+});
+
+test('I: two accounts in one browser: both pages end as the same account, never back and forth', { timeout: 15 * 60_000, concurrency: 2 }, async (t) => {
+  await createQrPermission();
+  const made = [];
+  const gone = new Set();
+  const deleteUser = async (user) => {
+    await mgmt('DELETE', `/users/${user.id}`);
+    gone.add(user.id);
+  };
+  try {
+    await twoAccounts(t, {
+      sso: SSO,
+      platform: PLATFORM,
+      appIds: { platform: S.apps['PPI Platform'], account: S.apps['PPI Akun'] },
+      newPerson: () => S.browser.person(),
+      signIn: (tab, user) => signInOnLogto(tab, user.key),
+      // A member who answered everything has a role; a new one has none yet.
+      addUser: async ({ complete }) => {
+        const key = `two${made.length}`;
+        const user = { key, username: `fake_${key}_${randomBytes(3).toString('hex')}`, password: randomBytes(18).toString('base64url') };
+        S.users[key] = user;
+        made.push(user);
+        user.id = (await mgmt('POST', '/users', { username: user.username, password: user.password, name: 'Fake Mahasiswa Dua Akun' })).id;
+        if (complete) {
+          await mgmt('POST', `/users/${user.id}/roles`, { roleIds: [S.roles.student] });
+          await mgmt('PATCH', `/users/${user.id}/custom-data`, { customData: S.completeData });
+        }
+        return user;
+      },
+      deleteUser,
+    });
+  } finally {
+    for (const user of made) if (user.id && !gone.has(user.id)) await deleteUser(user);
+  }
+  await t.test('the platform server logged none of these accounts', () => {
+    const log = logs(NAMES.platform);
+    assert.ok(log.includes(READY), 'the log was read');
+    assert.ok(made.length >= 10, 'accounts were made');
+    assert.equal(made.some((user) => log.includes(user.id) || log.includes(user.username)), false, 'no account ID or username in the log');
+  });
 });

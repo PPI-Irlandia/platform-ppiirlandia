@@ -134,6 +134,45 @@ Tests: `tests/unit/signin.test.js` (a fake clock: Logto answering in 5 s and
 [`tests/signin`](../../../tests/signin/README.md) (real Chrome, with the real
 Logto behind a slowed or failing one).
 
+### Two accounts in one browser
+
+The dashboard and the account pages are two Logto apps, each with its own
+saved sign-in. So the dashboard can still hold account A, deleted or signed
+out elsewhere, while the account pages are signed in as account B. In
+December 2026 that sent a tab back and forth between `/` and `/akun/` for
+ever: the dashboard read A from its saved ID token and did not find A's
+notice note, and the account pages found B complete and sent the tab back.
+`web/accounts.js` keeps both on the same account:
+
+1. **The session first.** The dashboard asks Logto for a new token before it
+   decides anything from the saved ID token. If A has ended, it signs in
+   again; B gets in without a form while B's Logto session is active.
+2. **Forget the other account.** Before one page sends the tab to the other,
+   it compares the account IDs in this browser. If the other page holds
+   another account, that page's tokens and keys are forgotten, nothing else,
+   and it signs in again. The data of two accounts is never mixed: an account
+   page that finds another account than the one it opened with saves nothing
+   and says that the session has ended.
+3. **Loop guard.** The account pages note the time when they send the tab to
+   the dashboard. If the dashboard would send it back within a minute, it
+   stops and shows "Ada akun lain yang masih tersimpan di browser ini.
+   Silakan keluar, lalu masuk kembali." with "Keluar". A browser that cannot
+   keep the note stays on `/akun/` with the usual error message and "Keluar".
+4. **"Keluar" on a slow `/akun/`.** After 10 s of loading the button appears,
+   and it goes once the page works. It loads the page again first, so that no
+   request under way can save tokens after the sign-out.
+
+"Keluar" on both pages forgets every key of both apps in this browser and
+ends the Logto session. The theme and "Mengerti" stay: they belong to the
+device. Account IDs are only compared, never logged or shown.
+
+The other apps have one Logto app each, check the session before they show
+anything and never send a tab to another app on their own, so they cannot
+loop this way.
+
+Tests: `tests/unit/accounts.test.js` and test I in
+[`tests/signin`](../../../tests/signin/README.md).
+
 ## Browser storage
 
 All of it is needed for the sign-in (privacy notice v1.6 section 9, MEM-04),
@@ -142,7 +181,7 @@ stays on the device and holds no personal data except the Logto tokens.
 | App | sessionStorage | localStorage |
 | --- | --- | --- |
 | Dashboard | `ppi-platform:signin` | `ppi-platform:scopes` |
-| Account pages | `ppi-akun:signin` (replaces `ppi-akun:after`) | `ppi-akun:scopes` |
+| Account pages | `ppi-akun:signin` (replaces `ppi-akun:after`), `ppi-akun:back`, `ppi-akun:signout` | `ppi-akun:scopes` |
 | QR | `ppi-qr:signin` | `ppi-qr:scopes` |
 | IT panel | `ppi-it:signin` | `ppi-it:scopes` |
 
@@ -153,6 +192,7 @@ stays on the device and holds no personal data except the Logto tokens.
   scopes (like this change, which drops `offline_access`), its old tokens
   are deleted and the member signs in again once (silently while the Logto
   session is active).
+- `ppi-akun:back` and `ppi-akun:signout`: see "Two accounts in one browser".
 - Plus the Logto SDK's own keys (`logto:<app ID>:…`).
 
 ## Limits
@@ -166,6 +206,10 @@ stays on the device and holds no personal data except the Logto tokens.
 - **Two tabs of the same app refreshing at the same moment** can both use
   the same refresh token. Logto may then treat the second use as reuse and
   revoke the grant; both tabs sign in again silently.
+- **An app tab left open while another tab of the same app signs in as
+  another account** keeps showing the first account's screen until it is
+  loaded again; its next requests go as the account signed in last. The
+  server always decides from the token, so nobody gets more rights this way.
 - Members still sign in again at most every 14 days (Logto's session
   length), as before.
 

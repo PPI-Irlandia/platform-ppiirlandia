@@ -25,6 +25,10 @@
 //   localStorage   ppi-akun:status          "<member ID>:student" or ":alumni",
 //                                           for the words of the dashboard's
 //                                           waiting message (E1)
+//   sessionStorage ppi-akun:back            when this page last sent the tab
+//                                           to the dashboard (web/accounts.js)
+//   sessionStorage ppi-akun:signout         "1" from "Keluar" on a slow page
+//                                           until the page has loaded again
 //   localStorage   ppi:infobar              "1" after "Mengerti"
 // customData, the codes and the verification IDs are only kept in memory
 // while the page is open.
@@ -34,12 +38,15 @@ import LogtoClient from '@logto/browser';
 import { clientConfig, createSignIn, sessionEnded, signInUnavailable } from './signin.js';
 
 import {
+  STUCK_MS, askSignOut, forgetPlatform, markBack, otherAccountSaved, signOutOfBoth, takeSignOut,
+} from './accounts.js';
+import {
   MESSAGES, byId, fetchWhileWaking, loadConfig, setStatus, showInfoBar, showUnavailable, showWaiting, wakingUpWhile,
 } from './common.js';
 import {
-  ACCOUNT_SCOPES_KEY, ACCOUNT_SIGNIN_KEY, COUNTIES, NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY,
-  PLATFORM_SIGNIN_KEY, PROGRAMME_LENGTHS, STATUSES, STATUS_KEY, STUDY_LEVELS,
-  applyChanges, campusEmailOf, canSwitchSignIn, emailsOf, forgetApp, isCounty, isMonth, isProgrammeLength, isStudyLevel,
+  ACCOUNT_SCOPES_KEY, ACCOUNT_SIGNIN_KEY, COUNTIES, NOTICE_KEY, NOTICE_VERSION, PROGRAMME_LENGTHS, STATUSES,
+  STATUS_KEY, STUDY_LEVELS,
+  applyChanges, campusEmailOf, canSwitchSignIn, emailsOf, isCounty, isMonth, isProgrammeLength, isStudyLevel,
   normalizeEmail, normalizeName, normalizePhone,
   readChoices, readStudy, showGraduationReminder, statusOf, statusProblem, whatToAsk,
 } from './notice.js';
@@ -130,8 +137,17 @@ function accountApi(endpoint, client) {
     return response.status === 204 ? null : response.json();
   }
   const email = (value) => ({ type: 'email', value });
+  // The account this page opened with. Another tab can sign in as somebody
+  // else meanwhile; then nothing typed here may be saved to that account.
+  // Every save reads first, so it stops there.
+  let owner = null;
   return {
-    read: () => call('GET', '/api/my-account'),
+    read: async () => {
+      const account = await call('GET', '/api/my-account');
+      owner ??= account.id;
+      if (account.id !== owner) throw new SessionEnded();
+      return account;
+    },
     // PATCH replaces customData whole: always send the full object.
     save: (changes) => call('PATCH', '/api/my-account', changes),
     // A code to the current sign-in email proves it is the member (identity
@@ -517,7 +533,9 @@ function alternativeEmail(scope, api, onSessionEnded) {
 }
 
 /** Notes in this browser that the member read the notice, and whether the
- * dashboard's waiting message (E1) speaks to a student or an alumni. */
+ * dashboard's waiting message (E1) speaks to a student or an alumni. False
+ * when the browser cannot keep it: the dashboard would send the member back
+ * here, over and over. */
 function rememberNotice({ id, customData, primaryEmail }) {
   try {
     const campus = campusEmailOf(customData, primaryEmail, isUniversityEmail);
@@ -525,13 +543,25 @@ function rememberNotice({ id, customData, primaryEmail }) {
     if (status) window.localStorage.setItem(STATUS_KEY, `${id}:${status}`);
     else window.localStorage.removeItem(STATUS_KEY);
     window.localStorage.setItem(NOTICE_KEY, `${id}:${NOTICE_VERSION}`);
+    return true;
   } catch {
-    // storage blocked: the dashboard sends the member here again, which
-    // finds the notice read and goes straight back
+    return false;
   }
 }
 
 async function main() {
+  // "Keluar" when loading takes over 10 s, so nobody is stuck here. It stays
+  // with a message (such as "tidak tersedia") and goes once the page works.
+  const signOutButton = byId('sign-out-both');
+  signOutButton.addEventListener('click', () => {
+    signOutButton.hidden = true;
+    askSignOut(window);
+  });
+  const stuck = setTimeout(() => { signOutButton.hidden = false; }, STUCK_MS);
+  const notStuck = () => {
+    clearTimeout(stuck);
+    signOutButton.hidden = true;
+  };
   showInfoBar();
   const config = await loadConfig();
   const client = new LogtoClient(clientConfig({
@@ -551,7 +581,17 @@ async function main() {
   byId('retry').addEventListener('click', () => {
     signIn.start().catch(signInError);
   });
-  const { origin, pathname } = window.location;
+  /** "Tidak sekarang" and "Keluar": ends the SSO session and forgets both
+   * apps' sign-ins in this browser. Membership is not affected (MEM-03). */
+  const signOutEverywhere = () => wakingUpWhile(signOutOfBoth({
+    client, appId: config.accountAppId, config, win: window,
+  }));
+  if (takeSignOut(window)) {
+    notStuck();
+    await signOutEverywhere();
+    return;
+  }
+  const { pathname } = window.location;
 
   if (pathname === CALLBACK_PATH) {
     try {
@@ -606,18 +646,22 @@ async function main() {
     }
   };
 
-  /** "Tidak sekarang" and sign-out: ends the SSO session and forgets both
-   * apps' tokens in this browser. Membership is not affected (MEM-03). */
-  const signOutEverywhere = () => {
-    for (const storage of [window.localStorage, window.sessionStorage]) {
-      forgetApp(storage, config.appId);
+  /** The dashboard must open as this member: a sign-in of another account
+   * still saved there is forgotten. The dashboard then signs in again,
+   * without a form while the Logto session is active. */
+  const platform = new LogtoClient(clientConfig({ endpoint: config.endpoint, appId: config.appId, scopes: [] }));
+  const sameAccountOnDashboard = async ({ id }) => {
+    if (await otherAccountSaved(platform, id)) forgetPlatform(window, config);
+  };
+  /** To the dashboard, only when this browser can keep what stops a loop. */
+  const goToDashboard = async (account) => {
+    await sameAccountOnDashboard(account);
+    if (rememberNotice(account) && markBack(window)) {
+      window.location.replace('/');
+      return;
     }
-    for (const key of [NOTICE_KEY, STATUS_KEY, PLATFORM_SCOPES_KEY]) {
-      window.localStorage.removeItem(key);
-    }
-    window.sessionStorage.removeItem(PLATFORM_SIGNIN_KEY);
-    signIn.forget();
-    client.signOut(`${origin}/`).catch(() => window.location.assign('/'));
+    setStatus(MESSAGES.error);
+    signOutButton.hidden = false;
   };
 
   let profile;
@@ -641,13 +685,16 @@ async function main() {
 
   const ask = whatToAsk(profile.customData);
   const needsScreen = ask.acknowledge || ask.programme || ask.items.length > 0;
-  if (!needsScreen) rememberNotice(profile);
   if (!needsScreen && page === B1_PATH) {
-    window.location.replace('/');
+    await goToDashboard(profile);
     return;
   }
+  // The page also has links to the dashboard.
+  await sameAccountOnDashboard(profile);
+  if (!needsScreen) rememberNotice(profile);
 
   setStatus('');
+  notStuck();
   const b1 = byId('b1-form');
   const settings = byId('settings-form');
   wireChoices(b1);
@@ -793,11 +840,11 @@ async function main() {
         });
         const left = whatToAsk(saved.customData);
         if (left.acknowledge || left.programme || left.items.length > 0) throw new Unavailable();
-        rememberNotice(saved);
         if (page === SETTINGS_PATH) {
+          rememberNotice(saved);
           showSettings(saved);
         } else {
-          window.location.replace('/');
+          await goToDashboard(saved);
         }
       } catch (saveError) {
         if (saveError instanceof SessionEnded) {

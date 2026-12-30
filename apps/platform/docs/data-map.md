@@ -120,14 +120,16 @@ pages' Content-Security-Policy allows only this site and
 
 | Where | What | Kept until |
 | --- | --- | --- |
-| `localStorage` `logto:<appId>:*` | Dashboard app: ID token (member ID, name, username, picture URL if set), access and refresh tokens. The refresh token works only while the member's Logto session lasts | Sign-out (in any PPI app: the page deletes them at its next session check), or the tokens expire |
-| `localStorage` `logto:<accountAppId>:*` | Account pages app: the same kinds of tokens | Sign-out or "Tidak sekarang", or the tokens expire |
+| `localStorage` `logto:<appId>:*` | Dashboard app: ID token (member ID, name, username, picture URL if set), access and refresh tokens. The refresh token works only while the member's Logto session lasts | Sign-out (in any PPI app: the page deletes them at its next session check), another account signs in on the account pages, or the tokens expire |
+| `localStorage` `logto:<accountAppId>:*` | Account pages app: the same kinds of tokens | Sign-out or "Tidak sekarang", another account signs in on the dashboard, or the tokens expire |
 | `sessionStorage` `logto:<appId>:*`, `logto:<accountAppId>:*` | Sign-in state during the redirect to Logto | The tab closes |
 | `sessionStorage` `ppi-platform:signin`, `ppi-akun:signin` | The page to open after sign-in, and when this tab last went to Logto (so a sign-in that cannot finish never loops). No personal data | The page works, sign-out, or the tab closes |
 | `localStorage` `ppi-platform:scopes` | The permission names asked for at sign-in (no personal data) | Sign-out |
 | `localStorage` `ppi-akun:scopes` | The scope names the account pages asked for at sign-in (no personal data) | Sign-out or "Tidak sekarang" |
 | `localStorage` `ppi-akun:notice` | `<member ID>:<notice version>` once the member has read this version, so the dashboard skips the pendataan form on later visits | Sign-out or "Tidak sekarang" |
 | `localStorage` `ppi-akun:status` | `<member ID>:student` or `<member ID>:alumni`, from the graduation month the member saved, so the dashboard's waiting message names the right proof (student card or LoA, or ijazah or transcript). Wording only: it opens nothing, and the dashboard still gets roles only (MEM-06) | Sign-out or "Tidak sekarang" |
+| `sessionStorage` `ppi-akun:back` | When the account pages last sent this tab to the dashboard (a time), so two accounts in one browser never send the tab back and forth. No personal data | The dashboard works, sign-out, or the tab closes |
+| `sessionStorage` `ppi-akun:signout` | `1` from "Keluar" on an account page that is still loading until that page has loaded again and signs out. No personal data | The page has loaded again, or the tab closes |
 | `localStorage` `ppi:infobar` | `1` after "Mengerti" on the information bar (no personal data) | The member clears browser data |
 | `localStorage` `ppi:theme` | `light` or `dark` after the member presses the theme button ("Mode gelap" / "Mode terang", `assets/ui/theme.js`). Not personal data; stays on the device, never sent (MEM-04, privacy notice section 9). Without it the pages follow the device setting | The member clears browser data |
 
