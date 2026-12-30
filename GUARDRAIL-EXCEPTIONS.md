@@ -45,6 +45,18 @@
   - **Reason:** Logto uses node-forge only to create the certificate of a SAML app. Our config has no SAML app, and the admin session checked on 2026-12-29 that production has none.
   - **Condition:** no SAML app is added to Logto while this exception is in use.
   - **Weekly check:** the same weekly routine also looks for a Logto release with node-forge 1.5.0 or later. When one ships, update the image and remove these rules.
+- **Extended:** 2026-12-30, eight high-severity findings published on 2026-12-29, same image and expiry (2027-01-15), approved by adityaldy in #it-panel. All are in node-forge 1.4.3 and fixed in 1.4.5:
+  - `GHSA-6pgf-8pq2-6hv6` (`CVE-2026-161292`): a crafted PKCS#12 file or encrypted key can block the process.
+  - `GHSA-hvfg-x766-5wj9` (`CVE-2026-161291`): slow parsing of crafted ASN.1 data.
+  - `GHSA-fmgx-xj44-xhxr` (`CVE-2026-161304`): RSA verify and encrypt accept a key of any size.
+  - `GHSA-v534-89xw-5wvm` (`CVE-2026-161288`): a wildcard name gets around a certificate's name constraints.
+  - `GHSA-g43v-85q5-vxpx` (`CVE-2026-161290`): a trailing dot gets around a certificate's name constraints.
+  - `GHSA-3749-gxg9-4qm7` (`CVE-2026-161318`): an old extension ID gets around a certificate's name constraints.
+  - `GHSA-m29p-c7xq-xwj3` (`CVE-2026-161319`): the constraints of a trust anchor are not applied.
+  - `GHSA-4f2g-8g52-xpr2` (`CVE-2026-161320`): duplicate extensions let a certificate act as a CA.
+  - **Reason:** Logto 1.47.0 uses node-forge in one file only, to create a key pair and its certificate for a SAML app or a SAML SSO connector. It does not call the affected functions. The admin session checked production on 2026-12-30: 0 SAML apps and 0 SSO connectors.
+  - **Condition:** no SAML app and no SAML connector is added to Logto while this exception is in use. This also applies to the two node-forge findings of 2026-12-29.
+  - **Weekly check:** the same weekly routine looks for a Logto release with node-forge 1.5.0 or later, which fixes all ten. When one ships, update the image and remove these rules.
 
 ### GDPR-07: Logto activity log in the database
 - **What:** Logto's activity log (table `logs` in the SSO database, not Cloud Logging) stores the IP address, browser (user agent) and email address for sign-ins and email code requests.
