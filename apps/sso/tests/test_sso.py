@@ -2429,7 +2429,9 @@ class SsoTests(unittest.TestCase):
         /ppi/fonts; the page background and the main button have the
         guideline's colours; the form keeps its width and place sideways and
         nothing overlaps it; the hint shows under the register title in both
-        languages and never on the sign-in page. For this test only, sign-up
+        languages and never on the sign-in page. The error page
+        (/unknown-session) shows the official logo in place of Logto's
+        drawing, in the guideline's colours and fonts. For this test only, sign-up
         and sign-in are by email code as in production, with an SMTP connector
         that points nowhere (no form is filled in, no email is sent).
         Everything is put back afterwards. Screenshots go to $SSO_SCREENSHOTS
@@ -2463,7 +2465,7 @@ class SsoTests(unittest.TestCase):
             for tag, translation in real["customPhrases"].items():
                 management(token, "PUT", f"/api/custom-phrases/{urllib.parse.quote(tag)}", translation)
             self.assertEqual(get_json(CORE_PORT, "/api/.well-known/sign-in-exp", CORE_HOST)["customCss"], real["customCss"])
-            ours = render_pages(shots, RENDER_PAGES)
+            ours = render_pages(shots, RENDER_PAGES + ERROR_PAGES)
         finally:
             management(token, "PATCH", "/api/sign-in-exp", {k: before_sie[k] for k in ("signInMode", "signUp", "signIn", "branding", "color", "customCss")})
             for p in before_phrases:
@@ -2528,6 +2530,27 @@ class SsoTests(unittest.TestCase):
                     self.assertEqual(o["headlineText"], f"{register_titles[page['language']]}\n{hints[page['language']]}")
                     self.assertGreater(o["headline"]["height"], b["headline"]["height"], "the hint takes its own line")
                     self.assertLess(o["headline"]["bottom"], o["input"]["y"], "the hint is above the email field")
+
+        for page in ERROR_PAGES:
+            o, colours = ours[page["name"]], THEME_COLOURS[page["theme"]]
+            with self.subTest(page=page["name"]):
+                self.assertEqual(o["path"], page["path"])
+                self.assertEqual(o["platform"], page["device"])
+                self.assertEqual(o["theme"], page["theme"])
+                self.assertEqual(o["bodyBackground"], colours["bg"])
+                self.assertEqual(o["drawingShown"], 0, "Logto's own drawing is hidden")
+                self.assertEqual(o["pictureImage"], f'url("{ENDPOINT}/ppi/brand/ppi-logo-main.svg")')
+                self.assertIn(200, o["logoStatus"], "the logo loads from our own host")
+                self.assertAlmostEqual(o["picture"]["height"], 96, delta=0.5)
+                self.assertAlmostEqual(o["picture"]["width"], 64, delta=0.5)
+                self.assertAlmostEqual(centre(o["picture"]), page["width"] / 2, delta=1, msg="the logo is centred")
+                self.assertGreater(o["title"]["y"], o["picture"]["bottom"], "nothing overlaps the logo")
+                self.assertGreaterEqual(o["message"]["y"], o["title"]["bottom"])
+                self.assertLessEqual(o["scrollWidth"], page["width"], "no sideways scrolling")
+                self.assertEqual((o["title"]["text"], o["title"]["font"], o["title"]["weight"]), ("404 Not Found", "DM Sans", "800"))
+                self.assertEqual((o["message"]["text"], o["message"]["font"]), ("Session not found. Please go back and sign in again.", "Inter"))
+                self.assertEqual({o["title"]["color"], o["message"]["color"]}, {colours["text"]})
+                self.assertIn("Powered by IT PPI Irlandia", (o["signature"] or ""))
 
     # ------------------------------------------------- the code emails sent --
     def test_79a_code_emails_sent(self) -> None:
@@ -3186,10 +3209,17 @@ RENDER_PAGES = [
     for path, languages in (("sign-in", ("en",)), ("register", ("en", "id-ID")))
     for language in languages
 ]
+# Logto's error page: it needs no sign-in request, only its address.
+ERROR_PAGES = [
+    {"name": f"error-{width}-en-{theme}", "path": "/unknown-session", "kind": "error", "width": width,
+     "device": "mobile" if width < 600 else "desktop", "language": "en", "theme": theme}
+    for theme in ("light", "dark")
+    for width in (360, 768, 1280)
+]
 # The guideline's colours (context/design-guideline.md 3.2) as Chrome reports them.
 THEME_COLOURS = {
-    "light": {"bg": "rgb(255, 239, 224)", "primary": "rgb(52, 74, 0)", "on_primary": "rgb(255, 239, 224)"},
-    "dark": {"bg": "rgb(31, 29, 21)", "primary": "rgb(229, 193, 96)", "on_primary": "rgb(69, 48, 0)"},
+    "light": {"bg": "rgb(255, 239, 224)", "primary": "rgb(52, 74, 0)", "on_primary": "rgb(255, 239, 224)", "text": "rgb(69, 48, 0)"},
+    "dark": {"bg": "rgb(31, 29, 21)", "primary": "rgb(229, 193, 96)", "on_primary": "rgb(69, 48, 0)", "text": "rgb(255, 239, 224)"},
 }
 
 
@@ -3212,6 +3242,9 @@ def render_pages(out_dir: Path, wanted: list[dict]) -> dict:
     client_id = query("select id from applications where tenant_id = 'default' and name = 'E2E dashboard'")
     pages = []
     for page in wanted:
+        if page.get("kind") == "error":
+            pages.append({**page, "url": f"{ENDPOINT}{page['path']}"})
+            continue
         params = {
             "client_id": client_id, "redirect_uri": "https://dash.sso.test/callback", "response_type": "code",
             "scope": "openid profile", "state": secrets.token_hex(8), "prompt": "login",

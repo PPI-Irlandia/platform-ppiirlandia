@@ -205,7 +205,8 @@ function isLogtoApi(indicator) {
  * Things in custom CSS that could load a file from another host, run code or
  * break out of Logto's <style> tag. The sign-in page loads nothing from
  * other hosts, so none of these is needed; a backslash is refused because
- * CSS escapes could spell any of them (u\72l). Exception: FONT_FILES below.
+ * CSS escapes could spell any of them (u\72l). Exceptions: FONT_FILES and
+ * LOGO_URL below.
  */
 const UNSAFE_CSS = [
   [/url\s*\(|(?:image|image-set|cross-fade|element|src)\s*\(/i, 'must not load files (url(), image-set() and similar)'],
@@ -242,11 +243,18 @@ function withoutFontFaces(v) {
   });
 }
 
+/**
+ * The second exception: the official logo from our own Logto service (run.js
+ * serves it, pinned by SHA-256), for the error page. Only this exact text,
+ * standing on its own, is taken out before the checks.
+ */
+const LOGO_URL = /(?<=[\s:,])url\(\/ppi\/brand\/ppi-logo-main\.svg\)(?=[\s;,}])/g;
+
 function checkCss(c, v, path) {
   if (typeof v !== 'string') return c.fail(path, 'must be text');
   if (v.length > MAX_CSS) return c.fail(path, `must be at most ${MAX_CSS} characters`);
   if (/[\u0000-\u0008\u000b-\u001f\u007f]/.test(v)) return c.fail(path, 'must not contain control characters');
-  const rest = withoutFontFaces(v);
+  const rest = withoutFontFaces(v).replace(LOGO_URL, 'none');
   for (const [re, message] of UNSAFE_CSS) if (re.test(rest)) return c.fail(path, message);
   return v;
 }

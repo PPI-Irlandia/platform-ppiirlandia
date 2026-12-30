@@ -85,6 +85,14 @@ signInExperience:
   # title's class name has a random prefix, so it is matched by its end
   # (_headline).
   #
+  # Logto's error page ("404 Not Found", /unknown-session, and every other
+  # error of the sign-in pages): Logto 1.47 draws a grey and purple picture
+  # there, an inline SVG with no class name of its own. It is found by its
+  # size (viewBox 194 x 196, only on that page); its drawing is hidden and the
+  # official logo shows in its place, 96px high as on the sign-in page. The
+  # logo is the only other url() config/sync.mjs accepts. The texts stay
+  # Logto's.
+  #
   # test_79 in tests/test_sso.py checks all of this in Chrome against a real
   # Logto 1.47, in both modes (docs/branding.md).
   customCss: |-
@@ -107,6 +115,8 @@ signInExperience:
     .logto_branding-header [class$="_headline"] { display: block !important; -webkit-line-clamp: none !important; overflow: visible !important; white-space: pre-line; font: var(--font-body-2) !important; color: var(--color-type-secondary); }
     body.desktop .logto_branding-header [class$="_headline"]::first-line { font: var(--font-title-2); color: var(--color-type-primary); }
     body.mobile .logto_branding-header [class$="_headline"]::first-line { font: var(--font-title-1); color: var(--color-type-primary); }
+    .logto_main-content svg[viewBox="0 0 194 196"] { width: 64px; height: 96px; background: url(/ppi/brand/ppi-logo-main.svg) center / contain no-repeat; }
+    .logto_main-content svg[viewBox="0 0 194 196"] > * { display: none; }
   # Still in the console: signIn (email code) and the email connector
   # (docs/email.md).
 
