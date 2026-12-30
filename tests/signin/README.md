@@ -51,6 +51,16 @@ What it checks:
   a working Logto, and a 503 on its `/callback` page: it tries again and
   signs in. The IT panel with Logto never ready: "tidak tersedia" and "Coba
   lagi" after 90 s, and the button signs in once Logto works.
+- **I. Two accounts in one browser** (`two-accounts.mjs`). The dashboard and
+  the account pages are two Logto apps, so one can still hold account A while
+  the other signs in as B. A deleted, then B registers with the form; A
+  deleted, then B, who has answered everything, signs in on the account pages
+  (the endless loop of December 2026); A signed out in another app, then B; A's
+  session still active: both pages end as B, with one sign-in form. A browser
+  that cannot keep the notice note, or blocks storage: one trip, then a
+  message with "Keluar", which clears both apps' keys. "Keluar" on `/akun/`
+  after 10 s of loading. A normal new member has no extra step. The platform
+  server's log holds none of these accounts.
 
 Run it (needs docker, Node 26, Chrome and `yq` or Python with PyYAML):
 

@@ -37,6 +37,8 @@
   <main class="container">
     <p id="status" role="status" data-kind="loading">Memuat…</p>
     <button id="retry" type="button" class="btn" hidden>Coba lagi</button>
+    <!-- When loading takes over 10 s (web/accounts.js STUCK_MS). -->
+    <button id="sign-out-both" type="button" class="btn btn-secondary" hidden>Keluar</button>
 
     <section id="b1" class="card" aria-labelledby="b1-title" hidden>
       <h2 id="b1-title">Pendataan Anggota PPI Irlandia</h2>

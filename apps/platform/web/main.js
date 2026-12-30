@@ -5,10 +5,11 @@
 // signed in, no offline_access, and a session check at Logto when the page
 // opens or comes back into view.
 //
-// Before the apps, a member who has not read the current privacy notice is
-// sent to the account pages (/akun/, web/akun.js), which run as their own
-// Logto app. This app never asks for customData: its tokens carry roles only
-// (guardrail MEM-06).
+// The session is checked at Logto first. Then a member who has not read the
+// current privacy notice is sent to the account pages (/akun/, web/akun.js),
+// which run as their own Logto app. If both pages hold different accounts,
+// web/accounts.js keeps the tab from going back and forth. This app never
+// asks for customData: its tokens carry roles only (guardrail MEM-06).
 //
 // A member with no apps sees message E1 (no role yet: the account waits for
 // IT, MEM-14; alumni see their own version of it) or E2 (a role, but no apps
@@ -22,7 +23,7 @@
 // Built into dist/app.js by "npm run build". Writes text with textContent
 // only (never innerHTML), so app names cannot inject HTML.
 //
-// Storage in the member's browser (all set by the Logto SDK, except six):
+// Storage in the member's browser (all set by the Logto SDK, except seven):
 //   localStorage  logto:<appId>:*        tokens (strictly necessary for sign-in)
 //   sessionStorage logto:<appId>:*       sign-in state during the redirect
 //   localStorage  ppi-platform:scopes    the scopes asked for at sign-in, to
@@ -30,6 +31,8 @@
 //   sessionStorage ppi-platform:signin   page to open after the sign-in, and
 //                                        when this tab last went to Logto
 //   localStorage  ppi-akun:notice        set by the account pages
+//   sessionStorage ppi-akun:back         set by the account pages: when they
+//                                        last sent this tab here
 //   localStorage  ppi-akun:status        set by the account pages: "student" or
 //                                        "alumni" for the words of E1
 //   localStorage  ppi-akun:scopes        set by the account pages
@@ -40,13 +43,13 @@ import LogtoClient from '@logto/browser';
 import { clientConfig, createSignIn, signInUnavailable } from './signin.js';
 
 import {
+  cameBackJustNow, clearBack, forgetAccountPages, otherAccountSaved, signOutOfBoth,
+} from './accounts.js';
+import {
   MESSAGES, byId, fetchWhileWaking, loadConfig, setStatus, showInfoBar, showUnavailable, showWaiting, wakingUpWhile,
 } from './common.js';
 import { emptyMessage, waitsAsAlumni } from './empty.js';
-import {
-  ACCOUNT_SCOPES_KEY, ACCOUNT_SIGNIN_KEY, NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY, PLATFORM_SIGNIN_KEY,
-  STATUS_KEY, forgetApp,
-} from './notice.js';
+import { NOTICE_KEY, NOTICE_VERSION, PLATFORM_SCOPES_KEY, PLATFORM_SIGNIN_KEY, STATUS_KEY } from './notice.js';
 import { placeholderKind, placeholderTiles } from './tiles.js';
 
 function showSignedOut(message) {
@@ -172,7 +175,8 @@ async function main() {
       showWaiting(stage);
     },
   });
-  const home = `${window.location.origin}/`;
+  // Read before anything else: a slow Logto must not hide a loop.
+  const cameBack = cameBackJustNow(window);
 
   byId('sign-in').addEventListener('click', () => {
     signIn.start().catch(signInError);
@@ -180,18 +184,11 @@ async function main() {
   byId('retry').addEventListener('click', () => {
     signIn.start().catch(signInError);
   });
-  byId('sign-out').addEventListener('click', () => {
-    // Also forget the account pages' sign-in in this browser.
-    for (const storage of [window.localStorage, window.sessionStorage]) {
-      forgetApp(storage, config.accountAppId);
-    }
-    for (const key of [NOTICE_KEY, STATUS_KEY, ACCOUNT_SCOPES_KEY]) {
-      window.localStorage.removeItem(key);
-    }
-    window.sessionStorage.removeItem(ACCOUNT_SIGNIN_KEY);
-    signIn.forget();
-    client.signOut(home).catch(() => window.location.assign(home));
-  });
+  for (const id of ['sign-out', 'sign-out-both']) {
+    byId(id).addEventListener('click', () => {
+      wakingUpWhile(signOutOfBoth({ client, appId: config.appId, config, win: window }));
+    });
+  }
 
   if (window.location.pathname === '/callback') {
     try {
@@ -210,21 +207,10 @@ async function main() {
     return;
   }
 
-  // Privacy notice first (B1). The account pages check Logto's data and
-  // come back here at once if the member has already read this version.
-  let memberId = null;
-  try {
-    memberId = (await client.getIdTokenClaims()).sub;
-  } catch {
-    // no ID token: treated like a notice not yet read
-  }
-  if (window.localStorage.getItem(NOTICE_KEY) !== `${memberId}:${NOTICE_VERSION}`) {
-    window.location.assign('/akun/');
-    return;
-  }
-
   // A new token from Logto, not the one kept here: signed out in another
-  // PPI app means signed out here. The SSO can be starting up.
+  // PPI app means signed out here. Before anything is decided from the saved
+  // ID token: it can be of an account that was deleted or signed out. The SSO
+  // can be starting up.
   const checked = await wakingUpWhile(signIn.check(config.resource));
   if (checked.ended) {
     await goSignIn(signIn, MESSAGES.sessionEnded);
@@ -234,6 +220,33 @@ async function main() {
     setStatus(MESSAGES.unavailable);
     return;
   }
+
+  // Privacy notice first (B1). The account pages check Logto's data and
+  // come back here at once if the member has already read this version.
+  let memberId = null;
+  try {
+    memberId = (await client.getIdTokenClaims()).sub;
+  } catch {
+    // no ID token: treated like a notice not yet read
+  }
+  if (window.localStorage.getItem(NOTICE_KEY) !== `${memberId}:${NOTICE_VERSION}`) {
+    // They did so less than a minute ago, and the notice is still not this
+    // member's: the two pages hold different accounts. Stop here.
+    if (cameBack) {
+      setStatus(MESSAGES.otherAccount);
+      byId('sign-out-both').hidden = false;
+      return;
+    }
+    // The account pages must open as this member, not as another account
+    // still saved there.
+    const accountPages = new LogtoClient(clientConfig({
+      endpoint: config.endpoint, appId: config.accountAppId, scopes: [],
+    }));
+    if (await otherAccountSaved(accountPages, memberId)) forgetAccountPages(window, config);
+    window.location.assign('/akun/');
+    return;
+  }
+  clearBack(window);
   byId('sign-out').hidden = false;
   byId('settings-link').hidden = false;
 

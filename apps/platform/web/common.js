@@ -24,6 +24,7 @@ export const MESSAGES = Object.freeze({
   sessionEnded: 'Sesi Anda telah berakhir. Silakan masuk kembali.',
   signInFailed: 'Proses masuk tidak selesai. Silakan coba lagi.',
   error: 'Terjadi kesalahan. Muat ulang halaman untuk mencoba lagi.',
+  otherAccount: 'Ada akun lain yang masih tersimpan di browser ini. Silakan keluar, lalu masuk kembali.',
 });
 
 /** How the status line looks (web/style.css): "loading" with a spinner,
@@ -32,7 +33,7 @@ export const MESSAGES = Object.freeze({
 export function statusKind(message) {
   if (message === '') return '';
   if (message === MESSAGES.loading || message === WAKING_UP) return 'loading';
-  if (message === MESSAGES.sessionEnded) return 'info';
+  if (message === MESSAGES.sessionEnded || message === MESSAGES.otherAccount) return 'info';
   return Object.values(MESSAGES).includes(message) ? 'error' : 'info';
 }
 
