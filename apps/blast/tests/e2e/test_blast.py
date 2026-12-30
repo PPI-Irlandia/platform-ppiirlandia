@@ -1192,7 +1192,7 @@ class BlastTests(unittest.TestCase):
         reset_quota()
         clear_mail()
         people = [{"address": f"fake-n{n:02d}@example.test", "name": f"Fake Orang {n:02d}"} for n in range(1, 9)]
-        people += S.listed + [
+        people += [{"address": p["address"], "name": p["name"]} for p in S.listed] + [
             {"address": "fake-berhenti@example.test", "name": "Berhenti Fake"},
             {"address": "zz-fake-koma@example.test", "name": "Santoso, Fake"},
             {"address": "zz-fake-irlandia@example.test", "name": "Siobhán Ní Fake"},
