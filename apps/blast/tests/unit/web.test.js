@@ -7,6 +7,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { ERRORS, errorText, formatTime, MESSAGES, TEXTS } from '../../web/labels.js';
+import { NO_NAME } from '../../web/nama.js';
 
 const web = (name) => readFileSync(new URL(`../../web/${name}`, import.meta.url), 'utf8');
 const server = (name) => readFileSync(new URL(`../../server/${name}`, import.meta.url), 'utf8');
@@ -52,7 +53,24 @@ test('every text main.js uses exists, and no text holds HTML', () => {
   }
   const call = (value) => (typeof value === 'function' ? value(...[7, 12, 30, 40].slice(0, value.length)) : value);
   const all = JSON.stringify([TEXTS, ERRORS, MESSAGES].map((group) => Object.fromEntries(Object.entries(group).map(([k, v]) => [k, call(v)]))));
-  assert.doesNotMatch(all, /[<>]/);
+  // The approved line about the format "Nama Lengkap <email>" is the only one
+  // with < and >; it goes into the page as text.
+  assert.equal(TEXTS.recipientsFormat, 'Format: Nama Lengkap <email>, pisahkan dengan koma. Contoh: Budi Santoso <budi@gmail.com>, Siti Aminah <siti@tcd.ie>');
+  assert.doesNotMatch(all.replace(TEXTS.recipientsFormat, ''), /[<>]/);
+});
+
+test('{nama} and the member list: the approved wording', () => {
+  const html = web('index.html');
+  const escaped = (text) => text.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  assert.equal(TEXTS.nameNote, 'Tulis {nama} untuk menyapa penerima dengan namanya, misalnya: Halo {nama}. Jika nama tidak ada, akan tertulis Sahabat PPI.');
+  assert.equal(NO_NAME, 'Sahabat PPI');
+  assert.deepEqual([TEXTS.pickMembers, TEXTS.sampleCsv, TEXTS.insertName, TEXTS.pickerAll], ['Pilih dari Anggota Aktif', 'Unduh contoh CSV', 'Sisipkan nama', 'Pilih semua']);
+  for (const key of ['nameNote', 'recipientsFormat', 'pickMembers', 'sampleCsv', 'insertName', 'insertNameTitle', 'pickerLoading', 'pickerSearch', 'pickerKinds',
+    'pickerEveryone', 'pickerStudents', 'pickerAlumni', 'pickerAll', 'pickerList', 'pickerAdd', 'pickerClose']) {
+    assert.ok(html.includes(`>${escaped(TEXTS[key])}<`) || html.includes(`="${TEXTS[key]}"`), key);
+  }
+  // Each reason a person in the list is refused has its own words.
+  assert.equal(new Set(['address', 'name', 'example'].map((reason) => TEXTS.invalidLine(1, 'x', reason))).size, 3);
 });
 
 test('times are shown in Irish time', () => {
@@ -89,7 +107,7 @@ test('the page talks only to its own API, its config and Logto', () => {
   }
   const calls = [...code(web('main.js')).matchAll(/\bfetch\(([^,)]+)/g)].map((m) => m[1].trim());
   assert.deepEqual(calls.sort(), ["'/config.json'", 'url'], 'the API helper and the config');
-  for (const [, path] of web('main.js').matchAll(/[`']\/api\/([a-z]+)/g)) assert.ok(['me', 'blasts', 'preview', 'test', 'stop'].includes(path), path);
+  for (const [, path] of web('main.js').matchAll(/[`']\/api\/([a-z]+)/g)) assert.ok(['me', 'blasts', 'members', 'preview', 'test', 'stop'].includes(path), path);
 });
 
 test('no inline script or style in the page (the CSP allows neither)', () => {

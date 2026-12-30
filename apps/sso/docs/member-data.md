@@ -2,7 +2,7 @@
 
 The one shape every PPI app uses for member data. Rules: guardrail
 `03-ppi-membership.md` (MEM-01 to MEM-16). Wording shown to members: the
-approved privacy notice, now [v1.12](privacy-notice/v1.12.md) (all versions:
+approved privacy notice, now [v1.13](privacy-notice/v1.13.md) (all versions:
 [privacy-notice/](privacy-notice/)). Where it is held and
 for how long: [data-map.md](data-map.md).
 
@@ -537,23 +537,35 @@ Who may do what:
 - **The backup** reads them; **the daily clean-up** deletes only old handles
   whose 90 days are over.
 
-## 3c. Neon, schema `blast`: Blast Mail (notice v1.9)
+## 3c. Neon, schema `blast`: Blast Mail (notice v1.9 and v1.13)
 
 Announcement emails from board and IT at `blast.ppiirlandia.com`
 ([`sql/blast.sql`](../sql/blast.sql), [apps/blast](../../blast), its own
 [data map](../../blast/docs/data-map.md) has every column). New data items
 since notice v1.9 (section 3: recipients' addresses and the sender's name and
 account ID, legitimate interest; section 5: Brevo sends the emails; section 6:
-retention). The recipients are a pasted or CSV list, not member records: the
-app never reads `ppi`, `customData` or other members' Logto data. Four tables:
+retention), and since v1.13 the recipients' names and the log of who opened
+the member list. The recipients are a list the sender pastes, reads from a CSV
+file or picks from the active members; it is a copy, not a link to a member.
+
+**The member list ("Pilih dari Anggota Aktif", notice v1.13)** is the only
+member data the app gets: `blast.active_members` returns the name, the sign-in
+email and `student` or `alumni` (from the role; empty for someone with only
+another role) of members who are verified by IT, have the status `active`, a
+role and a sign-in email, and are not suspended. The app then leaves out the
+people on the stop list. No `customData`, university, phone or county. Five
+tables:
 
 - **`blast.blasts`**: one row per email: subject, template, the checked
   content, the sender's account ID and name at the time of sending, status,
   times and totals (numbers only).
 - **`blast.recipients`**: one row per address and blast: the address (lower
-  case), its keyed fingerprint (`fp`, HMAC-SHA256 with `stopKey` from the
-  secret `ppi-ie-blast-config`), status and an error code (never the mail
-  server's text).
+  case), the name for "Halo {nama}" if the sender gave one (at most 128
+  characters, nowhere else), its keyed fingerprint (`fp`, HMAC-SHA256 with
+  `stopKey` from the secret `ppi-ie-blast-config`), status and an error code
+  (never the mail server's text).
+- **`blast.member_list_opens`**: one row each time the member list is opened:
+  the account ID and the time, never whom it showed.
 - **`blast.daily_usage`**: emails taken per Dublin calendar day (at most
   200). No personal data.
 - **`blast.stop_list`**: the keyed fingerprints of people who replied
@@ -562,10 +574,11 @@ app never reads `ppi`, `customData` or other members' Logto data. Four tables:
 Kept (notice v1.9 section 6, deleted by `purge_expired()` in
 [`sql/purge-role.sql`](../sql/purge-role.sql)):
 
-- **Addresses of a sent email:** 30 days after its last sending; the email
-  keeps its totals.
-- **Unsent drafts with their addresses:** 30 days after the last change.
+- **Names and addresses of a sent email:** 30 days after its last sending;
+  the email keeps its totals.
+- **Unsent drafts with their names and addresses:** 30 days after the last change.
 - **Sent emails (subject, content, sender, totals):** 1 year.
+- **The log of the member list:** 1 year.
 - **Daily counts:** 30 days. **Stop list:** kept.
 
 Who may do what:
@@ -574,9 +587,12 @@ Who may do what:
   `blast.recipients`; changes them only through the `blast.*` functions,
   which check the account ID and the rules (one email per person, never twice
   per blast, the daily limit, the stop list). It can only add, remove, check
-  and count stop-list fingerprints, never read the list. From Logto it reads
-  only the sender's own name and sign-in email (`blast.whoami`, for the test
-  email). No access to `ppi` or other Logto tables.
+  and count stop-list fingerprints and ask which of its own fingerprints are
+  listed (`blast.stops_among`), never read the list. It gets the sender's own
+  name and sign-in email from `blast.whoami` (for the test email) and the
+  member list from `blast.active_members`, which checks in the database that
+  the account may use Blast Mail now and writes the log row in the same step.
+  No right to read the log, Logto's tables or `ppi`.
 - **The IT panel** has no access. **The backup** reads them; **the daily
   clean-up** deletes as above and cannot read them.
 
@@ -733,7 +749,7 @@ Who may do what:
 | IT panel, short links (notice v1.7 section 5) | Every short link that is not deleted, with its creator's name and sign-in email ([apps/it data map](../../it/docs/data-map.md)); disables and re-enables a link with a reason, logged | Changing a target, deleting or adding links |
 | Link pages, Logto app "PPI Tree" (`tree.ppiirlandia.com`, [apps/tree](../../tree), `app:tree`, every role) | The member's account ID from their own sign-in; the `tree` tables through `ppi_tree` (section 3b); public pages need no sign-in | Names, emails, `customData`, Neon `ppi` tables; visitor data of a page or link (only the click count goes up) |
 | IT panel, link pages (notice v1.8 section 5) | Every page and reserved name, with the owner's or assignee's name and sign-in email for misuse cases; hides and unhides a page with a reason, reserves, assigns and unreserves names, each logged | Editing, adding or deleting a page or link; deleting a name that has a page |
-| Blast Mail, Logto app "PPI Blast" (`blast.ppiirlandia.com`, [apps/blast](../../blast), `app:blast`, roles `board` and `it` only) | The sender's account ID from their own sign-in; their own name and sign-in email (`blast.whoami`); the `blast` tables through `ppi_blast` (section 3c) | Other members' names, emails or `customData`; Neon `ppi` tables; the stop list's content; open or click data (Brevo keeps it, the app never fetches it) |
+| Blast Mail, Logto app "PPI Blast" (`blast.ppiirlandia.com`, [apps/blast](../../blast), `app:blast`, roles `board` and `it` only) | The sender's account ID from their own sign-in; their own name and sign-in email (`blast.whoami`); the `blast` tables through `ppi_blast` (section 3c); the active members' name, sign-in email and student or alumni through `blast.active_members`, every opening logged (notice v1.13) | Members who are not verified, not active or on the stop list; `customData`; anything else in Neon `ppi` or Logto's tables; the stop list's content; open or click data (Brevo keeps it, the app never fetches it) |
 | Tulis Artikel, Logto app "PPI Artikel" (`artikel.ppiirlandia.com`, [apps/artikel](../../artikel), `app:artikel`, every role; `artikel:review`, role `board` only) | The writer's account ID from their own sign-in; their own name, university and level (`artikel.whoami`, for the name choice); the `artikel` tables through `ppi_artikel` (section 3d); for the board, the real writer and the deciders of an article under review (`artikel.review_names`) | Other members' names, emails or `customData`; phone, county; other Neon `ppi` data; the original photo file name or its location and camera data (removed in the browser before upload) |
 | Jastip Market, Logto app "PPI Jastip" (`jastip.ppiirlandia.com`, [apps/jastip](../../jastip), `app:jastip`, every role; `jastip:review`, role `board` only) | The member's account ID from their own sign-in; their own name (`jastip.whoami`, copied onto a post at submission); the `jastip` tables through `ppi_jastip` (section 3e); a poster's name and contact only when a member presses the contact button (counted, 20 a day) | Other members' emails or `customData`; phone, county; Neon `ppi` data; for the board, any poster's contact; who contacted whom; a reporter's identity |
 | Lifecycle job ([`tools/lifecycle/`](../tools/lifecycle/README.md), GitHub Actions) | Users, roles and `customData` (Management API), the `ppi` tables through `ppi_lifecycle`; gives `alumni` and removes `student` after graduation (MEM-16) | Anything outside its tasks; giving or removing any other role; which IT member made a change; it never reads `ppi.member_stats` |

@@ -9,8 +9,9 @@
 
 import { createHmac } from 'node:crypto';
 
-import { MAX_RECIPIENTS, normalizeAddress } from '../web/address.js';
+import { MAX_RECIPIENTS, cleanName, isExampleAddress, normalizeAddress } from '../web/address.js';
 import { ContentError, checkBlocks, checkSubject, checkTemplate } from '../web/blocks.js';
+import { fillName } from '../web/nama.js';
 import { renderEmail } from './email.js';
 import { compose } from './mailer.js';
 
@@ -63,16 +64,26 @@ export function checkEmail(body, { needText = false } = {}) {
   }
 }
 
-function checkRecipients(list) {
+/** A name for {nama}: null without one. The page sends only clean names. */
+function checkName(value) {
+  if (value === undefined || value === null) return null;
+  if (value === '' || cleanName(value) !== value) throw new BlastError(400, 'bad_recipients', { reason: 'name' });
+  return value;
+}
+
+/** The people of a draft: [{ address, name }], or plain addresses. */
+export function checkRecipients(list) {
   if (!Array.isArray(list) || list.length > MAX_RECIPIENTS) throw new BlastError(400, 'bad_recipients');
   const seen = new Set();
-  for (const value of list) {
+  return list.map((entry) => {
+    const { address: value, name } = isObject(entry) ? entry : { address: entry };
     const address = normalizeAddress(value);
     // The browser sends only clean, unique, lower-case addresses.
     if (address === null || address !== value || seen.has(address)) throw new BlastError(400, 'bad_recipients');
+    if (isExampleAddress(address)) throw new BlastError(400, 'bad_recipients', { reason: 'example' });
     seen.add(address);
-  }
-  return list;
+    return { address, name: checkName(name) };
+  });
 }
 
 /** SQL errors of the blast functions as BlastError; anything else unchanged. */
@@ -116,6 +127,10 @@ export function createBlasts({ store, mailer, stopKey, publicUrl, errors, now = 
     return unavailable ? { status: 'release', error: null, unavailable } : { ...results[0], unavailable };
   }
 
+  /** The email for one person, {nama} filled in. */
+  const render = (email, name, options) => renderEmail(
+    { subject: email.subject, template: email.template, blocks: fillName(email.content, name), publicUrl }, options);
+
   return {
     async me(account) {
       const [who, quota, stopCount] = await Promise.all([db.whoami(account), db.quota(), db.stopCount()]);
@@ -139,7 +154,7 @@ export function createBlasts({ store, mailer, stopKey, publicUrl, errors, now = 
       const version = id === null ? null : checkVersion(body.version);
       const recipients = checkRecipients(body.recipients);
       const saved = await db.saveDraft(account, id, version, email,
-        recipients.map((a) => ({ a, f: fp(a).toString('hex') })));
+        recipients.map(({ address, name }) => ({ a: address, f: fp(address).toString('hex'), ...(name ? { n: name } : {}) })));
       const stopped = await db.stoppedIn(account, saved.id);
       return { ...saved, stopped };
     },
@@ -150,20 +165,43 @@ export function createBlasts({ store, mailer, stopKey, publicUrl, errors, now = 
       return { deleted: true };
     },
 
-    /** The email as it will look: HTML (for the preview frame) and text. */
-    preview(body) {
-      const email = checkEmail(body);
-      const dark = body.dark === true;
-      return renderEmail({ ...email, blocks: email.content, publicUrl }, { forceDark: dark });
+    /**
+     * "Pilih dari Anggota Aktif": the active members who are not on the stop
+     * list. The database checks again that the account may use Blast Mail and
+     * writes down who opened the list; the log here gets only a number.
+     * @returns {Promise<{ members: { address: string, name: string | null, kind: 'student' | 'alumni' | null }[] }>}
+     */
+    async members(account) {
+      const people = new Map();
+      for (const { name, email, kind } of await db.activeMembers(account)) {
+        const address = normalizeAddress(email);
+        if (address === null || isExampleAddress(address) || people.has(address)) continue;
+        people.set(address, { address, name: cleanName(name) || null, kind });
+      }
+      const prints = new Map([...people.keys()].map((address) => [fp(address).toString('hex'), address]));
+      for (const stopped of await db.stopsAmong(account, [...prints.keys()])) people.delete(prints.get(stopped));
+      log('member_list', { members: people.size });
+      return { members: [...people.values()] };
     },
 
-    /** "Kirim email tes": to the account's own sign-in email; uses 1 of today's limit. */
+    /** The email as it will look: HTML (for the preview frame) and text.
+     * body.name: whose name {nama} becomes (null: nobody's, "Sahabat PPI");
+     * left out: {nama} stays as written. */
+    preview(body) {
+      const email = checkEmail(body);
+      const options = { forceDark: body.dark === true };
+      if (body.name === undefined) return renderEmail({ ...email, blocks: email.content, publicUrl }, options);
+      return render(email, checkName(body.name), options);
+    },
+
+    /** "Kirim email tes": to the account's own sign-in email, with its own
+     * name for {nama}; uses 1 of today's limit. */
     async test(account, body) {
       const email = checkEmail(body, { needText: true });
       const who = await db.whoami(account);
       if (!who.email) throw new BlastError(409, 'no_email');
       const left = await db.useQuota(account);
-      const rendered = renderEmail({ ...email, blocks: email.content, publicUrl }, { test: true });
+      const rendered = render(email, cleanName(who.name), { test: true });
       const result = await sendOne({ to: who.email, ...rendered });
       log('test_email', { status: result.status, ...(result.error ? { error: result.error } : {}) });
       if (result.unavailable) throw new BlastError(503, 'smtp_unavailable', { quotaLeft: left });
@@ -189,7 +227,7 @@ export function createBlasts({ store, mailer, stopKey, publicUrl, errors, now = 
 
     /**
      * One batch: takes up to 10 people within today's limit, sends one email
-     * to each, reports the results.
+     * to each (with their own name for {nama}), reports the results.
      * @returns {Promise<{ reason: 'ok' | 'quota' | 'done' | 'smtp_unavailable', counts: object, quotaLeft: number, sent: number }>}
      */
     async batch(account, id) {
@@ -204,9 +242,10 @@ export function createBlasts({ store, mailer, stopKey, publicUrl, errors, now = 
 
         let outcome;
         try {
-          const rendered = renderEmail({ ...email, blocks: email.content, publicUrl });
           const messages = [];
-          for (const to of claim.addresses) messages.push({ to, raw: await compose({ to, ...rendered }) });
+          for (const to of claim.addresses) {
+            messages.push({ to, raw: await compose({ to, ...render(email, claim.names[to]) }) });
+          }
           outcome = await mailer.sendAll(messages, now() + BATCH_MS);
         } catch (error) {
           // Nothing was handed over: everyone waits again.

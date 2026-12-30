@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Every screen of Blast Mail in headless Chrome, for test_66 in
-// test_blast.py: home, compose (with its errors, recipients check and
-// preview), the confirm dialog, progress, the stop list and the sign-in
+// test_blast.py: home, compose (with its errors, recipients check,
+// member list, {nama} warning and preview), the confirm dialog, progress, the stop list and the sign-in
 // messages, signed in as made-up members through Logto's own sign-in page, at
 // the guideline's 360, 768 and 1280 px in the light and the dark device
 // setting, as the checklist of docs/design.md section 10 can measure them

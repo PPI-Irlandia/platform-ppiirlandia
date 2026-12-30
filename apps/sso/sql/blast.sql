@@ -1,12 +1,14 @@
 -- PPI Irlandia SSO: Blast Mail of blast.ppiirlandia.com (schema blast) and
--- its limited role ppi_blast (apps/blast). Rules: privacy notice v1.9
--- (sections 3, 5 and 6), apps/blast/docs/data-map.md.
+-- its limited role ppi_blast (apps/blast). Rules: privacy notice v1.9, and
+-- v1.13 for names and the member list (sections 3, 5 and 6),
+-- apps/blast/docs/data-map.md.
 --
 -- Run as role logto (the owner of Logto's tables), by the admin session, with
 -- psql, NOT in the Neon console (roles made there get neon_superuser powers),
 -- in this order (backup-role.sql lets the backup read the tables,
 -- purge-role.sql lets the daily clean-up delete addresses after 30 days,
--- unsent drafts after 30 days and everything else after 1 year):
+-- unsent drafts after 30 days and everything else after 1 year). The member
+-- list reads ppi.members (ppi-members.sql) when it is opened:
 --
 --   psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/blast.sql
 --   psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/backup-role.sql
@@ -25,7 +27,8 @@
 --   deleted.
 -- blast.recipients: one row per address and blast (never twice), with a
 --   keyed fingerprint (fp, HMAC-SHA256 with the app's stopKey) to compare with
---   the stop list. status:
+--   the stop list, and the name for "Halo {nama}" if the sender gave one. The
+--   name is only here, so it is deleted together with the address. status:
 --     waiting    not sent yet
 --     sending    taken by a batch (claim); after 5 minutes without a report
 --                it becomes uncertain
@@ -40,6 +43,9 @@
 --   for all users together (Brevo allows 300; 100 stay for sign-in codes).
 -- blast.stop_list: keyed fingerprints of people who replied BERHENTI, never
 --   their addresses.
+-- blast.member_list_opens: who opened the member list and when (an account
+--   ID and a time; never a name or an email), kept for 1 year
+--   (purge-role.sql). The ID goes when the account is deleted.
 --
 -- What ppi_blast can do, and nothing else:
 --   blast.blasts, blast.recipients      read
@@ -56,9 +62,15 @@
 --   blast.use_quota(account)            one email of today's limit (test email)
 --   blast.quota()                       today's use
 --   blast.stop_add / stop_remove / stop_has / stop_count / stopped_in
+--   blast.active_members(account)       the member list: name, sign-in email,
+--                                       student or alumni, nothing else; only
+--                                       for an account that may use Blast
+--                                       Mail now, and every call is logged
+--   blast.stops_among(account, fps)     which of these fingerprints are on
+--                                       the stop list
 -- Every function checks the account ID it is given. The role cannot read the
--- stop list, cannot reach Logto's tables or the ppi member tables, and is not
--- a member of any role.
+-- stop list or the log, cannot reach Logto's tables or the ppi member tables,
+-- and is not a member of any role.
 --
 -- Safe to run again: the schema, tables and indexes are only created when
 -- missing (the functions are replaced), the grants and checks are applied
@@ -94,6 +106,20 @@ begin;
 
 create schema if not exists blast;
 revoke all on schema blast from public;
+
+-- A recipient's name: 1 to 128 characters, no space around it, no control
+-- characters, line breaks, or characters that hide or turn text around (the
+-- same rule as apps/blast/web/address.js). Null: no name.
+create or replace function blast.name_ok(p_name text)
+returns boolean
+language sql
+immutable
+set search_path = pg_catalog, pg_temp
+as $$
+  select p_name is null or (
+    char_length(p_name) between 1 and 128 and p_name = btrim(p_name)
+    and p_name !~ '[\u0001-\u001f\u007f-\u009f\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]')
+$$;
 
 create table if not exists blast.blasts (
   id bigint generated always as identity primary key,
@@ -148,6 +174,12 @@ create table if not exists blast.recipients (
 create index if not exists recipients_status on blast.recipients (blast_id, status);
 create index if not exists recipients_fp on blast.recipients (fp);
 
+-- The recipient's name for {nama} (privacy notice v1.13). Tables made before
+-- it get the column; their rows have no name.
+alter table blast.recipients add column if not exists name text;
+alter table blast.recipients drop constraint if exists recipients_name;
+alter table blast.recipients add constraint recipients_name check (blast.name_ok(name));
+
 create table if not exists blast.daily_usage (
   day date primary key,
   used integer not null default 0 check (used between 0 and 200)
@@ -159,6 +191,12 @@ create table if not exists blast.stop_list (
   added_by text references public.users (id) on delete set null
 );
 
+create table if not exists blast.member_list_opens (
+  id bigint generated always as identity primary key,
+  account_id text references public.users (id) on delete set null,
+  opened_at timestamptz not null default now()
+);
+
 -- Errors the functions raise (the app maps them to messages):
 --   BL001 no such blast, or not in the right state
 --   BL002 someone else changed the draft first (version)
@@ -166,6 +204,7 @@ create table if not exists blast.stop_list (
 --   BL004 the typed recipient count does not match
 --   BL005 today's limit is used up
 --   BL006 invalid input
+--   BL007 the account may not use Blast Mail (now)
 
 -- The Dublin calendar day of a time (summer time included).
 create or replace function blast.dublin_day(p_at timestamptz)
@@ -279,7 +318,8 @@ $$;
 
 -- Creates (p_id null) or changes a draft and replaces its recipients.
 -- p_recipients: a JSON array of at most 2000 {"a": address, "f": the
--- fingerprint as 64 hex digits}. Returns the id and the new version.
+-- fingerprint as 64 hex digits, "n": the name (left out without one)}.
+-- Returns the id and the new version.
 create or replace function blast.save_draft(
   p_account text, p_id bigint, p_version integer, p_subject text, p_template text,
   p_content jsonb, p_recipients jsonb)
@@ -297,7 +337,8 @@ begin
      or exists (
        select 1 from jsonb_array_elements(p_recipients) e
         where jsonb_typeof(e) <> 'object' or jsonb_typeof(e -> 'a') <> 'string' or jsonb_typeof(e -> 'f') <> 'string'
-           or (e ->> 'f') !~ '^[0-9a-f]{64}$')
+           or (e ->> 'f') !~ '^[0-9a-f]{64}$'
+           or (e ? 'n' and (jsonb_typeof(e -> 'n') <> 'string' or not blast.name_ok(e ->> 'n'))))
   then
     raise exception 'blast: invalid recipients' using errcode = 'BL006';
   end if;
@@ -325,8 +366,8 @@ begin
     delete from blast.recipients r where r.blast_id = p_id;
   end if;
 
-  insert into blast.recipients (blast_id, address, fp)
-  select b.id, e ->> 'a', decode(e ->> 'f', 'hex') from jsonb_array_elements(p_recipients) e;
+  insert into blast.recipients (blast_id, address, fp, name)
+  select b.id, e ->> 'a', decode(e ->> 'f', 'hex'), e ->> 'n' from jsonb_array_elements(p_recipients) e;
   perform blast.recount(b.id);
   return query select b.id, b.version;
 end
@@ -412,8 +453,9 @@ $$;
 -- more than 5 minutes (a batch that never reported) become uncertain, and
 -- people now on the stop list become stopped. The blast row is locked, so two
 -- tabs never take the same person.
--- Returns {"claim": uuid or null, "addresses": [...], "quotaLeft": n,
--- "reason": "ok" | "quota" | "done", "counts": {...}}.
+-- Returns {"claim": uuid or null, "addresses": [...], "names": {address:
+-- name, only for people with one}, "quotaLeft": n, "reason": "ok" | "quota" |
+-- "done", "counts": {...}}.
 create or replace function blast.claim(p_account text, p_id bigint, p_max integer)
 returns jsonb
 language plpgsql
@@ -427,6 +469,7 @@ declare
   waiting integer;
   c uuid := gen_random_uuid();
   picked text[];
+  names jsonb;
 begin
   perform blast.check_account(p_account);
   if p_max is null or p_max not between 1 and 10 then
@@ -454,15 +497,18 @@ begin
       update blast.recipients r set status = 'sending', claim = c, claimed_at = now(),
              claim_day = blast.dublin_day(now()), error = null, updated_at = now()
         from p where r.blast_id = p_id and r.address = p.address
-      returning r.address
+      returning r.address, r.name
     )
-    select array_agg(address order by address) into picked from u;
+    select array_agg(u.address order by u.address),
+           jsonb_object_agg(u.address, u.name) filter (where u.name is not null)
+      into picked, names from u;
     update blast.daily_usage set used = used + n where day = blast.dublin_day(now());
     lft := lft - n;
   end if;
   return jsonb_build_object(
     'claim', case when n > 0 then c end,
     'addresses', to_jsonb(coalesce(picked, '{}'::text[])),
+    'names', coalesce(names, '{}'::jsonb),
     'quotaLeft', lft,
     'reason', case when n > 0 then 'ok' when waiting > 0 then 'quota' else 'done' end,
     'counts', blast.recount(p_id));
@@ -656,6 +702,85 @@ security definer
 set search_path = pg_catalog, pg_temp
 as $$ select count(*) from blast.stop_list $$;
 
+-- Which of these fingerprints (64 hex digits each) are on the stop list, so
+-- the member list can leave those people out (the app makes the
+-- fingerprints: the key never comes to the database).
+create or replace function blast.stops_among(p_account text, p_fps text[])
+returns setof text
+language plpgsql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  perform blast.check_account(p_account);
+  if p_fps is null or cardinality(p_fps) > 20000
+     or exists (select 1 from unnest(p_fps) f where f is null or f !~ '^[0-9a-f]{64}$') then
+    raise exception 'blast: invalid fingerprints' using errcode = 'BL006';
+  end if;
+  return query
+    select encode(s.fp, 'hex') from blast.stop_list s
+     where s.fp in (select decode(f, 'hex') from unnest(p_fps) f);
+end
+$$;
+
+-- The member list "Pilih dari Anggota Aktif" (privacy notice v1.13): members
+-- verified by IT (verified_at) with the status active (not ended, not in the
+-- alumni network, not being deleted) whose account is not suspended, has a
+-- role and has a sign-in email. Only name, sign-in email and student/alumni
+-- (from the role; null for someone with only another role) leave the
+-- database. The app takes out the people on the stop list (stops_among).
+--
+-- The account that asks must have the permission app:blast at this moment (a
+-- token can be up to 1 hour old). Every call writes its account ID and the
+-- time first, in the same transaction: no list without a log row.
+create or replace function blast.active_members(p_account text)
+returns table (name text, email text, kind text)
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  perform blast.check_account(p_account);
+  if not exists (
+    select 1
+      from public.users u
+      join public.users_roles ur on ur.user_id = u.id and ur.tenant_id = u.tenant_id
+      join public.roles_scopes rs on rs.role_id = ur.role_id and rs.tenant_id = u.tenant_id
+      join public.scopes s on s.id = rs.scope_id and s.tenant_id = u.tenant_id
+      join public.resources r on r.id = s.resource_id and r.tenant_id = u.tenant_id
+     where u.id = p_account and u.tenant_id = 'default' and not u.is_suspended
+       and s.name = 'app:blast' and r.indicator = 'https://platform.ppiirlandia.com/apps')
+  then
+    raise exception 'blast: not allowed' using errcode = 'BL007';
+  end if;
+  insert into blast.member_list_opens (account_id) values (p_account);
+  return query
+    select x.name, x.email, x.kind
+      from (
+        select nullif(btrim(regexp_replace(u.name,
+                 '[\u0001-\u001f\u007f-\u009f\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]', '', 'g')), '') as name,
+               lower(u.primary_email::text) as email,
+               k.kind
+          from ppi.members m
+          join public.users u on u.id = m.user_id and u.tenant_id = 'default'
+          cross join lateral (
+            select count(*) as roles,
+                   case when bool_or(r.name = 'student') then 'student'
+                        when bool_or(r.name = 'alumni') then 'alumni' end as kind
+              from public.users_roles ur
+              join public.roles r on r.id = ur.role_id and r.tenant_id = ur.tenant_id
+             where ur.user_id = u.id and ur.tenant_id = u.tenant_id
+          ) k
+         where m.verified_at is not null and m.status = 'active'
+           and not u.is_suspended and u.primary_email is not null and k.roles > 0
+      ) x
+     order by lower(x.name) nulls last, x.email;
+end
+$$;
+
+comment on function blast.active_members(text) is
+  'PPI Blast Mail: the active members (name, sign-in email, student or alumni) for a board or IT member; writes one row to blast.member_list_opens (apps/sso/sql/blast.sql, privacy notice v1.13).';
 comment on function blast.claim(text, bigint, integer) is
   'PPI Blast Mail: takes the next people of a blast within today''s limit of 200 (apps/sso/sql/blast.sql).';
 
@@ -684,6 +809,8 @@ grant execute on function blast.stop_add(text, bytea) to ppi_blast;
 grant execute on function blast.stop_remove(text, bytea) to ppi_blast;
 grant execute on function blast.stop_has(text, bytea) to ppi_blast;
 grant execute on function blast.stop_count() to ppi_blast;
+grant execute on function blast.stops_among(text, text[]) to ppi_blast;
+grant execute on function blast.active_members(text) to ppi_blast;
 
 -- Checks: the role must stay this small.
 do $$
@@ -703,7 +830,8 @@ begin
   end if;
 
   -- Every table, view and column in every schema, also through PUBLIC:
-  -- reading blasts and recipients, nothing else (not the stop list).
+  -- reading blasts and recipients, nothing else (not the stop list, the log
+  -- of the member list or any member table).
   select string_agg(n.nspname || '.' || c.relname || '.' || a.attname || ' ' || p.priv, ', ') into problem
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
@@ -758,7 +886,9 @@ begin
        'blast.stop_add(text, bytea)'::regprocedure,
        'blast.stop_remove(text, bytea)'::regprocedure,
        'blast.stop_has(text, bytea)'::regprocedure,
-       'blast.stop_count()'::regprocedure)
+       'blast.stop_count()'::regprocedure,
+       'blast.stops_among(text, text[])'::regprocedure,
+       'blast.active_members(text)'::regprocedure)
      -- Functions of extensions run with the caller's rights; only
      -- owner-rights functions matter.
      and p.prosecdef;
@@ -772,15 +902,18 @@ commit;
 do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'ppi_sso_backup')
-     and not has_table_privilege('ppi_sso_backup', 'blast.blasts', 'select') then
+     and not (has_table_privilege('ppi_sso_backup', 'blast.blasts', 'select')
+              and has_table_privilege('ppi_sso_backup', 'blast.member_list_opens', 'select')) then
     raise notice 'Now run backup-role.sql again, so the daily backup can read the blast tables.';
   end if;
   -- (Nested: SQL does not promise to check the first condition first.)
   if to_regprocedure('ppi.purge_expired()') is not null then
     if position('blast.recipients' in pg_get_functiondef(to_regprocedure('ppi.purge_expired()'))) = 0 then
       raise notice 'Now run purge-role.sql again, so the daily clean-up deletes addresses after 30 days, unsent drafts after 30 days and blasts after 1 year.';
+    elsif position('blast.member_list_opens' in pg_get_functiondef(to_regprocedure('ppi.purge_expired()'))) = 0 then
+      raise notice 'Now run purge-role.sql again, so the daily clean-up deletes the log of the member list after 1 year.';
     end if;
   end if;
 end $$;
 
-\echo 'Done: the blast tables are ready; ppi_blast can read blasts and recipients and change them only through the blast functions, and nothing else.'
+\echo 'Done: the blast tables are ready; ppi_blast can read blasts and recipients and change them only through the blast functions, get the member list from blast.active_members, and nothing else.'

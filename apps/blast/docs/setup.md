@@ -99,6 +99,11 @@ files' own checks stop them if a role has more rights than it should).
 again; an existing role keeps its password. The IT panel does not read the
 blast tables, so `it-panel.sql` is not needed.
 
+**Update for names and the member list (notice v1.13):** run `blast.sql`, then
+`purge-role.sql` again, from the reviewed commit, before the merge
+([SSO setup, section 8g](../../sso/docs/setup.md#8g-blast-mail-notice-v19)).
+Nothing else in this file changes.
+
 Then reset the password in Neon (Roles > `ppi_blast` > Reset password) and
 copy it straight into step 5, nowhere else. The role made by `blast.sql`
 has a random password nobody knows until then.

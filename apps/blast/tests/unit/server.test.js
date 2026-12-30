@@ -158,7 +158,7 @@ test('unknown paths 404, wrong methods 405 with Allow, http redirects', async ()
   for (const path of ['/api', '/api/', '/api/blasts/1/send', '/api/blasts/1/batch/x', '/api/users', '/api/blasts/1/', `/api/blasts/${'1'.repeat(21)}`]) {
     assert.equal((await api(path)).status, 404, path);
   }
-  for (const [method, path, allow] of [['POST', '/', 'GET, HEAD'], ['PUT', '/app.js', 'GET, HEAD'], ['DELETE', '/api/me', 'GET, HEAD'], ['GET', '/api/test', 'POST'],
+  for (const [method, path, allow] of [['POST', '/', 'GET, HEAD'], ['PUT', '/app.js', 'GET, HEAD'], ['DELETE', '/api/me', 'GET, HEAD'], ['GET', '/api/test', 'POST'], ['GET', '/api/members', 'POST'],
     ['GET', '/api/blasts/1/batch', 'POST'], ['POST', '/api/blasts/1', 'GET, HEAD, PUT, DELETE'], ['DELETE', '/api/blasts', 'GET, HEAD, POST'], ['PATCH', '/api/stop', 'GET, HEAD, POST']]) {
     const res = await fetch(base + path, { method });
     assert.equal(res.status, 405, `${method} ${path}`);
@@ -173,7 +173,7 @@ test('unknown paths 404, wrong methods 405 with Allow, http redirects', async ()
 test('every API route needs the token: 401 with WWW-Authenticate', async () => {
   const routes = [['GET', '/api/me'], ['GET', '/api/blasts'], ['POST', '/api/blasts'], ['GET', '/api/blasts/1'], ['PUT', '/api/blasts/1'], ['DELETE', '/api/blasts/1'],
     ['POST', '/api/blasts/1/confirm'], ['POST', '/api/blasts/1/batch'], ['POST', '/api/blasts/1/retry'], ['POST', '/api/blasts/1/skip'],
-    ['POST', '/api/preview'], ['POST', '/api/test'], ['GET', '/api/stop'], ['POST', '/api/stop']];
+    ['POST', '/api/members'], ['POST', '/api/preview'], ['POST', '/api/test'], ['GET', '/api/stop'], ['POST', '/api/stop']];
   const bad = [null, 'Basic abc', 'Bearer not-a-jwt', `Bearer ${await token('x', { client_id: 'pdfapp000001' })}`];
   for (const [method, path] of routes) {
     for (const bearer of bad) {
@@ -213,11 +213,11 @@ test('bodies: JSON only, size limits, broken JSON', async () => {
   res = await fetch(`${base}/api/preview`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ x: 'a'.repeat(170 * 1024) }) });
   assert.equal(res.status, 413);
   assert.equal(res.headers.get('connection'), 'close');
-  // A draft may be larger (2000 addresses), up to 1 MB.
-  const recipients = Array.from({ length: 2000 }, (_, i) => `${'orang'.padEnd(60, 'x')}${i}@example.test`);
+  // A draft may be larger (2000 people with their names), up to 2 MB.
+  const recipients = Array.from({ length: 2000 }, (_, i) => ({ address: `${'orang'.padEnd(60, 'x')}${i}@example.test`, name: '陈'.repeat(128) }));
   const big = await api('/api/blasts', { method: 'POST', body: { ...EMAIL, recipients } });
   assert.equal(big.status, 201);
-  const huge = await api('/api/blasts', { method: 'POST', body: { ...EMAIL, recipients: [], x: 'a'.repeat(1100 * 1024) } });
+  const huge = await api('/api/blasts', { method: 'POST', body: { ...EMAIL, recipients: [], x: 'a'.repeat(2100 * 1024) } });
   assert.equal(huge.status, 413);
 });
 

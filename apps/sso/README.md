@@ -11,8 +11,8 @@ data may be imported until the blockers below are cleared.
 
 ## Blockers before any real member data
 
-1. ~~**Lawful basis**~~: decided in the approved privacy notice (now v1.12; section 3 gained the short links in v1.7, the link pages in v1.8, Blast Mail in v1.9, Tulis Artikel in v1.10, Jastip Market in v1.11 and the personal email of alumni in v1.12),
-   written into [docs/data-map.md](docs/data-map.md#lawful-basis-privacy-notice-v112-3).
+1. ~~**Lawful basis**~~: decided in the approved privacy notice (now v1.13; section 3 gained the short links in v1.7, the link pages in v1.8, Blast Mail in v1.9, Tulis Artikel in v1.10, Jastip Market in v1.11, the personal email of alumni in v1.12 and the names in Blast Mail in v1.13),
+   written into [docs/data-map.md](docs/data-map.md#lawful-basis-privacy-notice-v113-3).
 2. ~~**Privacy notice**~~: the newest version at
    `https://sso.ppiirlandia.com/ppi/privacy`, every version at
    `/ppi/privacy/v<version>` (see [Privacy notice versions](#privacy-notice-versions)).
@@ -127,7 +127,7 @@ apps, in that order; [docs/release.md](../../docs/release.md)),
 | Address | Shows |
 | --- | --- |
 | `/ppi/privacy` | The newest version (the Logto sign-in page links here) |
-| `/ppi/privacy/v1.12`, …, `/ppi/privacy/v1.8`, `/ppi/privacy/v1.7`, `/ppi/privacy/v1.6`, `/ppi/privacy/v1.5`, `/ppi/privacy/v1.4`, `/ppi/privacy/v1.3`, `/ppi/privacy/v1.2`, `/ppi/privacy/v1.1`, `/ppi/privacy/v1.0`, … | That version exactly as published; older ones with the banner "Ini versi lama Pemberitahuan Privasi. Lihat versi terbaru" |
+| `/ppi/privacy/v1.13`, …, `/ppi/privacy/v1.8`, `/ppi/privacy/v1.7`, `/ppi/privacy/v1.6`, `/ppi/privacy/v1.5`, `/ppi/privacy/v1.4`, `/ppi/privacy/v1.3`, `/ppi/privacy/v1.2`, `/ppi/privacy/v1.1`, `/ppi/privacy/v1.0`, … | That version exactly as published; older ones with the banner "Ini versi lama Pemberitahuan Privasi. Lihat versi terbaru" |
 | Any other `/ppi/privacy/…` | 404 |
 
 The banner is added when the page is served, so published files never
@@ -170,6 +170,17 @@ merge moves, change it in the same three places (the v1.12 entry of
 `versions.json` twice and the v1.12 row of "Riwayat versi" in
 `runtime/privacy/v1.12.html`), then update `page_sha256` and run
 `node apps/sso/tests/test_privacy.js`.
+
+v1.13 (Blast Mail: recipients' names, and the board and IT can pick from the
+active members: sections 3, 5 and 6) uses the same placeholder way: its date
+is **31 Desember 2026** (`2026-12-31`), the planned merge day. If the merge
+moves, change it in the same three places (the v1.13 entry of `versions.json`
+twice and the v1.13 row of "Riwayat versi" in `runtime/privacy/v1.13.html`),
+then update `page_sha256` and run `node apps/sso/tests/test_privacy.js`.
+
+The page of v1.13 is 28,963 bytes and `render_env.sh` stops at 30,000 (Cloud
+Run allows 32 KiB per setting), so the next version probably needs another
+way to deliver the page first.
 
 ## Tests
 

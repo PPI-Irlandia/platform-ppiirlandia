@@ -363,6 +363,12 @@ main.container {
   height: 20px;
 }
 
+/* "Sisipkan nama": words instead of an icon. */
+.tool-text {
+  padding: 0 var(--space-3);
+  font-size: var(--text-small);
+}
+
 .tool:hover {
   background: var(--surface);
 }
@@ -437,6 +443,87 @@ main.container {
 .file-button:focus-within {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* "Pilih dari Anggota Aktif": opens under its button, inside the field. */
+.picker {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-alt);
+}
+
+.picker[hidden],
+.picker-body[hidden] {
+  display: none;
+}
+
+.picker p {
+  margin: 0;
+}
+
+.picker-body {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.picker-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-5);
+}
+
+.picker-all label {
+  font-weight: 600;
+}
+
+/* "Pilih semua" stands in line with the boxes of the list. */
+.picker-all {
+  padding: 0 var(--space-3);
+}
+
+.picker-list {
+  max-height: 22rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.picker-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.picker-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+}
+
+.picker-row input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.picker-person {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.picker-email {
+  font-size: var(--text-small);
 }
 
 .recipients-result p {
@@ -584,7 +671,8 @@ dialog .field {
 }
 
 @media (max-width: 479px) {
-  .actions .btn {
+  .actions .btn,
+  .actions .actions {
     width: 100%;
   }
 }
