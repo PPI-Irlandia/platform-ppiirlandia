@@ -14,6 +14,9 @@
 //                 "path": "/sign-in", "device": "desktop" | "mobile", "width": 1280,
 //                 "language": "en", "theme": "light" | "dark" }] }
 //
+// A page with "kind": "error" is Logto's error page (/unknown-session): it has
+// no form, so the picture, title and message are measured instead.
+//
 // "width" is the window width in CSS pixels; "theme" is the device setting
 // (prefers-color-scheme) that Logto follows when dark mode is on.
 //
@@ -141,6 +144,38 @@ const READY = `(() => {
     && document.fonts.status === 'loaded');
 })()`;
 
+/** Runs in the page: the error page's picture (the official logo in place of
+ * Logto's drawing), title and message. */
+function measureError() {
+  const picture = document.querySelector('.logto_main-content svg[viewBox="0 0 194 196"]');
+  const r = picture.getBoundingClientRect();
+  const title = picture.nextElementSibling;
+  const message = title.nextElementSibling;
+  const text = (el) => {
+    const s = getComputedStyle(el);
+    const b = el.getBoundingClientRect();
+    return { text: el.innerText, color: s.color, font: s.fontFamily.split(',')[0].trim().replace(/["']/g, ''), weight: s.fontWeight, y: b.y, bottom: b.bottom };
+  };
+  return {
+    path: location.pathname,
+    platform: document.body.classList.contains('mobile') ? 'mobile' : 'desktop',
+    width: window.innerWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+    theme: document.documentElement.dataset.theme || null,
+    bodyBackground: getComputedStyle(document.body).backgroundColor,
+    picture: { x: r.x, y: r.y, width: r.width, height: r.height, bottom: r.bottom },
+    pictureImage: getComputedStyle(picture).backgroundImage,
+    drawingShown: [...picture.children].filter((el) => getComputedStyle(el).display !== 'none').length,
+    // The files the page loaded, by path, with their HTTP status.
+    logoStatus: performance.getEntriesByType('resource').filter((e) => new URL(e.name).pathname === '/ppi/brand/ppi-logo-main.svg').map((e) => e.responseStatus),
+    title: text(title),
+    message: text(message),
+    signature: getComputedStyle(document.querySelector('.logto_signature'), '::after').content,
+  };
+}
+
+const READY_ERROR = `Boolean(document.querySelector('.logto_main-content svg[viewBox="0 0 194 196"]')) && document.fonts.status === 'loaded'`;
+
 async function render(cdp, page, outDir) {
   const { browserContextId } = await cdp.send('Target.createBrowserContext');
   try {
@@ -164,7 +199,7 @@ async function render(cdp, page, outDir) {
     await s('Page.navigate', { url: page.url });
     const deadline = Date.now() + PAGE_TIMEOUT_MS;
     for (;;) {
-      const { result } = await s('Runtime.evaluate', { expression: READY, returnByValue: true });
+      const { result } = await s('Runtime.evaluate', { expression: page.kind === 'error' ? READY_ERROR : READY, returnByValue: true });
       if (result.value === true) break;
       if (Date.now() > deadline) {
         const { result: where } = await s('Runtime.evaluate', { expression: 'location.pathname', returnByValue: true });
@@ -174,7 +209,7 @@ async function render(cdp, page, outDir) {
     }
     await sleep(500); // let the layout settle after the last font or image
     const { result, exceptionDetails } = await s('Runtime.evaluate', {
-      expression: `(${measure})(${JSON.stringify(FONTS)})`, returnByValue: true, awaitPromise: true,
+      expression: page.kind === 'error' ? `(${measureError})()` : `(${measure})(${JSON.stringify(FONTS)})`, returnByValue: true, awaitPromise: true,
     });
     if (exceptionDetails) throw new Error(`${page.name}: ${exceptionDetails.exception?.description || exceptionDetails.text}`);
     const { data } = await s('Page.captureScreenshot', { format: 'png' });

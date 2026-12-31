@@ -78,7 +78,8 @@ to the pinned digest and scans the image for known vulnerabilities.
    upgrades the database first, then the admin service follows.
 6. Check: sign in to the console through IAP, open the sign-in page of a test
    app (large square PPI logo, "Powered by IT PPI Irlandia" at the bottom
-   and no Logto link, the hint on the register page only), send a test code
+   and no Logto link, the hint on the register page only), open
+   `/unknown-session` (the PPI logo, not Logto's drawing), send a test code
    to an IT team address.
 7. Delete the Neon restore branch after a week (it holds a full copy of the
    data).

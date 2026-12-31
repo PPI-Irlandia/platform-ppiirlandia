@@ -348,10 +348,10 @@ roles:
     assert.match(rule('html[data-theme] body[class] :focus-visible:not(input)'), /outline: 3px solid [^;]+; outline-offset: 2px !important/);
   });
 
-  test('the sign-in page loads only our own four fonts, from /ppi/fonts/', async () => {
+  test('the sign-in pages load only our own four fonts and the official logo', async () => {
     const { signInExperience: sie } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
     const urls = [...sie.customCss.matchAll(/url\(([^)]*)\)/g)].map((m) => m[1]);
-    assert.deepEqual(urls, FONT_FILES.map((f) => `/ppi/fonts/${f}.woff2`));
+    assert.deepEqual(urls, [...FONT_FILES.map((f) => `/ppi/fonts/${f}.woff2`), '/ppi/brand/ppi-logo-main.svg']);
     // The same names run.js serves and render_env.sh ships.
     const run = await readFile(new URL('../../runtime/run.js', import.meta.url), 'utf8');
     const env = await readFile(new URL('../../scripts/render_env.sh', import.meta.url), 'utf8');
@@ -385,6 +385,27 @@ roles:
     assert.match(sie.customCss, /body\.desktop \.logto_branding-header \[class\$="_headline"\]::first-line \{ font: var\(--font-title-2\);/);
     assert.match(sie.customCss, /body\.mobile \.logto_branding-header \[class\$="_headline"\]::first-line \{ font: var\(--font-title-1\);/);
     for (const rule of rules) assert.doesNotMatch(rule, /\.(?!logto_)[A-Za-z0-9_-]{5}_[a-z]/, `no hashed Logto class names: ${rule}`);
+  });
+
+  test("the error page shows the official logo in place of Logto's picture", async () => {
+    const { signInExperience: sie } = loadConfig(await readFile(DEFAULT_FILE, 'utf8'));
+    const rules = sie.customCss.split('\n');
+    // Logto 1.47's picture has no class name; its viewBox is on no other image.
+    const picture = '.logto_main-content svg[viewBox="0 0 194 196"]';
+    assert.ok(rules.includes(`${picture} { width: 64px; height: 96px; background: url(/ppi/brand/ppi-logo-main.svg) center / contain no-repeat; }`));
+    assert.ok(rules.includes(`${picture} > * { display: none; }`));
+  });
+
+  test('custom CSS: the official logo is accepted, only by its exact address', () => {
+    const load = (css) => loadConfig(`signInExperience:\n  customCss: ${JSON.stringify(css)}\n`);
+    const css = 'svg { background: url(/ppi/brand/ppi-logo-main.svg) center / contain no-repeat; }';
+    assert.equal(load(css).signInExperience.customCss, css);
+    for (const url of [
+      'url("/ppi/brand/ppi-logo-main.svg")', 'url(/ppi/brand/ppi-logo-main.svg?x=1)', 'url(/ppi/brand/other.svg)',
+      'url(//x.example.test/ppi/brand/ppi-logo-main.svg)', 'url(ppi/brand/ppi-logo-main.svg)',
+      // The accepted text is not a way to spell another url().
+      'uurl(/ppi/brand/ppi-logo-main.svg)rl(x.png)', 'url(/ppi/brand/ppi-logo-main.svg), url(x.png)',
+    ]) assert.throws(() => load(`svg { background: ${url} }`), /customCss: must not load files/, url);
   });
 
   test('the register page shows the approved hint under its title, in both languages', async () => {

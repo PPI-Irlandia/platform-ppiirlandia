@@ -164,6 +164,21 @@ beside the form, not near the email field; a fully custom page needs a paid
 licence; a CSS `content:` text would be invisible to screen readers and
 could not tell register from sign-in reliably.
 
+## Error page
+
+Logto's error page ("404 Not Found", for example
+`https://sso.ppiirlandia.com/unknown-session`, when a sign-in link is opened
+too late) has Logto's own grey and purple drawing. Our `customCss` hides the
+drawing and shows the official logo in its place, 96px high as on the sign-in
+page, in light and dark mode. The page's texts are Logto's, unchanged. The
+same page shows for every other error of the sign-in pages, so they all get
+this look.
+
+The drawing is an inline SVG without a class name, so the CSS finds it by its
+size (`viewBox="0 0 194 196"`, on no other image in Logto 1.47). If a Logto
+update changes the drawing, the page still works but shows Logto's new
+drawing: check it after every update ([updates.md](updates.md)).
+
 ## Checked in CI
 
 `test_79` in [`tests/test_sso.py`](../tests/test_sso.py) loads the real
@@ -183,7 +198,9 @@ compares them with Logto's own look:
 - the form keeps its width and place sideways, and nothing overlaps it;
 - the register title shows the hint in the right language, never cut, above
   the email field; the sign-in page shows no hint and its title looks as
-  before.
+  before;
+- the error page (`error-<width>-en-<theme>.png`) shows the logo, not Logto's
+  drawing, with the guideline's colours and fonts and no sideways scrolling.
 
 Each `sso-ci` run keeps the screenshots for 14 days: the run's page >
 Artifacts > `sso-sign-in-screenshots`, named
@@ -221,9 +238,10 @@ still works; only the text at the bottom is different.
 
 `sync.mjs` refuses custom CSS that could load anything from another host
 (`url()`, `image-set()`, `@import`, `@font-face`, web addresses) or contains
-`\` or `<`. One exception: an `@font-face` block with only a family, normal
+`\` or `<`. Two exceptions. One: an `@font-face` block with only a family, normal
 style, a weight, `font-display: swap` and one `src: url(/ppi/fonts/<name>.woff2)`
-for one of the four fonts above. Custom CSS is at most 8000 characters.
+for one of the four fonts above. The other: the official logo, written exactly
+`url(/ppi/brand/ppi-logo-main.svg)` (the error page). Custom CSS is at most 8000 characters.
 
 ## Colours and texts
 
@@ -255,5 +273,7 @@ default (`fallbackLanguage: en`) and stays so. The few Indonesian texts are
   cream (light) or dark brown (dark) page and the guideline's fonts show, the bottom says "Powered by IT PPI Irlandia" and nothing else, the
   privacy link works. "Create account" leads to the register page with the
   hint under its title; the sign-in page has no hint.
+- Open `https://sso.ppiirlandia.com/unknown-session`: the official logo, no
+  purple drawing.
 - In the browser's network tab, the sign-in page loads nothing from hosts
   other than `sso.ppiirlandia.com`.
