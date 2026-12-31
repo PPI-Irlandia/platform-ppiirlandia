@@ -109,6 +109,25 @@ test('programme length: the same question and note in B1 and Pengaturan, choices
   }
 });
 
+test('programme name: the same label and help text in B1 and Pengaturan, error texts as in the notice', () => {
+  const b1 = part(notice, '## B1. Pendataan form', '\n## B2');
+  const help = /Tulis nama program sesuai dokumen universitas, dalam bahasa Inggris\. Contoh: Computer Science\./.exec(b1);
+  assert.ok(help, 'notice B1 has no help text');
+  for (const [section, id] of [['b1', 'b1-programme-name'], ['pengaturan', 'set-programme-name']]) {
+    const html = element(akun, new RegExp(`<section id="${section}"[\\s\\S]*?<\\/section>`));
+    const field = element(html, new RegExp(`<label for="${id}">[\\s\\S]*?<\\/p>`));
+    assert.deepEqual(pageWords(field), noticeWords(`Program studi ${help[0]}`), section);
+    assert.match(field, new RegExp(`aria-describedby="${id}-help"`));
+    // Directly after Jenjang studi (IT lead, #platform, 31 Dec 2026).
+    assert.ok(html.indexOf('name="level"') < html.indexOf(`id="${id}"`) && html.indexOf(`id="${id}"`) < html.indexOf('name="graduation"'), section);
+  }
+  const script = read('../../web/akun.js');
+  for (const text of ['Isi program studi Anda.', 'Program studi harus 2 sampai 100 karakter, tanpa link atau alamat email.']) {
+    assert.ok(notice.includes(text), `notice: ${text}`);
+    assert.ok(script.includes(`'${text}'`), `akun.js: ${text}`);
+  }
+});
+
 test('B1 status lines are word for word, in B1 and Pengaturan', () => {
   const lines = {
     verified: quoted('Imported from verification data:'),
@@ -233,7 +252,7 @@ test('alternative email texts are the approved wording', () => {
 // Alumni sign-up (notice v1.12): the texts that change with "Status Anda"
 // and with an account that has no campus email.
 test('the alumni texts of the form are the approved wording of the notice', () => {
-  const lines = part(notice, 'Alumni in this form (approved 2026-12-29 in #platform):', '\nRules:');
+  const lines = part(notice, 'Alumni in this form (approved 2026-12-29 in #platform):', '\nProgram studi in this form');
   const texts = [...lines.matchAll(/\*\*"([^"]+)"\*\*/g)].map((m) => m[1]);
   assert.equal(texts.length, 9);
   const [email, graduation, note, ...errors] = texts;

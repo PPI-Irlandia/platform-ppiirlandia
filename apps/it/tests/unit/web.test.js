@@ -8,7 +8,7 @@ import test from 'node:test';
 import {
   ACTION_LABELS, BUTTONS, COLUMNS, EMAIL_LABELS, EMAIL_RESEND, EMPTY, HEADINGS, INTROS, MAX_CHANGES, MAX_REASON, MESSAGES, REASON_HELP, SYSTEM_ACTOR, TABS,
   approveConfirm, clicksText, disableConfirm, emailGroups, emailGroupText, emailLabel, enableConfirm, failureText, formatDate, formatDateTime, formatMonth,
-  linkLogText, linkStatusText, reasonOk, resultText, programmeLabel, rolesText, selectedText, shortLink, signupStatusLabel, statusLabel,
+  linkLogText, linkStatusText, reasonOk, resultText, programmeLabel, programmeNameText, rolesText, selectedText, shortLink, signupStatusLabel, statusLabel,
   tabText, typeLabel, valueText,
   NAME_KIND_LABELS, NO_ASSIGNEE, NO_ORG_ASSIGNEE, NO_PAGE, NOT_APPLICABLE, PAGE_EXISTS, PAGE_KIND_LABELS, TREE_HOST,
   TREE_NAME, assignConfirm, assigneeHeading, hideConfirm, nameOk, pageKindLabel, pageStatusText, personText,
@@ -49,6 +49,8 @@ test('roles, types, status and values in words', () => {
   assert.equal(valueText('programme_length', 'under_1_year'), 'Kurang dari 1 tahun akademik');
   assert.equal(valueText('programme_length', '1_year_or_more'), '1 tahun akademik atau lebih');
   assert.equal(programmeLabel(null), '—');
+  assert.equal(programmeNameText('Computer Science'), 'Program studi: Computer Science');
+  assert.equal(programmeNameText(null), 'Program studi: —');
   assert.equal(valueText('university', null), '—');
   assert.equal(tabText('Koreksi', 2), 'Koreksi (2)');
 });
@@ -58,7 +60,7 @@ test('approve confirmation names the role and the in-person check', () => {
 });
 
 test('waiting sign-ups: Mahasiswa or Alumni, and the proof for both', () => {
-  assert.deepEqual(COLUMNS.pending, ['Nama', 'Email', 'Status', 'Mendaftar', 'Batas verifikasi']);
+  assert.deepEqual(COLUMNS.pending, ['Nama', 'Email', 'Status', 'Program studi', 'Mendaftar', 'Batas verifikasi']);
   assert.equal(signupStatusLabel('student'), 'Mahasiswa');
   assert.equal(signupStatusLabel('alumni'), 'Alumni');
   assert.equal(signupStatusLabel(null), '—');

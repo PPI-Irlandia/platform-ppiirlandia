@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import {
   ALUMNI_YEARS, STATUSES,
   applyChanges, campusEmailOf, canSwitchSignIn, compareVersions, emailsOf, isMonth, normalizeEmail,
-  normalizeName, normalizeUniversity, readAlternativeEmail, readStudy, showGraduationReminder,
+  normalizeName, normalizeProgrammeName, normalizeUniversity, readAlternativeEmail, readStudy, showGraduationReminder,
   splitStudyChange, statusOf, statusProblem,
 } from '../../web/notice.js';
 import { isUniversityEmail } from '../../web/campus.js';
@@ -60,13 +60,14 @@ test('readStudy checks the display copy and the requests again (SEC-03)', () => 
       campusEmail: 'fake.member@tcd.ie',
       university: 'Fake University Dublin',
       studyLevel: 'master',
+      programmeName: null,
       expectedGraduation: '2027-09',
       programmeLength: null,
     },
     requests: {},
   });
   const odd = readStudy({
-    display: { campusEmail: 'Fake@TCD.ie', university: '', studyLevel: 'professor', expectedGraduation: '2027-9', programmeLength: 12 },
+    display: { campusEmail: 'Fake@TCD.ie', university: '', studyLevel: 'professor', programmeName: 'fake@example.com', expectedGraduation: '2027-9', programmeLength: 12 },
     requests: {
       studyLevel: { value: 'phd', at: T1 },
       expectedGraduation: { value: 'soon', at: T1 },
@@ -74,7 +75,7 @@ test('readStudy checks the display copy and the requests again (SEC-03)', () => 
     },
   }, TODAY);
   assert.deepEqual(odd.display, {
-    campusEmail: null, university: null, studyLevel: null, expectedGraduation: null, programmeLength: null,
+    campusEmail: null, university: null, studyLevel: null, programmeName: null, expectedGraduation: null, programmeLength: null,
   });
   assert.deepEqual(odd.requests, { studyLevel: 'phd', programmeLength: '1_year_or_more' });
   // Months are never a programme length; the same length is not a request.
@@ -161,6 +162,24 @@ test('saving the programme length: display first, then a request; other open req
   assert.deepEqual(back.requests, { expectedGraduation: { value: '2028-06', at: T2 } });
   assert.throws(() => applyChanges({}, { study: { programmeLength: 12 } }, T1), /programmeLength/);
   assert.throws(() => applyChanges({}, { study: { programmeLength: 'satu tahun' } }, T1), /programmeLength/);
+});
+
+test('programme name (notice v1.14): free text, checked, applied at once', () => {
+  assert.equal(normalizeProgrammeName('  Computer   Science '), 'Computer Science');
+  for (const good of ['AI', 'B.Sc. Nursing', 'M.Sc/B.Sc', 'B.Com', 'Law & <b>Politics</b>', 'Béaloideas', 'x'.repeat(100)]) assert.equal(normalizeProgrammeName(good), good);
+  for (const bad of ['', ' ', 'A', 'x'.repeat(101), 'La\u0007w', 'Law\nPolitics', 'La\u200bw', 'https://example.com', 'www.example.com', 'example.ie', 'fake@example.com', null, undefined, 7]) {
+    assert.equal(normalizeProgrammeName(bad), null, String(bad));
+  }
+  const shown = readStudy({ display: { ...imported.display, programmeName: 'Law' } }, TODAY).display;
+  assert.equal(shown.programmeName, 'Law');
+  assert.deepEqual(splitStudyChange(shown, study({ programmeName: 'Nursing' })), { direct: { programmeName: 'Nursing' }, requests: {} });
+  assert.deepEqual(splitStudyChange(shown, study({ programmeName: 'Law' })), { direct: {}, requests: {} });
+  const saved = applyChanges(imported, { study: { programmeName: 'Law' } }, T2);
+  assert.deepEqual(saved.display, { ...imported.display, programmeName: 'Law', at: T2 });
+  assert.ok(!('requests' in saved));
+  for (const bad of ['', null, ' Law', 'www.example.com', 7]) {
+    assert.throws(() => applyChanges({}, { study: { programmeName: bad } }, T1), /programmeName/, String(bad));
+  }
 });
 
 test('saving: direct changes go into display, the rest into requests', () => {

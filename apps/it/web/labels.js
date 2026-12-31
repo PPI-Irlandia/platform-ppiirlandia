@@ -81,7 +81,7 @@ export const EMPTY = Object.freeze({
 });
 
 export const COLUMNS = Object.freeze({
-  pending: ['Nama', 'Email', 'Status', 'Mendaftar', 'Batas verifikasi'],
+  pending: ['Nama', 'Email', 'Status', 'Program studi', 'Mendaftar', 'Batas verifikasi'],
   members: ['Nama', 'Email masuk', 'Peran', 'Universitas', 'Jenjang', 'Perkiraan lulus', 'Lama program studi', 'Jenis keanggotaan', 'Status'],
   corrections: ['Nama', 'Data', 'Sekarang', 'Diminta', 'Tanggal permintaan'],
   changes: ['Waktu', 'Oleh', 'Tindakan', 'Anggota', 'Data', 'Sebelumnya', 'Sesudahnya'],
@@ -254,6 +254,8 @@ export const signupStatusLabel = (status) => SIGNUP_STATUS_LABELS[status] ?? DAS
 export const statusLabel = (status) => STATUS_LABELS[status] ?? String(status ?? DASH);
 export const levelLabel = (level) => (level ? LEVEL_LABELS[level] ?? String(level) : DASH);
 export const programmeLabel = (length) => (length ? PROGRAMME_LABELS[length] ?? String(length) : DASH);
+/** The line under the name in the member details (#platform, 31 Dec 2026). */
+export const programmeNameText = (name) => `Program studi: ${name ?? DASH}`;
 export const fieldLabel = (field) => FIELD_LABELS[field] ?? String(field ?? DASH);
 export const actionLabel = (action) => ACTION_LABELS[action] ?? String(action);
 

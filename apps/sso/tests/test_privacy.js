@@ -12,6 +12,7 @@ const assert = require('node:assert');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { gzipSync } = require('node:zlib');
 
 const ssoDir = path.join(__dirname, '..');
 const NOTICE_DIR = path.join(ssoDir, 'docs', 'privacy-notice');
@@ -216,9 +217,9 @@ const tests = {
     assert.deepStrictEqual(rows, want);
   },
   'pages fit one Cloud Run setting each (render_env.sh)'() {
-    for (const { version, pageBytes, html } of versions) {
-      assert.ok(pageBytes.length <= 30000, `v${version}.html is over 30000 bytes`);
-      assert.doesNotMatch(html, /\t/, `v${version}.html must not contain tabs`);
+    for (const { version, pageBytes } of versions) {
+      const setting = gzipSync(pageBytes, { level: 9 }).toString('base64');
+      assert.ok(setting.length <= 30000, `v${version}.html is over 30000 characters compressed`);
     }
   },
   'a changed word is caught'() {

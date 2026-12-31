@@ -131,6 +131,20 @@ describe('lists', () => {
     }
   });
 
+  test('Program studi: from the record, else what the member typed; a value that fails the checks is empty', async () => {
+    const { panel, logto, store } = setup();
+    logto.add('newbie000001', { customData: pendataan({ programmeName: 'Law <b>' }) });
+    logto.add('newbie000002', { customData: pendataan({ programmeName: 'Law' }) });
+    logto.add('newbie000003', { customData: pendataan({ programmeName: 'see https://example.com' }) });
+    logto.add('newbie000004', { customData: pendataan({ programmeName: undefined }) });
+    store.member('newbie000002', { programmeName: 'Nursing' });
+    assert.deepEqual((await panel.pending()).map((p) => [p.userId, p.programmeName]).sort(),
+      [['newbie000001', 'Law <b>'], ['newbie000002', 'Nursing'], ['newbie000003', null], ['newbie000004', null]]);
+    store.member('member000001', { programmeName: 'Physics' });
+    logto.add('member000001', { name: 'Fake Budi', email: 'budi@ucd.ie', roles: ['student'] });
+    assert.deepEqual((await panel.members('budi@')).map((m) => m.programmeName), ['Physics']);
+  });
+
   test('signupStatus: only a real month', () => {
     const today = new Date('2026-01-01T00:00:00Z');
     assert.equal(signupStatus('2025-12', true, today), 'alumni');
@@ -175,7 +189,7 @@ describe('approve sign-ups', () => {
     s.approve = async (role, version) => (await s.panel.approve(ME, { role, items: [{ userId: 'newbie000001', version: version ?? await s.version() }] }))[0].result;
     return s;
   }
-  const study = (m) => [m.university, m.studyLevel, m.expectedGraduation, m.programmeLength];
+  const study = (m) => [m.university, m.studyLevel, m.programmeName, m.expectedGraduation, m.programmeLength];
 
   for (const row of [true, false]) {
     test(`gives the role in Logto, verifies and makes eligible in Neon, logs it (${row ? 'after' : 'before'} the daily job)`, async () => {
@@ -187,7 +201,7 @@ describe('approve sign-ups', () => {
       assert.equal(m.source, 'self_signup');
       assert.equal(m.eligible, true);
       assert.notEqual(m.verifiedAt, null);
-      assert.deepEqual(study(m), ['Trinity College Dublin', 'master', '2027-09', '1_year_or_more']);
+      assert.deepEqual(study(m), ['Trinity College Dublin', 'master', 'Computer Science', '2027-09', '1_year_or_more']);
       assert.equal(m.membershipType, null, 'the job sets the type');
       assert.deepEqual(store.tables.changes.map(({ actorId, userId, action, field, oldValue, newValue }) => [actorId, userId, action, field, oldValue, newValue]),
         [[ME, 'newbie000001', 'approve_signup', 'role', null, 'alumni']]);
@@ -199,13 +213,13 @@ describe('approve sign-ups', () => {
     const { store, approve } = waiting({ customData: pendataan({ expectedGraduation: '2029-09', studyLevel: 'phd' }) });
     store.member('newbie000001', { studyLevel: null });
     assert.equal(await approve('student'), 'ok');
-    assert.deepEqual(study(store.tables.members.get('newbie000001')), ['Trinity College Dublin', 'phd', '2027-09', '1_year_or_more']);
+    assert.deepEqual(study(store.tables.members.get('newbie000001')), ['Trinity College Dublin', 'phd', 'Computer Science', '2027-09', '1_year_or_more']);
   });
 
   test('values that fail the checks are never saved; the account can still be approved', async () => {
-    const { store, approve } = waiting({ row: false, customData: pendataan({ university: '<b>', studyLevel: 'x', expectedGraduation: '2027-13', programmeLength: 12 }) });
+    const { store, approve } = waiting({ row: false, customData: pendataan({ university: '<b>', studyLevel: 'x', programmeName: 'www.example.com', expectedGraduation: '2027-13', programmeLength: 12 }) });
     assert.equal(await approve('student'), 'ok');
-    assert.deepEqual(study(store.tables.members.get('newbie000001')), [null, null, null, null]);
+    assert.deepEqual(study(store.tables.members.get('newbie000001')), [null, null, null, null, null]);
   });
 
   test('only student or alumni', async () => {

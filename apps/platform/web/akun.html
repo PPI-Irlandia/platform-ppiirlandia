@@ -15,11 +15,12 @@
 </head>
 <body class="page-narrow">
   <!-- Wording of #b1, the status lines, B3, #d, #reminder and #infobar:
-       privacy notice v1.13, parts B1, B3, D and C, word for word
+       privacy notice v1.14, parts B1, B3, D and C, word for word
        (tests/unit/wording.test.js). Elements with class "extra" are fields
        and messages around it; data-part marks notice text shown in more than
        one place. data-detail marks the B1 fields hidden from a member who
-       read v1.2 to v1.4: they are asked only the programme length (MEM-01).
+       read v1.2 or later: they are asked only the programme name (v1.14)
+       and, up to v1.4, the programme length (MEM-01).
        akun.js changes the words "Email kampus" ([data-email-label],
        [data-email-kind]) and "Perkiraan lulus" ([data-graduation-label]) for
        alumni and for accounts without a campus email (notice v1.12, B1 and
@@ -72,6 +73,11 @@
             <select id="b1-level" name="level"></select>
             <p class="extra pending" data-pending="studyLevel" hidden></p>
           </div>
+          <div class="field" data-programme-name>
+            <label for="b1-programme-name">Program studi</label>
+            <input id="b1-programme-name" name="programmename" type="text" autocomplete="off" maxlength="200" aria-describedby="b1-programme-name-help" data-help="b1-programme-name-help">
+            <p id="b1-programme-name-help" class="hint">Tulis nama program sesuai dokumen universitas, dalam bahasa Inggris. Contoh: Computer Science.</p>
+          </div>
           <div class="field" data-detail>
             <label for="b1-graduation" data-graduation-label>Perkiraan lulus</label>
             <input id="b1-graduation" name="graduation" type="month" placeholder="2027-06" maxlength="7">
@@ -85,7 +91,7 @@
           </fieldset>
           <p data-part="status" data-status="verified" class="status-line" hidden><strong>✓ Data Anda sudah terverifikasi.</strong></p>
           <p data-part="status" data-status="waiting" class="status-line" hidden><strong>⏳ Menunggu verifikasi oleh tim IT. Aplikasi akan terbuka setelah data Anda diverifikasi.</strong></p>
-          <p class="note"><em>Perubahan perkiraan lulus yang lebih lambat, jenjang studi yang berbeda, atau lama program studi yang berbeda diperiksa oleh tim IT sebelum berlaku. Perubahan lain langsung berlaku.</em></p>
+          <p class="note" data-changes-note><em>Perubahan perkiraan lulus yang lebih lambat, jenjang studi yang berbeda, atau lama program studi yang berbeda diperiksa oleh tim IT sebelum berlaku. Perubahan lain langsung berlaku.</em></p>
         </fieldset>
         <fieldset id="b1-alt" class="alt-email">
           <legend><strong>Email alternatif (opsional)</strong>, misalnya Gmail/Yahoo</legend>
@@ -124,7 +130,7 @@
             </div>
           </div>
         </fieldset>
-        <p class="ack"><label><input type="checkbox" name="acknowledge"> Saya telah membaca <strong><a href="https://sso.ppiirlandia.com/ppi/privacy" target="_blank" rel="noopener noreferrer">Pemberitahuan Privasi</a></strong> (versi 1.13) <em>(wajib dicentang)</em></label></p>
+        <p class="ack"><label><input type="checkbox" name="acknowledge"> Saya telah membaca <strong><a href="https://sso.ppiirlandia.com/ppi/privacy" target="_blank" rel="noopener noreferrer">Pemberitahuan Privasi</a></strong> (versi 1.14) <em>(wajib dicentang)</em></label></p>
         <p class="extra error" id="b1-error" role="alert" hidden></p>
         <p class="buttons"><button type="submit" class="btn"><strong>Simpan dan aktifkan akun</strong></button> <button type="button" id="b1-later" class="btn btn-secondary">Tidak sekarang</button></p>
       </form>
@@ -157,6 +163,11 @@
             <label for="set-level">Jenjang studi</label>
             <select id="set-level" name="level"></select>
             <p class="pending" data-pending="studyLevel" hidden></p>
+          </div>
+          <div class="field">
+            <label for="set-programme-name">Program studi</label>
+            <input id="set-programme-name" name="programmename" type="text" autocomplete="off" maxlength="200" aria-describedby="set-programme-name-help" data-help="set-programme-name-help">
+            <p id="set-programme-name-help" class="hint">Tulis nama program sesuai dokumen universitas, dalam bahasa Inggris. Contoh: Computer Science.</p>
           </div>
           <div class="field">
             <label for="set-graduation" data-graduation-label>Perkiraan lulus</label>

@@ -490,21 +490,21 @@ class PlatformTests(unittest.TestCase):
         self.assertIn("name", me, "the member sees and changes their own name (MEM-02)")
 
         device = "2026-12-21T10:00:00.000Z"
-        # The pendataan form (B1, notice v1.5): name, display copy with the
-        # programme length, a later graduation and a different programme
+        # The pendataan form (B1, notice v1.14): name, display copy with the
+        # programme name and length, a later graduation and a different programme
         # length waiting for IT, the alternative email, phone and county, all
         # in one save (apps/sso/docs/member-data.md, sections 1b and 2).
         given = {
             "schema": 1,
-            "noticeRead": {"version": "1.5", "at": device},
-            "consents": {"phone": {"given": True, "version": "1.5", "at": device},
-                         "county": {"given": True, "version": "1.5", "at": device}},
+            "noticeRead": {"version": "1.14", "at": device},
+            "consents": {"phone": {"given": True, "version": "1.14", "at": device},
+                         "county": {"given": True, "version": "1.14", "at": device}},
             "phone": "+353870000000",
             "county": "Cork",
             "alternativeEmail": {"address": "fake.student@example.test", "at": device},
             "display": {"campusEmail": "fake.student@example.test", "university": "Fake University Dublin",
-                        "studyLevel": "master", "expectedGraduation": "2027-09",
-                        "programmeLength": "1_year_or_more", "at": device},
+                        "studyLevel": "master", "programmeName": "Computer Science",
+                        "expectedGraduation": "2027-09", "programmeLength": "1_year_or_more", "at": device},
             "requests": {"expectedGraduation": {"value": "2028-06", "at": device},
                          "programmeLength": {"value": "under_1_year", "at": device}},
         }
@@ -522,7 +522,7 @@ class PlatformTests(unittest.TestCase):
 
         withdrawn = json.loads(json.dumps(given))
         del withdrawn["phone"]
-        withdrawn["consents"]["phone"] = {"given": False, "version": "1.5", "at": "2026-12-22T10:00:00.000Z"}
+        withdrawn["consents"]["phone"] = {"given": False, "version": "1.14", "at": "2026-12-22T10:00:00.000Z"}
         status, _, saved = my_account(token, "PATCH", {"customData": withdrawn})
         self.assertEqual(status, 200, saved)
         user = mgmt("GET", f"/users/{S.users['fake-student']}")
@@ -607,7 +607,7 @@ class PlatformTests(unittest.TestCase):
 
     def test_38_no_member_data_in_platform_logs(self) -> None:
         text = logs(WEB)
-        for value in ("+353870000000", "Cork", "custom_data", "customData"):
+        for value in ("+353870000000", "Cork", "Computer Science", "custom_data", "customData"):
             self.assertNotIn(value, text)
 
     # ---------------------------------------------------------- platform --

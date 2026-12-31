@@ -288,6 +288,7 @@ export function createPanel({ verify, logto, store, approvalEmail, domains, offi
             signedUpAt: new Date(signedUp).toISOString(),
             deadline: kept ? null : addMonths(signedUp, UNVERIFIED_MONTHS),
             status: signupStatus(study.expectedGraduation, universityEmail, now),
+            programmeName: study.programmeName,
             outsideList: !universityEmail && !graduated,
             version: signupVersion(u.email, study),
           };
@@ -318,6 +319,7 @@ export function createPanel({ verify, logto, store, approvalEmail, domains, offi
           role: managedRole(roles),
           university: m.university,
           studyLevel: m.studyLevel,
+          programmeName: m.programmeName,
           expectedGraduation: m.expectedGraduation,
           programmeLength: m.programmeLength,
           membershipType: m.membershipType,

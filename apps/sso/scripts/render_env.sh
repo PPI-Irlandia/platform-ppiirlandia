@@ -58,6 +58,23 @@ parts() {
   done
 }
 
+# A privacy notice page: compressed with gzip, as base64 on one line (a page can
+# be larger than one setting; run.js unpacks it). -n: no file name or time in
+# it, so the same page always gives the same setting.
+packed() {
+  local name="$1" file="$2" encoded
+  if [[ ! -s "$file" ]]; then
+    echo "$file is empty" >&2
+    exit 1
+  fi
+  encoded="$(gzip -9 -n -c < "$file" | base64 -w 0)"
+  if ((${#encoded} > 30000)); then
+    echo "$file is ${#encoded} characters compressed; Cloud Run allows 32 KiB per setting" >&2
+    exit 1
+  fi
+  echo "$name: \"$encoded\""
+}
+
 cat "$app_dir/deploy/env.yaml"
 echo
 echo "# Added by scripts/render_env.sh"
@@ -67,7 +84,8 @@ echo "PPI_RUN_JS: |"
 block "$app_dir/runtime/run.js"
 if [[ "$role" == core ]]; then
   # One setting per privacy notice version: runtime/privacy/v1.1.html becomes
-  # PPI_PRIVACY_V1_1. run.js serves the newest at /ppi/privacy.
+  # PPI_PRIVACY_V1_1 (compressed, see packed). run.js serves the
+  # newest at /ppi/privacy.
   found=0
   for file in "$app_dir"/runtime/privacy/*; do
     name="$(basename "$file")"
@@ -75,8 +93,7 @@ if [[ "$role" == core ]]; then
       echo "runtime/privacy/$name: expected v<major>.<minor>.html" >&2
       exit 1
     fi
-    echo "PPI_PRIVACY_V${BASH_REMATCH[1]}_${BASH_REMATCH[2]}: |"
-    block "$file"
+    packed "PPI_PRIVACY_V${BASH_REMATCH[1]}_${BASH_REMATCH[2]}" "$file"
     found=1
   done
   if ((found == 0)); then

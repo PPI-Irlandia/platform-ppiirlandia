@@ -31,7 +31,7 @@ export function pendataan(display = {}, more = {}) {
     phone: '+353000000000',
     county: 'Dublin',
     display: {
-      university: 'Trinity College Dublin', studyLevel: 'master', expectedGraduation: '2027-09', programmeLength: '1_year_or_more', at: '2026-12-01T10:00:00.000Z', ...display,
+      university: 'Trinity College Dublin', studyLevel: 'master', programmeName: 'Computer Science', expectedGraduation: '2027-09', programmeLength: '1_year_or_more', at: '2026-12-01T10:00:00.000Z', ...display,
     },
     ...more,
   };
@@ -126,6 +126,7 @@ function memberRow(userId, extra = {}) {
     override: false,
     university: 'Trinity College Dublin',
     studyLevel: 'master',
+    programmeName: 'Computer Science',
     expectedGraduation: '2027-09',
     programmeLength: '1_year_or_more',
     status: 'active',
@@ -137,7 +138,7 @@ function memberRow(userId, extra = {}) {
 }
 
 /** A row as ppi.members' defaults make it: no study details yet. */
-const EMPTY_ROW = Object.freeze({ university: null, studyLevel: null, expectedGraduation: null, programmeLength: null, createdAt: 'now' });
+const EMPTY_ROW = Object.freeze({ university: null, studyLevel: null, programmeName: null, expectedGraduation: null, programmeLength: null, createdAt: 'now' });
 
 /** Brevo in memory, with the mailer's interface (server/mailer.js). What an
  * address makes it do: refuse550… failed, silent… uncertain. */

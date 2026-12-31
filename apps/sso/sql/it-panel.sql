@@ -58,7 +58,7 @@
 -- What the role can do, and nothing else:
 --   ppi.members             read; change only verified_at, eligible,
 --                           membership_type, status_override, university,
---                           study_level, expected_graduation,
+--                           study_level, programme_name, expected_graduation,
 --                           programme_length, updated_at; add (user_id only:
 --                           the row of a new self sign-up IT approves before
 --                           the daily lifecycle job has recorded it; every
@@ -287,7 +287,7 @@ grant usage on schema ppi to ppi_it_panel;
 grant select on ppi.members, ppi.member_emails, ppi.member_corrections, ppi.it_changes to ppi_it_panel;
 grant select (id, user_id, choice, given, recorded_at) on ppi.member_consents to ppi_it_panel;
 grant update (verified_at, eligible, membership_type, status_override, university, study_level,
-              expected_graduation, programme_length, updated_at) on ppi.members to ppi_it_panel;
+              programme_name, expected_graduation, programme_length, updated_at) on ppi.members to ppi_it_panel;
 grant insert (user_id) on ppi.members to ppi_it_panel;
 grant update (decided_at, accepted) on ppi.member_corrections to ppi_it_panel;
 grant insert (actor_id, user_id, action, field, old_value, new_value, link_code, tree_name) on ppi.it_changes to ppi_it_panel;
@@ -386,7 +386,7 @@ begin
             and column_name in ('id', 'user_id', 'choice', 'given', 'recorded_at'))
         or (privilege_type = 'UPDATE' and table_name = 'members'
             and column_name in ('verified_at', 'eligible', 'membership_type', 'status_override', 'university',
-                                'study_level', 'expected_graduation', 'programme_length', 'updated_at'))
+                                'study_level', 'programme_name', 'expected_graduation', 'programme_length', 'updated_at'))
         or (privilege_type = 'INSERT' and table_name = 'members' and column_name = 'user_id')
         or (privilege_type = 'UPDATE' and table_name = 'member_corrections' and column_name in ('decided_at', 'accepted'))
         or (privilege_type = 'INSERT' and table_name = 'it_changes'
@@ -430,7 +430,7 @@ begin
             and a.attname in ('id', 'user_id', 'choice', 'given', 'recorded_at'))
         or (p.priv = 'UPDATE' and c.relname = 'members'
             and a.attname in ('verified_at', 'eligible', 'membership_type', 'status_override', 'university',
-                              'study_level', 'expected_graduation', 'programme_length', 'updated_at'))
+                              'study_level', 'programme_name', 'expected_graduation', 'programme_length', 'updated_at'))
         or (p.priv = 'INSERT' and c.relname = 'members' and a.attname = 'user_id')
         or (p.priv = 'UPDATE' and c.relname = 'member_corrections' and a.attname in ('decided_at', 'accepted'))
         or (p.priv = 'INSERT' and c.relname = 'it_changes'

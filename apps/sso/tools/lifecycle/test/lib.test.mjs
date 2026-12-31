@@ -15,7 +15,7 @@ const AT = '2026-12-20T10:00:00.000Z';
 function member(user_id, fields = {}) {
   return {
     user_id, source: 'self_signup', verified: true, eligible: true, membership_type: null, university: null,
-    study_level: null, expected_graduation: null, programme_length: null, status: 'active', status_override: false,
+    study_level: null, programme_name: null, expected_graduation: null, programme_length: null, status: 'active', status_override: false,
     ireland_due: false, ...fields,
   };
 }
@@ -49,7 +49,7 @@ test('customData is checked again: bad values are left out and counted', () => {
     phone: '+3531234', // too short
     county: 'Dublin',
     alternativeEmail: { address: 'Fake-Alt@Example.com' }, // not lowercased
-    display: { university: 'Fake University', studyLevel: 'master', expectedGraduation: '2027-09', programmeLength: '1_year_or_more', at: AT },
+    display: { university: 'Fake University', studyLevel: 'master', programmeName: 'mail me: fake@example.com', expectedGraduation: '2027-09', programmeLength: '1_year_or_more', at: AT },
     requests: {
       studyLevel: { value: 'phd', at: AT }, expectedGraduation: { value: 'soon' },
       programmeLength: { value: 12, at: AT }, // months are not a choice
@@ -60,12 +60,12 @@ test('customData is checked again: bad values are left out and counted', () => {
   assert.equal(cd.phone, null);
   assert.equal(cd.county, 'Dublin');
   assert.equal(cd.alternative, null);
-  assert.deepEqual(cd.display, { university: null, studyLevel: 'master', expectedGraduation: '2027-09', programmeLength: '1_year_or_more' });
+  assert.deepEqual(cd.display, { university: null, studyLevel: 'master', programmeName: null, expectedGraduation: '2027-09', programmeLength: '1_year_or_more' });
   assert.deepEqual(cd.requests, { studyLevel: { value: 'phd', at: Date.parse(AT) } });
   assert.equal(cd.unknownKeys, 1);
-  // county consent, phone, alternativeEmail, display.university, requests.expectedGraduation,
-  // requests.programmeLength
-  assert.equal(cd.invalid, 6);
+  // county consent, phone, alternativeEmail, display.university, display.programmeName,
+  // requests.expectedGraduation, requests.programmeLength
+  assert.equal(cd.invalid, 7);
   assert.equal(readMemberData({ display: { programmeLength: 'two_years' } }, { officialNames: OFFICIAL, today: TODAY }).invalid, 1);
 });
 
@@ -128,7 +128,7 @@ test('plan: unverified sign-ups are deleted after 3 months, with an anonymous st
       customData: {
         consents: { county: { given: true, version: '1.2', at: AT } },
         county: 'Galway',
-        display: { studyLevel: 'bachelor', expectedGraduation: '2027-06', at: AT },
+        display: { studyLevel: 'bachelor', programmeName: 'Very Rare Studies', expectedGraduation: '2027-06', at: AT },
       },
     }),
     account('fakeuser-old-2', { createdAt: daysAgo(100), customData: { county: 'Cork' } }),
@@ -151,6 +151,9 @@ test('plan: unverified sign-ups are deleted after 3 months, with an anonymous st
     { university: null, study_level: 'bachelor', year: 2027, county: 'Galway' },
     { university: null, study_level: null, year: null, county: null },
   ]);
+  // The programme name is never in the anonymous record (notice v1.14): a
+  // rare one could identify someone.
+  assert.doesNotMatch(JSON.stringify(p.neon.stats), /Rare|programme/);
   const c = p.counts;
   assert.deepEqual([c.unverifiedDeleted, c.statsRows, c.statsNoYear, c.waiting, c.waitingOutsideList], [2, 2, 1, 3, 1]);
 });
@@ -262,6 +265,36 @@ test('plan: programme length (notice v1.5): a first answer applies and sets the 
   assert.deepEqual(fix['fakeuser-refused'].dropRequests, ['programmeLength']);
   assert.deepEqual(fix['fakeuser-same'].dropRequests, ['programmeLength']);
   assert.equal(p.counts.requestsAnswered, 1);
+});
+
+test('plan: Program studi (notice v1.14): every change applies at once, a bad value is put back, never queued for IT', () => {
+  const p = planOf([
+    account('fakeuser-first', { customData: { display: { programmeName: 'Computer Science', at: AT } } }),
+    account('fakeuser-other', { customData: { display: { programmeName: 'Law', at: AT } } }),
+    account('fakeuser-same', { customData: { display: { programmeName: 'Nursing', at: AT } } }),
+    // A link, and an old open page that saved without the field: Neon's value comes back.
+    account('fakeuser-bad', { customData: { display: { programmeName: 'www.example.com', at: AT } } }),
+    account('fakeuser-gone', { customData: { display: { studyLevel: 'master', at: AT } } }),
+    // A bad first value leaves customData, so the member is asked again.
+    account('fakeuser-new', { customData: { display: { programmeName: 'x', at: AT } } }),
+  ], {
+    members: [
+      member('fakeuser-first'),
+      ...['other', 'same', 'bad', 'gone'].map((n) => member(`fakeuser-${n}`, { study_level: 'master', programme_name: 'Nursing' })),
+      member('fakeuser-new'),
+    ],
+  });
+  assert.deepEqual(p.neon.study, [
+    { user_id: 'fakeuser-first', programme_name: 'Computer Science' },
+    { user_id: 'fakeuser-other', programme_name: 'Law' },
+  ]);
+  assert.deepEqual(p.neon.corrections, []);
+  assert.deepEqual(p.neon.membershipType, [], 'no effect on Jenis keanggotaan');
+  assert.deepEqual(p.toAlumni, [], 'no effect on roles');
+  const fix = Object.fromEntries(p.fixes.map((f) => [f.userId, f.display?.programmeName]));
+  assert.deepEqual([fix['fakeuser-other'], fix['fakeuser-bad'], fix['fakeuser-gone'], fix['fakeuser-new']], ['Law', 'Nursing', 'Nursing', undefined]);
+  assert.ok('fakeuser-new' in fix, 'the bad value is removed');
+  assert.equal(p.counts.invalid, 2);
 });
 
 test('plan: emails: a taken-back alternative goes, one address never goes to two accounts', () => {
@@ -519,6 +552,14 @@ test('applySql: one transaction, rolled back for the dry run, deletions must all
   const lit = jsonLiteral(['$x$']);
   const tag = lit.slice(0, lit.indexOf('$', 1) + 1);
   assert.equal(lit.split(tag).length, 3);
+});
+
+test('Program studi in SQL: read with the member rows, written like the university, never in the statistics', () => {
+  assert.match(SNAPSHOT_SQL, /'programme_name', m\.programme_name/);
+  const empty = Object.fromEntries(['deleteEmails', 'addMembers', 'verify', 'undelete', 'study', 'membershipType', 'addEmails', 'verifyEmails', 'consents', 'corrections', 'stats', 'markDeleting'].map((k) => [k, []]));
+  const sql = applySql(empty, { commit: true });
+  assert.match(sql, /programme_name = case when x\.v \? 'programme_name' then x\.v ->> 'programme_name' else m\.programme_name end/);
+  assert.doesNotMatch(sql.split('insert into ppi.member_stats')[1].split(';')[0], /programme/);
 });
 
 test('Neon settings: role ppi_lifecycle only, certificate check except on this computer', () => {

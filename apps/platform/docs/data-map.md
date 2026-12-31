@@ -13,8 +13,13 @@ Controller: PPI Irlandia. Contact for data questions: ppi.irlandia@ppi.id
 
 Member data model and lawful basis: [member-data.md](../../sso/docs/member-data.md)
 (this service follows it; it has no data model of its own).
-Wording shown to members: [privacy notice v1.13](../../sso/docs/privacy-notice/v1.13.md),
+Wording shown to members: [privacy notice v1.14](../../sso/docs/privacy-notice/v1.14.md),
 parts B1, B3, C, D and E, word for word (guardrail MEM-01).
+
+The account data in the form (name, email, study details, since v1.14 also
+Program studi) is used for administration, verification, communication, member
+services, the organisation's activities and its statistics (ART Pasal 4 ayat
+(2), legitimate interest). Phone and county keep their own purposes and ticks.
 
 ## Personal data held by this service: none
 

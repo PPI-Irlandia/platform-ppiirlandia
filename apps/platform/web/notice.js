@@ -3,7 +3,7 @@
 // tests/unit/notice.test.js can check them without a browser.
 //
 // Shape and rules: apps/sso/docs/member-data.md, sections 1a, 1b and 2.
-// Wording shown to members: apps/sso/docs/privacy-notice/v1.13.md (B1, B3, C,
+// Wording shown to members: apps/sso/docs/privacy-notice/v1.14.md (B1, B3, C,
 // D), word for word.
 //
 // customData is what the member says, never proof (anyone can send their own
@@ -14,7 +14,7 @@
 
 /** The privacy notice version the pages show. Raise it only together with
  * new approved wording (guardrail MEM-01). */
-export const NOTICE_VERSION = '1.13';
+export const NOTICE_VERSION = '1.14';
 
 /**
  * Optional data (consent, GDPR 6(1)(a), MEM-02). `since`: the notice
@@ -37,6 +37,11 @@ export const DETAILS_SINCE = '1.2';
 /** The notice version that added the programme length to B1. A member who
  * read an earlier version (from DETAILS_SINCE on) is asked only this. */
 export const PROGRAMME_SINCE = '1.5';
+
+/** The notice version that added the programme name ("Program studi") to B1.
+ * A member who read an earlier version is asked for it once, together with
+ * the acknowledgement. */
+export const PROGRAMME_NAME_SINCE = '1.14';
 
 export const COUNTIES = Object.freeze([
   'Carlow', 'Cavan', 'Clare', 'Cork', 'Donegal', 'Dublin', 'Galway', 'Kerry',
@@ -69,6 +74,13 @@ export const REMINDER_MONTHS = 6;
 // E.164: "+", country code, up to 15 digits in total.
 const E164 = /^\+[1-9][0-9]{7,14}$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
+// "Program studi": the same two lines in apps/it/server/signup-data.js and
+// apps/sso/tools/lifecycle/lib.mjs (apps/it/tests/unit/signup-data.test.js
+// compares the three), and never looser than the check in
+// apps/sso/sql/ppi-members.sql. Refused: control and invisible characters;
+// links and email addresses ("B.Sc." and "B.Com" are fine).
+const NAME_REFUSED = /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u;
+const NAME_LINK = /@|:\/\/|\bhttps?:|\bwww\.|(?:^|[^a-z0-9])(?:t\.me|x\.com)\/|[a-z0-9-]{2,}\.(?:com|net|org|edu|gov|info|io|ie|id|eu|uk|co|me|ly|app|dev|xyz|link|site|online)(?![a-z0-9])/i;
 // Same address check as the import tool (apps/sso/tools/import/lib.mjs).
 const EMAIL = /^[^@\s"<>,;]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
@@ -152,6 +164,16 @@ export function normalizeUniversity(input) {
   return university && university.length <= 200 && !CONTROL.test(university) ? university : null;
 }
 
+/** Programme name ("Program studi", member-data.md section 2): free text,
+ * trimmed, spaces collapsed, 2 to 100 characters, no control characters,
+ * link or email address. Else null. */
+export function normalizeProgrammeName(input) {
+  if (typeof input !== 'string' || NAME_REFUSED.test(input.trim())) return null;
+  const name = input.trim().replace(/\s+/g, ' ');
+  const { length } = [...name];
+  return length >= 2 && length <= 100 && !NAME_LINK.test(name) ? name : null;
+}
+
 export const isStudyLevel = (value) => STUDY_LEVELS.some((level) => level.value === value);
 export const isProgrammeLength = (value) => PROGRAMME_LENGTHS.some((length) => length.value === value);
 
@@ -205,11 +227,13 @@ export function readStudy(customData, today = new Date()) {
   const requests = isObject(data.requests) ? data.requests : {};
   const campusEmail = normalizeEmail(display.campusEmail);
   const university = normalizeUniversity(display.university);
+  const programmeName = normalizeProgrammeName(display.programmeName);
   const result = {
     display: {
       campusEmail: campusEmail === display.campusEmail ? campusEmail : null,
       university: university === display.university ? university : null,
       studyLevel: isStudyLevel(display.studyLevel) ? display.studyLevel : null,
+      programmeName: programmeName === display.programmeName ? programmeName : null,
       expectedGraduation: isMonth(display.expectedGraduation, today) ? display.expectedGraduation : null,
       programmeLength: isProgrammeLength(display.programmeLength) ? display.programmeLength : null,
     },
@@ -244,9 +268,9 @@ export function readAlternativeEmail(customData) {
  * What the pendataan form (B1) must show: the acknowledgement when the
  * member has not read the current notice, the study details and the
  * alternative email when they were added after the version the member read,
- * the programme length when it was added after that version or is still
- * missing (it is required), and only the optional items they were never
- * asked about.
+ * the programme length and the programme name when they were added after that
+ * version or are still missing (both are required), and only the optional
+ * items they were never asked about.
  */
 export function whatToAsk(customData) {
   const choices = readChoices(customData);
@@ -259,6 +283,7 @@ export function whatToAsk(customData) {
     details,
     programme: details || before(PROGRAMME_SINCE)
       || (display.programmeLength === null && !('programmeLength' in requests)),
+    programmeName: details || before(PROGRAMME_NAME_SINCE) || display.programmeName === null,
     items: CHOICES.filter(({ key }) => !choices[key].asked).map(({ key }) => key),
   };
 }
@@ -267,14 +292,15 @@ export function whatToAsk(customData) {
  * Splits the study details the member typed into what changes straight
  * away and what waits for IT (MEM-02, notice v1.5 section 4). Waits: a
  * later expected graduation, a different study level or a different
- * programme length. A first value (nothing shown yet) is not a change. The
- * campus email is not on the pages. A university of null means "not chosen"
+ * programme length. The university and the programme name never wait. A first
+ * value (nothing shown yet) is not a change. The campus email is not on the
+ * pages. A university of null means "not chosen"
  * (the member's campus is not on the list yet): the shown one stays. A
  * field left out (undefined) was not on the form: it stays as it is (a v1.4
- * reader answers only the programme length).
+ * reader answers only the programme length and the programme name).
  *
- * @param {{university, studyLevel, expectedGraduation, programmeLength}} shown readStudy().display
- * @param {{university?, studyLevel?, expectedGraduation?, programmeLength?}} wanted checked values
+ * @param {{university, studyLevel, programmeName, expectedGraduation, programmeLength}} shown readStudy().display
+ * @param {{university?, studyLevel?, programmeName?, expectedGraduation?, programmeLength?}} wanted checked values
  * @returns {{ direct: object, requests: object }} only the fields that differ
  *          from what is shown
  */
@@ -283,6 +309,9 @@ export function splitStudyChange(shown, wanted) {
   const requests = {};
   if (wanted.university !== undefined && wanted.university !== null && wanted.university !== shown.university) {
     direct.university = wanted.university;
+  }
+  if (wanted.programmeName !== undefined && wanted.programmeName !== shown.programmeName) {
+    direct.programmeName = wanted.programmeName;
   }
   for (const field of ['studyLevel', 'programmeLength']) {
     if (wanted[field] === undefined || wanted[field] === shown[field]) continue;
@@ -307,7 +336,7 @@ export function splitStudyChange(shown, wanted) {
  * @param {boolean} [change.acknowledge] the member ticked "Saya telah membaca..."
  * @param {Record<string, {given: boolean, value?: string}>} [change.choices]
  *        phone / county, with already checked values
- * @param {{university?, studyLevel?, expectedGraduation?, programmeLength?}} [change.study]
+ * @param {{university?, studyLevel?, programmeName?, expectedGraduation?, programmeLength?}} [change.study]
  *        the study details as the member wants them, already checked;
  *        university null keeps the shown one, a field left out is not
  *        changed
@@ -368,6 +397,10 @@ export function applyChanges(current, {
         throw new TypeError('university: not valid');
       }
       if (study.studyLevel !== undefined && !isStudyLevel(study.studyLevel)) throw new TypeError('studyLevel: not valid');
+      if (study.programmeName !== undefined
+        && (study.programmeName === null || normalizeProgrammeName(study.programmeName) !== study.programmeName)) {
+        throw new TypeError('programmeName: not valid');
+      }
       if (study.expectedGraduation !== undefined && !isMonth(study.expectedGraduation, new Date(now))) {
         throw new TypeError('expectedGraduation: not valid');
       }

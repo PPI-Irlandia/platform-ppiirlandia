@@ -803,10 +803,10 @@ class ItPanelTests(unittest.TestCase):
             " (:'waiting', 'self_signup', null, false), (:'waiting_in_list', 'self_signup', null, false);\n"
             "update ppi.members set expected_graduation = '2020-06-01' where user_id = :'waiting_in_list';\n"
             "insert into ppi.members (user_id, source, verified_at, eligible, membership_type, university, study_level,"
-            " expected_graduation, programme_length) values"
-            " (:'student', 'imported', now(), true, 'biasa', 'Fake University Dublin', 'master', '2027-09-01', '1_year_or_more'),"
-            " (:'alumni', 'imported', now(), true, 'biasa', 'Fake University Cork', 'bachelor', '2024-06-01', '1_year_or_more'),"
-            " (:'it_totp', 'imported', now(), true, 'biasa', 'Fake University Galway', 'phd', '2028-09-01', '1_year_or_more');\n"
+            " programme_name, expected_graduation, programme_length) values"
+            " (:'student', 'imported', now(), true, 'biasa', 'Fake University Dublin', 'master', 'Law & <b>Fake</b>', '2027-09-01', '1_year_or_more'),"
+            " (:'alumni', 'imported', now(), true, 'biasa', 'Fake University Cork', 'bachelor', null, '2024-06-01', '1_year_or_more'),"
+            " (:'it_totp', 'imported', now(), true, 'biasa', 'Fake University Galway', 'phd', 'Fake Studies', '2028-09-01', '1_year_or_more');\n"
             "insert into ppi.member_emails (email, user_id, kind, source, verified_at) values"
             " ('fake.alumni@example.test', :'alumni', 'campus', 'imported', now());\n"
             "insert into ppi.member_consents (user_id, choice, given, version, recorded_at) values"
@@ -922,6 +922,8 @@ class ItPanelTests(unittest.TestCase):
         self.assertEqual((student["role"], student["roles"], student["verified"], student["membershipType"], student["override"]),
                          ("student", ["student"], True, "biasa", False))
         self.assertEqual((student["expectedGraduation"], student["programmeLength"]), ("2027-09", "1_year_or_more"))
+        # As typed: the page writes it as text, never as HTML (SEC-03).
+        self.assertEqual((student["programmeName"], members[S.users["alumni"]["id"]]["programmeName"]), ("Law & <b>Fake</b>", None))
         alumni = members[S.users["alumni"]["id"]]
         self.assertEqual((alumni["role"], sorted(alumni["roles"]), alumni["alumniConsent"]), ("alumni", ["alumni", "board"], True))
         self.assertFalse(student["alumniConsent"])
@@ -1415,7 +1417,7 @@ class ItPanelTests(unittest.TestCase):
         role (the alert's rule). The daily job has not run yet."""
         token, other = token_for("it_totp"), token_for("it_optout")
         university = json.loads((SSO_DIR / "docs" / "institutions.json").read_text())["institutions"][0]["name"]
-        good = {"university": university, "studyLevel": "master", "expectedGraduation": f"{time.gmtime().tm_year + 1}-09", "programmeLength": "1_year_or_more"}
+        good = {"university": university, "studyLevel": "master", "programmeName": "Computer Science", "expectedGraduation": f"{time.gmtime().tm_year + 1}-09", "programmeLength": "1_year_or_more"}
 
         def approve(who: str, version: str, by: str = token) -> list[str]:
             return results(by, "/api/approve", {"role": "student", "items": [{"userId": who, "version": version}]})
@@ -1436,21 +1438,22 @@ class ItPanelTests(unittest.TestCase):
         # Finished, but nothing typed passes the checks: listed with "—" and
         # approved without the bad values.
         invalid = new_sign_up("invalid", "Fake Data Salah", "fake.invalid@example.test")
-        activate("invalid", display={"university": "Universitas <b>Palsu</b>", "studyLevel": "penyihir", "expectedGraduation": "2027-13", "programmeLength": 12})
+        activate("invalid", display={"university": "Universitas <b>Palsu</b>", "studyLevel": "penyihir", "programmeName": "www.example.com", "expectedGraduation": "2027-13", "programmeLength": 12})
         item = waiting_list(token)[invalid]
         self.assertIsNone(item["status"])
+        self.assertIsNone(item["programmeName"])
         self.assertEqual(approve(invalid, item["version"]), ["ok"])
-        self.assertEqual(rows("select source, verified_at is not null as verified, eligible, university, study_level, expected_graduation, programme_length"
+        self.assertEqual(rows("select source, verified_at is not null as verified, eligible, university, study_level, programme_name, expected_graduation, programme_length"
                               " from ppi.members where user_id = :'who'", {"who": invalid}),
                          [{"source": "self_signup", "verified": True, "eligible": True, "university": None, "study_level": None,
-                           "expected_graduation": None, "programme_length": None}])
+                           "programme_name": None, "expected_graduation": None, "programme_length": None}])
 
         # The member saves something else after IT opened the list: refused,
         # and nothing is left; with the new list it works.
         edited = new_sign_up("edited", "Fake Ganti Data", "fake.edited@example.test")
         activate("edited", display=good)
         seen = waiting_list(token)[edited]
-        self.assertEqual(seen["status"], "student")
+        self.assertEqual((seen["status"], seen["programmeName"]), ("student", "Computer Science"))
         for value in (university, "master", good["expectedGraduation"]):
             self.assertNotIn(value, json.dumps(seen))
         activate("edited", display={**good, "expectedGraduation": "2020-06"})
@@ -1492,7 +1495,7 @@ class ItPanelTests(unittest.TestCase):
                 key, schema=1, alternativeEmail={"address": S.users[key]["alternative"], "at": at}, phone="+353870000000", county="Dublin",
                 consents={"phone": {"given": True, "version": "1.5", "at": at}, "county": {"given": True, "version": "1.5", "at": at}},
                 display={"campusEmail": email, "university": first_in_list["name"], "studyLevel": "master",
-                         "expectedGraduation": f"{year + 1}-09", "programmeLength": "1_year_or_more", "at": at},
+                         "programmeName": "Computer Science", "expectedGraduation": f"{year + 1}-09", "programmeLength": "1_year_or_more", "at": at},
                 # Later than shown: waits for IT either way (MEM-02).
                 requests={"expectedGraduation": {"value": f"{year + 2}-09", "at": at}},
             )
@@ -1532,9 +1535,9 @@ class ItPanelTests(unittest.TestCase):
         self.assertEqual(len(a["member"]), 1)
         member = a["member"][0]
         self.assertTrue(member["verified"])
-        self.assertEqual({k: member["m"][k] for k in ("source", "eligible", "membership_type", "university", "study_level", "expected_graduation", "programme_length", "status")},
+        self.assertEqual({k: member["m"][k] for k in ("source", "eligible", "membership_type", "university", "study_level", "programme_name", "expected_graduation", "programme_length", "status")},
                          {"source": "self_signup", "eligible": True, "membership_type": "biasa", "university": first_in_list["name"], "study_level": "master",
-                          "expected_graduation": f"{year + 1}-09-01", "programme_length": "1_year_or_more", "status": "active"})
+                          "programme_name": "Computer Science", "expected_graduation": f"{year + 1}-09-01", "programme_length": "1_year_or_more", "status": "active"})
         self.assertEqual(a["emails"], [
             {"email": "ALTERNATIVE", "kind": "alternative", "source": "member", "verified": False},
             {"email": "SIGN-IN", "kind": "campus", "source": "self_signup", "verified": True}])
@@ -1548,8 +1551,8 @@ class ItPanelTests(unittest.TestCase):
         self.assertEqual(rows("select action, count(*)::int as n from ppi.it_changes where user_id in (:'early', :'late') group by action", ids()),
                          [{"action": "approve_signup", "n": 2}])
         # The bad values of test_40a stay out after the job, too.
-        self.assertEqual(rows("select university, study_level, expected_graduation, programme_length, eligible from ppi.members where user_id = :'invalid'", ids()),
-                         [{"university": None, "study_level": None, "expected_graduation": None, "programme_length": None, "eligible": True}])
+        self.assertEqual(rows("select university, study_level, programme_name, expected_graduation, programme_length, eligible from ppi.members where user_id = :'invalid'", ids()),
+                         [{"university": None, "study_level": None, "programme_name": None, "expected_graduation": None, "programme_length": None, "eligible": True}])
 
     # ------------------------------------- the email after an approval --
     def test_40c_approval_email_for_both_roles(self) -> None:

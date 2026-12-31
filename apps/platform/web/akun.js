@@ -47,7 +47,7 @@ import {
   ACCOUNT_SCOPES_KEY, ACCOUNT_SIGNIN_KEY, COUNTIES, NOTICE_KEY, NOTICE_VERSION, PROGRAMME_LENGTHS, STATUSES,
   STATUS_KEY, STUDY_LEVELS,
   applyChanges, campusEmailOf, canSwitchSignIn, emailsOf, isCounty, isMonth, isProgrammeLength, isStudyLevel,
-  normalizeEmail, normalizeName, normalizePhone,
+  normalizeEmail, normalizeName, normalizePhone, normalizeProgrammeName,
   readChoices, readStudy, showGraduationReminder, statusOf, statusProblem, whatToAsk,
 } from './notice.js';
 import { CAMPUS_TEXTS, campusField, isUniversityEmail } from './campus.js';
@@ -73,6 +73,10 @@ const ERRORS = {
   name: 'Tulis nama lengkap Anda.',
   university: CAMPUS_TEXTS.error,
   studyLevel: 'Pilih jenjang studi Anda.',
+  // Approved by the IT lead on 2026-12-31 (#platform), like the help text of
+  // this field in akun.html.
+  programmeNameEmpty: 'Isi program studi Anda.',
+  programmeName: 'Program studi harus 2 sampai 100 karakter, tanpa link atau alamat email.',
   studentMonth: 'Pilih bulan dan tahun perkiraan lulus.',
   programmeLength: 'Pilih lama program studi Anda.',
   phone: 'Tulis nomor HP dalam format internasional, misalnya +353 87 000 0000.',
@@ -209,7 +213,8 @@ const invalidFields = new WeakMap();
 function markInvalid(field, element) {
   if (!field?.setAttribute || field.type === 'checkbox' || field.type === 'radio') return;
   field.setAttribute('aria-invalid', 'true');
-  if (element.id) field.setAttribute('aria-describedby', element.id);
+  // Next to the field's own help text, if it has one.
+  if (element.id) field.setAttribute('aria-describedby', [field.dataset.help, element.id].filter(Boolean).join(' '));
   invalidFields.set(element, field);
   field.addEventListener('input', () => clearInvalid(element), { once: true });
 }
@@ -218,7 +223,8 @@ function clearInvalid(element) {
   const field = invalidFields.get(element);
   if (!field) return;
   field.removeAttribute('aria-invalid');
-  if (field.getAttribute('aria-describedby') === element.id) field.removeAttribute('aria-describedby');
+  if (field.dataset.help) field.setAttribute('aria-describedby', field.dataset.help);
+  else field.removeAttribute('aria-describedby');
   invalidFields.delete(element);
 }
 
@@ -277,6 +283,7 @@ function fillDetails(form, prefix, { name, signInEmail, customData }) {
   showCampusNotes(form, campus);
   campusOf(form).set(display.university);
   form.elements.level.value = requests.studyLevel ?? display.studyLevel ?? '';
+  form.elements.programmename.value = display.programmeName ?? '';
   form.elements.graduation.value = requests.expectedGraduation ?? display.expectedGraduation ?? '';
   // A RadioNodeList: value '' ticks none.
   form.elements.programme.value = requests.programmeLength ?? display.programmeLength ?? '';
@@ -309,6 +316,15 @@ function readProgramme(form) {
   return { programmeLength };
 }
 
+/** The programme name ("Program studi") of a form, checked:
+ * {programmeName} or {error, field}. Required (notice v1.14, B1). */
+function readProgrammeName(form) {
+  const field = form.elements.programmename;
+  if (field.value.trim() === '') return { error: ERRORS.programmeNameEmpty, field };
+  const programmeName = normalizeProgrammeName(field.value);
+  return programmeName === null ? { error: ERRORS.programmeName, field } : { programmeName };
+}
+
 /** The name and study details of a form, checked in the order of the form:
  * {name, study} or {error, field}. `status`: "Status Anda" (B1 only), which
  * the graduation month must fit; `shownMonth`: the month before (see
@@ -329,6 +345,8 @@ function readDetails(form, { status, shownMonth } = {}) {
   }
   const studyLevel = form.elements.level.value;
   if (!isStudyLevel(studyLevel)) return { error: ERRORS.studyLevel, field: form.elements.level };
+  const named = readProgrammeName(form);
+  if (named.error) return named;
   const expectedGraduation = form.elements.graduation.value.trim();
   const problem = status === undefined
     ? (isMonth(expectedGraduation) ? null : 'studentMonth')
@@ -336,7 +354,16 @@ function readDetails(form, { status, shownMonth } = {}) {
   if (problem) return { error: ERRORS[problem], field: form.elements.graduation };
   const programme = readProgramme(form);
   if (programme.error) return programme;
-  return { name, study: { university, studyLevel, expectedGraduation, programmeLength: programme.programmeLength } };
+  return {
+    name,
+    study: {
+      university,
+      studyLevel,
+      programmeName: named.programmeName,
+      expectedGraduation,
+      programmeLength: programme.programmeLength,
+    },
+  };
 }
 
 function showVerification(scope, roles) {
@@ -684,7 +711,7 @@ async function main() {
   }
 
   const ask = whatToAsk(profile.customData);
-  const needsScreen = ask.acknowledge || ask.programme || ask.items.length > 0;
+  const needsScreen = ask.acknowledge || ask.programme || ask.programmeName || ask.items.length > 0;
   if (!needsScreen && page === B1_PATH) {
     await goToDashboard(profile);
     return;
@@ -759,11 +786,14 @@ async function main() {
     const shownMonth = readStudy(profile.customData).display.expectedGraduation;
     b1Alt.fill(shownAlternative, campus, profile.primaryEmail);
     showVerification(byId('b1'), roles);
-    // A v1.2 to v1.4 reader: only the programme length (v1.5) of the
-    // details, with the note on changes.
-    byId('b1-details').hidden = !(ask.details || ask.programme);
+    // Of the details, a v1.5 to v1.13 reader sees only the programme name
+    // (v1.14); a v1.2 to v1.4 reader also the programme length (v1.5), with
+    // the note on changes.
+    byId('b1-details').hidden = !(ask.details || ask.programme || ask.programmeName);
     for (const field of b1.querySelectorAll('[data-detail]')) field.hidden = !ask.details;
+    b1.querySelector('[data-programme-name]').hidden = !ask.programmeName;
     b1.querySelector('[data-programme]').hidden = !ask.programme;
+    b1.querySelector('[data-changes-note]').hidden = !ask.programme;
     byId('b1-alt').hidden = !ask.details;
     // Phone and county are never pre-filled (never imported); a phone
     // number given for the narrower purpose of an earlier version is asked
@@ -797,13 +827,19 @@ async function main() {
           showError(error, altError.message, b1.elements['alt-email']);
           return;
         }
-      } else if (ask.programme) {
-        const programme = readProgramme(b1);
-        if (programme.error) {
-          showError(error, programme.error, programme.field);
-          return;
+      } else {
+        // Only what is new, in the order of the form.
+        const study = {};
+        for (const [asked, read] of [[ask.programmeName, readProgrammeName], [ask.programme, readProgramme]]) {
+          if (!asked) continue;
+          const answer = read(b1);
+          if (answer.error) {
+            showError(error, answer.error, answer.field);
+            return;
+          }
+          Object.assign(study, answer);
         }
-        details = { study: { programmeLength: programme.programmeLength } };
+        if (Object.keys(study).length > 0) details = { study };
       }
       const choices = {};
       for (const key of ask.items) {
@@ -832,14 +868,14 @@ async function main() {
             campusEmail: campusEmailOf(fresh.customData, fresh.primaryEmail, isUniversityEmail) ?? undefined,
             alternativeEmail: alternative,
           } : {}),
-          ...(!ask.details && ask.programme ? { study: details.study } : {}),
+          ...(!ask.details && details.study ? { study: details.study } : {}),
         }, new Date().toISOString());
         const saved = await api.save({
           customData,
           ...(ask.details && details.name !== fresh.name ? { name: details.name } : {}),
         });
         const left = whatToAsk(saved.customData);
-        if (left.acknowledge || left.programme || left.items.length > 0) throw new Unavailable();
+        if (left.acknowledge || left.programme || left.programmeName || left.items.length > 0) throw new Unavailable();
         if (page === SETTINGS_PATH) {
           rememberNotice(saved);
           showSettings(saved);

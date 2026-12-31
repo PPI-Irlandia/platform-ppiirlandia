@@ -98,13 +98,15 @@ Seven tabs, all text from `web/labels.js`:
   adds the emails, consents and membership type at its next run. If the
   member changed something after the list was opened, the approval is refused
   and the list has to be loaded again. Each line shows Mahasiswa or Alumni
-  (from the graduation month they gave; "—" without a valid one), the date
+  (from the graduation month they gave; "—" without a valid one), the Program
+  studi they typed (notice v1.14, to compare with their proof), the date
   the account is deleted if nobody verifies it,
   and a flag for emails outside the university list (not for alumni whose
   graduation month is over: they use a personal email). Select up to 10, then
   approve as Pelajar or Alumni (with a confirmation). The result says whether
   the member's email was sent.
-- **Anggota:** search by name or email. A member's detail switches the role
+- **Anggota:** search by name or email. A member's detail shows their Program
+  studi (a change shows after the next daily job), switches the role
   (Jaringan Alumni only with the member's recorded consent) and sets the
   membership type by hand or back to automatic. Up to 10 role changes at
   once. The IT member's own account cannot be changed. The status also shows

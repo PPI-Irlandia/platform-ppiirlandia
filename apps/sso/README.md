@@ -11,8 +11,8 @@ data may be imported until the blockers below are cleared.
 
 ## Blockers before any real member data
 
-1. ~~**Lawful basis**~~: decided in the approved privacy notice (now v1.13; section 3 gained the short links in v1.7, the link pages in v1.8, Blast Mail in v1.9, Tulis Artikel in v1.10, Jastip Market in v1.11, the personal email of alumni in v1.12 and the names in Blast Mail in v1.13),
-   written into [docs/data-map.md](docs/data-map.md#lawful-basis-privacy-notice-v113-3).
+1. ~~**Lawful basis**~~: decided in the approved privacy notice (now v1.14; section 3 gained the short links in v1.7, the link pages in v1.8, Blast Mail in v1.9, Tulis Artikel in v1.10, Jastip Market in v1.11, the personal email of alumni in v1.12, the names in Blast Mail in v1.13, and Program studi with the use of the required data under ART Pasal 4 ayat (2) in v1.14),
+   written into [docs/data-map.md](docs/data-map.md#lawful-basis-privacy-notice-v114-3).
 2. ~~**Privacy notice**~~: the newest version at
    `https://sso.ppiirlandia.com/ppi/privacy`, every version at
    `/ppi/privacy/v<version>` (see [Privacy notice versions](#privacy-notice-versions)).
@@ -127,12 +127,18 @@ apps, in that order; [docs/release.md](../../docs/release.md)),
 | Address | Shows |
 | --- | --- |
 | `/ppi/privacy` | The newest version (the Logto sign-in page links here) |
-| `/ppi/privacy/v1.13`, …, `/ppi/privacy/v1.8`, `/ppi/privacy/v1.7`, `/ppi/privacy/v1.6`, `/ppi/privacy/v1.5`, `/ppi/privacy/v1.4`, `/ppi/privacy/v1.3`, `/ppi/privacy/v1.2`, `/ppi/privacy/v1.1`, `/ppi/privacy/v1.0`, … | That version exactly as published; older ones with the banner "Ini versi lama Pemberitahuan Privasi. Lihat versi terbaru" |
+| `/ppi/privacy/v1.14`, `/ppi/privacy/v1.13`, …, `/ppi/privacy/v1.8`, `/ppi/privacy/v1.7`, `/ppi/privacy/v1.6`, `/ppi/privacy/v1.5`, `/ppi/privacy/v1.4`, `/ppi/privacy/v1.3`, `/ppi/privacy/v1.2`, `/ppi/privacy/v1.1`, `/ppi/privacy/v1.0`, … | That version exactly as published; older ones with the banner "Ini versi lama Pemberitahuan Privasi. Lihat versi terbaru" |
 | Any other `/ppi/privacy/…` | 404 |
 
 The banner is added when the page is served, so published files never
 change. `render_env.sh` puts each `runtime/privacy/v<version>.html` in its own
-setting `PPI_PRIVACY_V<major>_<minor>` (32 KiB limit each).
+setting `PPI_PRIVACY_V<major>_<minor>`, compressed (gzip, then base64),
+because Cloud Run allows 32 KiB per setting and v1.13 was at 28,963 bytes
+before that. `run.js` unpacks them once at the start, with Node's own zlib, and
+refuses to start if one is damaged (Cloud Run then keeps the running version).
+A page now takes about a third of its size; `render_env.sh` stops at 30,000
+compressed bytes. `test_privacy.js` checks that every version served is its
+published file, byte for byte.
 
 Publishing a new version (after the IT lead approves the wording, MEM-01):
 
@@ -178,9 +184,13 @@ moves, change it in the same three places (the v1.13 entry of `versions.json`
 twice and the v1.13 row of "Riwayat versi" in `runtime/privacy/v1.13.html`),
 then update `page_sha256` and run `node apps/sso/tests/test_privacy.js`.
 
-The page of v1.13 is 28,963 bytes and `render_env.sh` stops at 30,000 (Cloud
-Run allows 32 KiB per setting), so the next version probably needs another
-way to deliver the page first.
+v1.14 (Program studi: a new section 3 row, one sentence in section 6 and the
+paragraph on ART Pasal 4 ayat (2) under the section 3 table) uses the same
+placeholder way: its date is **1 Januari 2027** (`2027-01-01`), the planned
+merge day. If the merge moves, change it in the same three places (the v1.14
+entry of `versions.json` twice and the v1.14 row of "Riwayat versi" in
+`runtime/privacy/v1.14.html`), then update `page_sha256` and run
+`node apps/sso/tests/test_privacy.js`.
 
 ## Tests
 

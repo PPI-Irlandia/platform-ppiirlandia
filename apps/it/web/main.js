@@ -23,7 +23,7 @@ import {
   REFUSE_CONFIRM, SYSTEM_ACTOR, TABS, TYPE_LABELS,
   actionLabel, approveConfirm, assignConfirm, assigneeHeading, bulkRoleText, clicksText, disableConfirm, enableConfirm,
   emailGroups, emailGroupText, emailLabel, failureText, fieldLabel, formatDate, formatDateTime, formatMonth, hideConfirm, levelLabel, linkLogText,
-  linkStatusText, nameOk, pageKindLabel, pageStatusText, personText, programmeLabel, reasonOk, reserveConfirm,
+  linkStatusText, nameOk, pageKindLabel, pageStatusText, personText, programmeLabel, programmeNameText, reasonOk, reserveConfirm,
   resultText, roleLabel, rolesText, selectedText, shortLink, signupStatusLabel, statusLabel, tabText, treeLogText, treePage, typeLabel,
   unhideConfirm, unreserveConfirm, valueText,
 } from './labels.js';
@@ -417,6 +417,7 @@ function renderPending() {
     h('td', {}, p.name ?? '—'),
     h('td', {}, p.email ?? '—', p.outsideList ? h('div', { class: 'flag' }, OUTSIDE_LIST) : null),
     h('td', {}, signupStatusLabel(p.status)),
+    h('td', { class: 'programme' }, p.programmeName ?? '—'),
     h('td', {}, formatDate(p.signedUpAt)),
     h('td', {}, formatDate(p.deadline)))), { select: true }));
   return body;
@@ -424,7 +425,7 @@ function renderPending() {
 
 function memberDetail(m) {
   const own = m.userId === state.me?.id;
-  const parts = [h('h3', {}, nameOf(m))];
+  const parts = [h('h3', {}, nameOf(m)), h('p', { class: 'programme' }, programmeNameText(m.programmeName))];
   if (own) {
     parts.push(h('p', { class: 'notice error' }, MESSAGES.ownAccount));
     return h('section', { class: 'detail', 'aria-label': nameOf(m) }, parts);

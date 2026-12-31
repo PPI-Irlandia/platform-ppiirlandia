@@ -30,7 +30,9 @@ no packages; `psql` for Neon.
    - study details: the member's direct changes; a later graduation, a
      different study level or a different programme length goes to
      `ppi.member_corrections` for IT
-     ([corrections.md](../../docs/corrections.md));
+     ([corrections.md](../../docs/corrections.md)). Program studi (privacy
+     notice v1.14) applies at once; a value that breaks its rule is taken out
+     of the display copy and the page asks again;
    - membership type (verified, eligible, active members without IT's
      override): `luar_biasa` once the graduation month is over, otherwise
      from the programme length the member chose (privacy notice v1.5):

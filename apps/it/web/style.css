@@ -282,6 +282,15 @@ main.container {
   background: var(--surface);
 }
 
+/* Program studi: up to 100 characters, typed by the member. */
+.programme {
+  overflow-wrap: anywhere;
+}
+
+td.programme {
+  min-width: 12rem;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
