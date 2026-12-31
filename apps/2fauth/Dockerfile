@@ -49,7 +49,7 @@ RUN echo "e1dd0c715436922435a5dbc2583bcdbebb83369dd2236b590c731838debf7fca  /bra
  && cp /brand/ppi-logo-main.svg /out/logo.svg \
  && sh /favicons.sh /brand/ppi-8bit-sky-blue.svg /out
 
-FROM docker.io/2fauth/2fauth:9.1.0@sha256:7560d3d5e7a35c2d1b7751b52ee7d10df8e53961cd5f6a1f72e2fdf41eeb57a2
+FROM docker.io/2fauth/2fauth:10.0.0@sha256:b32d2096ea02496bd90d152e2f05f57fff8a048a363589823c554a9e07b55795
 
 # Safe defaults baked into the image, so a missing deploy setting fails safe.
 # deploy/env.yaml sets the same values explicitly for production.
