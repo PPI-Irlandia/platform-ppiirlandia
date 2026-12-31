@@ -1,7 +1,7 @@
 // Every SQL statement of Blast Mail, as the Neon role ppi_blast
 // (apps/sso/sql/blast.sql: read blast.blasts and blast.recipients; change
-// anything only through the blast functions, which check the account and the
-// state again; nothing else). The role's search_path is pg_catalog, so every
+// anything, and get the member list, only through the blast functions, which
+// check the account and the state again; nothing else). The role's search_path is pg_catalog, so every
 // name carries its schema. Values always travel as parameters ($1), never
 // inside the SQL text.
 
@@ -15,6 +15,7 @@ export const SQL_ERRORS = Object.freeze({
   BL004: { status: 409, code: 'count_mismatch' },
   BL005: { status: 429, code: 'quota' },
   BL006: { status: 400, code: 'bad_request' },
+  BL007: { status: 403, code: 'forbidden' },
   // A check in the table (for example the subject) or a bad value.
   23514: { status: 400, code: 'bad_request' },
   '22P02': { status: 400, code: 'bad_request' },
@@ -96,7 +97,7 @@ export function createStore(database, { Pool = pg.Pool } = {}) {
     },
 
     /**
-     * One blast with its content. A draft comes with all its addresses; a
+     * One blast with its content. A draft comes with all its people; a
      * confirmed blast only with the addresses that failed or are uncertain
      * (so a person can decide to retry or skip them), with the error code.
      */
@@ -105,8 +106,8 @@ export function createStore(database, { Pool = pg.Pool } = {}) {
       if (!row) return null;
       const blast = { ...summary(row), content: row.content };
       if (row.status === 'draft') {
-        const { rows } = await pool.query('select address from blast.recipients where blast_id = $1 order by address', [id]);
-        blast.recipients = rows.map((r) => r.address);
+        const { rows } = await pool.query('select address, name from blast.recipients where blast_id = $1 order by address', [id]);
+        blast.recipients = rows.map((r) => ({ address: r.address, name: r.name }));
       } else {
         const { rows } = await pool.query(`select address, status, error from blast.recipients
           where blast_id = $1 and status in ('failed', 'uncertain') order by status, address limit 2000`, [id]);
@@ -121,7 +122,8 @@ export function createStore(database, { Pool = pg.Pool } = {}) {
       return row ?? null;
     },
 
-    /** blast.save_draft: { id, version }. recipients: [{ a, f }] (f: 64 hex digits). */
+    /** blast.save_draft: { id, version }. recipients: [{ a, f, n? }]
+     * (f: 64 hex digits, n: the name). */
     async saveDraft(account, id, version, { subject, template, content }, recipients) {
       const row = await one('select id, version from blast.save_draft($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)',
         [account, id, version, subject, template, JSON.stringify(content), JSON.stringify(recipients)]);
@@ -136,7 +138,8 @@ export function createStore(database, { Pool = pg.Pool } = {}) {
 
     confirm: async (account, id, version, count) => (await one('select blast.confirm($1, $2, $3, $4) as c', [account, id, version, count])).c,
 
-    /** blast.claim: { claim, addresses, quotaLeft, reason, counts }. */
+    /** blast.claim: { claim, addresses, names, quotaLeft, reason, counts };
+     * names: { address: name } of the people with one. */
     claim: async (account, id, max) => (await one('select blast.claim($1, $2, $3) as c', [account, id, max])).c,
 
     /** blast.report: the counts. results: [{ a, s, e }]. */
@@ -146,6 +149,14 @@ export function createStore(database, { Pool = pg.Pool } = {}) {
     retryFailed: async (account, id) => (await one('select blast.retry_failed($1, $2) as c', [account, id])).c,
 
     skip: async (account, id, status) => (await one('select blast.skip($1, $2, $3) as c', [account, id, status])).c,
+
+    /** blast.active_members: [{ name, email, kind }]. Writes one row to the
+     * log of the member list; the only way to member data. */
+    activeMembers: async (account) => (await pool.query('select name, email, kind from blast.active_members($1)', [account])).rows,
+
+    /** blast.stops_among: which of these fingerprints (64 hex digits) are on the stop list. */
+    stopsAmong: async (account, prints) => (await pool.query('select s.fp from blast.stops_among($1, $2::text[]) as s(fp)', [account, prints]))
+      .rows.map((r) => r.fp),
 
     /** One email of today's limit (the test email): what is left. */
     useQuota: async (account) => (await one('select blast.use_quota($1) as n', [account])).n,

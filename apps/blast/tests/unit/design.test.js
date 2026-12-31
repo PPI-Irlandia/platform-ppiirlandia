@@ -331,7 +331,7 @@ test('blocked storage: the theme still follows the device and switches for this 
 // ------------------------------------------------------ Blast Mail page --
 test('every button is a .btn with one of the guideline\'s styles', () => {
   const buttons = [...html.matchAll(/<button\b[^>]*>/g)].map((m) => m[0]);
-  assert.equal(buttons.length, 35);
+  assert.equal(buttons.length, 40);
   for (const tag of buttons) assert.match(tag, /class="btn( btn-(secondary|tertiary|danger)\b[^"]*)?"/, tag);
   for (const tag of buttons) assert.match(tag, /type="(button|submit)"/, tag);
   // Buttons the script builds: every h('button', …) names a .btn class.
@@ -347,6 +347,8 @@ test('every button is a .btn with one of the guideline\'s styles', () => {
   assert.deepEqual(toggles, ['bold', 'italic', 'bullets', 'numbers', 'quote']);
   const tools = [...html.matchAll(/<button [^>]*class="btn btn-tertiary tool"[^>]*>(.*?)<\/button>/g)];
   assert.equal(tools.length, 9);
+  // "Sisipkan nama" says what it does in words.
+  assert.match(html, /<button type="button" class="btn btn-tertiary tool tool-text" data-command="name" title="[^"]+">Sisipkan nama<\/button>/);
   for (const [tag, inner] of tools) {
     assert.match(tag, /aria-label="[^"]+" title="[^"]+"/, tag);
     assert.match(inner, /^<span class="icon icon-[a-z-]+" aria-hidden="true"><\/span>$/, tag);

@@ -17,20 +17,24 @@
 //   GET    /api/me                   name, today's limit, stop list size
 //   GET    /api/blasts               every blast (drafts, sending, finished)
 //   POST   /api/blasts               a new draft {subject, template, content, recipients}
-//   GET    /api/blasts/<id>          one blast (a draft with its addresses)
+//   GET    /api/blasts/<id>          one blast (a draft with its people)
 //   PUT    /api/blasts/<id>          saves a draft {version, ...}
 //   DELETE /api/blasts/<id>          deletes a draft {version}
 //   POST   /api/blasts/<id>/confirm  {version, count, agree}: starts sending
 //   POST   /api/blasts/<id>/batch    sends the next 10 at most
 //   POST   /api/blasts/<id>/retry    failed people wait again
 //   POST   /api/blasts/<id>/skip     {status}: failed or uncertain people are skipped
-//   POST   /api/preview              {subject, template, content, dark?}: a preview
+//   POST   /api/members              the active members to pick from (name,
+//                                    sign-in email, student or alumni); POST,
+//                                    because every call is written to the log
+//                                    of the member list
+//   POST   /api/preview              {subject, template, content, dark?, name?}: a preview
 //   POST   /api/test                 {subject, template, content}: an email to the
 //                                    account's own sign-in address
 //   GET    /api/stop                 the stop list's size
 //   POST   /api/stop                 {address, action: add | remove | check}
 //
-// No addresses, subjects or content in the logs: blast numbers, counts and
+// No names, addresses, subjects or content in the logs: blast numbers, counts and
 // error codes only (GDPR-07). The server sets no cookies.
 
 import { createServer } from 'node:http';
@@ -41,8 +45,9 @@ import { PREVIEW_CSP } from './preview.js';
 
 const PAGE_ROUTES = new Set(['/', '/callback']);
 const MAX_URL_LENGTH = 2048;
-/** A draft: up to 2000 addresses of up to 254 characters and the content. */
-const MAX_DRAFT_BODY = 1024 * 1024;
+/** A draft: up to 2000 addresses of up to 254 characters, each with a name of
+ * up to 128 characters, and the content. */
+const MAX_DRAFT_BODY = 2 * 1024 * 1024;
 const MAX_BODY = 160 * 1024;
 const BLAST_API = /^\/api\/blasts\/([^/]{1,20})(?:\/(confirm|batch|retry|skip))?$/;
 const PREVIEW_ROUTE = /^\/preview\/([^/]{1,40})$/;
@@ -76,7 +81,7 @@ export function securityHeaders(settings) {
 }
 
 /** Default logger: one JSON line on stderr, read by Cloud Logging. Never
- * a token, account ID, address, subject, content or IP address (GDPR-07). */
+ * a token, account ID, name, address, subject, content or IP address (GDPR-07). */
 export function logEvent(event, fields = {}) {
   process.stderr.write(`${JSON.stringify({ severity: 'NOTICE', event, ...fields })}\n`);
 }
@@ -178,7 +183,7 @@ export function createApp({ settings, verify, blasts, previews, files, assets = 
   function allowedMethods(path) {
     if (path === '/api/me') return ['GET', 'HEAD'];
     if (path === '/api/blasts') return ['GET', 'HEAD', 'POST'];
-    if (path === '/api/preview' || path === '/api/test') return ['POST'];
+    if (['/api/members', '/api/preview', '/api/test'].includes(path)) return ['POST'];
     if (path === '/api/stop') return ['GET', 'HEAD', 'POST'];
     const match = BLAST_API.exec(path);
     if (!match) return null;
@@ -194,6 +199,7 @@ export function createApp({ settings, verify, blasts, previews, files, assets = 
       log('draft_saved', { blast: saved.id });
       return json(req, res, 201, saved);
     }
+    if (path === '/api/members') return json(req, res, 200, await blasts.members(sub));
     if (path === '/api/preview') {
       const body = await jsonBody(req);
       const email = blasts.preview(body);

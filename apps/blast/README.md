@@ -10,7 +10,8 @@ on every request).
 pengurus ──sign in (PKCE)──> sso.ppiirlandia.com (Logto)
    │   <── access token: aud=https://platform.ppiirlandia.com/apps, scope app:blast
    │
-   ├─ writes the email (editor), pastes addresses or picks a CSV (read in the browser)
+   ├─ writes the email (editor), pastes recipients, picks a CSV (read in the browser)
+   │  or picks active members: POST /api/members ──> blast.active_members (logged)
    ├─ PUT /api/blasts/<id> ──> ppi-ie-blast ──role ppi_blast──> Neon: blast.blasts, blast.recipients
    ├─ Pratinjau / Kirim email tes (to their own sign-in address)
    ├─ types the recipient count ──> POST /confirm (the draft is locked)
@@ -50,6 +51,19 @@ pengurus ──sign in (PKCE)──> sso.ppiirlandia.com (Logto)
   ([`server/email.js`](server/email.js), [`web/blocks.js`](web/blocks.js)).
   No images, styles, scripts or tracking pixels can be added. Links must be
   `https://`, `http://` or `mailto:`.
+- **{nama} greets each person by name.** "Sisipkan nama" in the toolbar puts it
+  at the cursor; typing it works too. The server fills it in for each person
+  when it sends ([`web/nama.js`](web/nama.js)), as plain text that is escaped
+  like the rest; without a name it becomes "Sahabat PPI". Only in the body:
+  in the subject, in links and for any other `{...}` the page warns that it is
+  sent as written. The preview uses the first recipient, the test email the
+  sender. An email without {nama} is the same as before.
+- **"Pilih dari Anggota Aktif".** Pick recipients from the active members, with
+  a search, a filter (Semua, Mahasiswa, Alumni) and "Pilih semua" (everyone
+  the search and filter show). Active: verified by IT, status `active`, with a
+  role, not suspended, not on the stop list. It shows the name and sign-in
+  email only, loads when it is opened, and every opening is written down
+  (account ID and time, 1 year).
 - **No attachments.** The note under the editor tells senders to share a
   Google Drive link (shortened with Link Pendek, `s.ppiirlandia.com`).
 - **Templates:** "Template PPI" (Opsi 1, Opsi 2, Opsi 3: the official logo
@@ -71,8 +85,8 @@ pengurus ──sign in (PKCE)──> sso.ppiirlandia.com (Logto)
   functions in [`blast.sql`](../sso/sql/blast.sql) (save or delete a draft,
   confirm, claim, report, retry, skip, the daily limit, the stop list). Each
   checks the account ID it is given. It cannot read the stop list, Logto's
-  tables (except the sender's own name and email through `blast.whoami`) or
-  the member tables.
+  tables or the member tables; two functions give it the sender's own name and
+  email (`blast.whoami`) and the member list (`blast.active_members`).
 - **Sign-in** as in every PPI member app
   ([sign-in](../platform/docs/sign-in.md), `web/signin.js`). The server
   checks the token on every API call (issuer, audience, client ID =
@@ -83,23 +97,33 @@ pengurus ──sign in (PKCE)──> sso.ppiirlandia.com (Logto)
   [docs/design.md](../../docs/design.md) with email-safe fallbacks (Arial or
   Helvetica where DM Sans and Inter are missing).
 - **Logs** carry event names, blast numbers, counts and SMTP reply codes
-  only, never an address, a subject, content, an account ID, a token or an
+  only, never a name, an address, a subject, content, an account ID, a token or an
   IP address (GDPR-07). Cloud Run's request log is excluded (docs/setup.md).
-- **Kept:** addresses 30 days after the last sending, unsent drafts 30 days
-  after the last change, the rest of a sent blast 1 year (the daily clean-up
-  in [`purge-role.sql`](../sso/sql/purge-role.sql)). Privacy notice
-  [v1.9](../sso/docs/privacy-notice/v1.9.md); details in
+- **Kept:** addresses with their names 30 days after the last sending, unsent
+  drafts 30 days after the last change, the rest of a sent blast and the log of
+  the member list 1 year (the daily clean-up in
+  [`purge-role.sql`](../sso/sql/purge-role.sql)). Privacy notice
+  [v1.13](../sso/docs/privacy-notice/v1.13.md); details in
   [docs/data-map.md](docs/data-map.md).
 
 ## Rules
 
 - **Subject** 1 to 150 characters. **Content** at least one block, at most
   200 blocks and 20,000 characters.
-- **Recipients** 1 to 2000 per blast, pasted (one per line, or separated by
-  commas or semicolons) or from a CSV file (the column named "email",
-  "surel" or similar, or the first column with addresses). Read in the
-  browser; invalid lines are listed with their line number, duplicates are
-  removed (addresses are compared in lower case).
+- **Recipients** 1 to 2000 per blast, written as `Budi Santoso
+  <budi@gmail.com>` or as a plain address, separated by commas, semicolons or
+  new lines. A name with a comma or quotes goes in quotes: `"Santoso, Budi"
+  <budi@gmail.com>`. Read in the browser and checked again on the server;
+  what cannot be used is listed with its line number and the reason.
+  Duplicates are removed (addresses are compared in lower case): the first one
+  stays and takes a later one's name if it has none.
+- **CSV file**: the columns "nama" and "email" (or similar words; without a
+  header, the column with the most addresses). A file with only addresses
+  works too. "Unduh contoh CSV" gives an example.
+- **Names** at most 128 characters, without control or hidden characters
+  (`blast.name_ok` in the database has the same rule).
+- **example.com, example.org and example.net** are refused, in the browser and
+  on the server: they are nobody's address and are in the example file.
 - **Drafts** can be opened and changed by every board and IT member. Two
   people cannot overwrite each other unseen (a version number; the second
   save gets "Draf ini baru saja diubah di tempat lain").
@@ -131,10 +155,11 @@ pengurus ──sign in (PKCE)──> sso.ppiirlandia.com (Logto)
 - `GET /api/blasts`: `{blasts: [...]}`, every blast with its status, sender,
   times and totals (no addresses).
 - `POST /api/blasts` and `PUT /api/blasts/<id>` `{version?, subject,
-  template, content, recipients}` (JSON, max. 1 MB): create or save a
-  draft; `{id, version, stopped}`.
-- `GET /api/blasts/<id>`: one blast; a draft with its addresses and
-  `stopped`, a sent blast with its failed and uncertain addresses
+  template, content, recipients}` (JSON, max. 2 MB; a recipient is
+  `{address, name}` or an address): create or save a draft;
+  `{id, version, stopped}`.
+- `GET /api/blasts/<id>`: one blast; a draft with its recipients
+  (`{address, name}`) and `stopped`, a sent blast with its failed and uncertain addresses
   (`problems`) while they are kept.
 - `DELETE /api/blasts/<id>` `{version}`: deletes a draft.
 - `POST /api/blasts/<id>/confirm` `{version, count, agree: true}`: locks the
@@ -143,24 +168,29 @@ pengurus ──sign in (PKCE)──> sso.ppiirlandia.com (Logto)
   `{reason: ok | quota | done | smtp_unavailable, counts, quotaLeft, sent}`.
 - `POST /api/blasts/<id>/retry`: failed people wait again.
 - `POST /api/blasts/<id>/skip` `{status: failed | uncertain}`: skips them.
-- `POST /api/preview` `{subject, template, content, dark?}`: `{url, text}`,
-  the preview at `/preview/<random id>` for 5 minutes.
+- `POST /api/members`: `{members: [{address, name, kind}]}`, the active
+  members (`kind`: `student`, `alumni` or `null`). A POST, because every call
+  is written to the log of the member list.
+- `POST /api/preview` `{subject, template, content, dark?, name?}`:
+  `{url, text}`, the preview at `/preview/<random id>` for 5 minutes, with
+  {nama} filled in for `name` (`null`: no name).
 - `POST /api/test` `{subject, template, content}`: the test email.
 - `GET /api/stop`, `POST /api/stop` `{address, action: add | remove |
   check}`: the stop list.
 
-Errors: `400 bad_request`, `bad_content` (with `reason`), `bad_recipients`,
-`bad_address`; `401 unauthorized`; `403 forbidden` (no `app:blast`),
-`wrong_origin`, `no_account`; `404 not_found`; `409 changed`,
-`wrong_state`, `count_mismatch`, `busy`, `no_email`; `413 too_large`;
-`415 json_only`; `429 quota`; `502 smtp_refused`; `503 smtp_unavailable`,
-`not_ready` (no `BLAST_APP_ID` yet), `sign_in_unavailable`; `504
-smtp_uncertain`.
+Errors: `400 bad_request`, `bad_content` (with `reason`), `bad_recipients`
+(`reason`: `name` or `example`), `bad_address`; `401 unauthorized`; `403
+forbidden` (no `app:blast`), `wrong_origin`, `no_account`; `404 not_found`;
+`409 changed`, `wrong_state`, `count_mismatch`, `busy`, `no_email`; `413
+too_large`; `415 json_only`; `429 quota`; `502 smtp_refused`; `503
+smtp_unavailable`, `not_ready` (no `BLAST_APP_ID` yet), `sign_in_unavailable`;
+`504 smtp_uncertain`.
 
 ## Folders
 
 - `web/`: the page. `labels.js` (all words), `address.js` (reading and
-  checking addresses, shared with the server), `blocks.js` (the content
+  checking names and addresses, shared with the server), `nama.js` ({nama},
+  shared with the server), `blocks.js` (the content
   rules, shared with the server), `editor.js` (Squire to blocks),
   `signin.js`, `main.js` (built into `dist/app.js`), `index.html`,
   `style.css`, `icons/` (the toolbar's icons: unchanged `lucide-static`
@@ -219,6 +249,6 @@ sh tests/run.sh            # end-to-end, needs Docker
   never makes the service public.
 
 Related: [setup.md](docs/setup.md), [data-map.md](docs/data-map.md),
-privacy notice [v1.9](../sso/docs/privacy-notice/v1.9.md),
+privacy notice [v1.13](../sso/docs/privacy-notice/v1.13.md),
 [access rules](../platform/docs/access-rules.md),
 [email](../sso/docs/email.md) (the Brevo account).

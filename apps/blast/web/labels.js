@@ -2,8 +2,9 @@
 // lead in task #blastmail (26 Dec 2026): the app name, the note under the
 // editor about attachments, "Terkirim = diterima server pengirim…", the
 // consent tick box and "Kuota hari ini habis, lanjutkan besok". The rest were
-// approved in the pull request (26 Dec 2026); change any of them only with a
-// new approval. MESSAGES reuses the platform's approved texts
+// approved in the pull request (26 Dec 2026), and nameNote, recipientsFormat,
+// pickMembers, sampleCsv and insertName in task #blastmail (30 Dec 2026);
+// change any of them only with a new approval. MESSAGES reuses the platform's approved texts
 // (apps/platform/web/common.js) for sign-in and errors.
 
 export const TEXTS = Object.freeze({
@@ -63,15 +64,48 @@ export const TEXTS = Object.freeze({
   attachBefore: "Blast Mail tidak mendukung lampiran. Unggah file ke Google Drive, atur akses ke 'Siapa saja yang memiliki link', lalu tempel link-nya di sini. Agar lebih rapi, pendekkan dulu dengan ",
   attachLink: 'Link Pendek',
   attachAfter: '.',
+  // {nama} (task #blastmail, 30 Dec 2026).
+  insertName: 'Sisipkan nama',
+  insertNameTitle: 'Sisipkan {nama} di posisi kursor',
+  nameNote: 'Tulis {nama} untuk menyapa penerima dengan namanya, misalnya: Halo {nama}. Jika nama tidak ada, akan tertulis Sahabat PPI.',
+  tagsUnknown: (tags) => `${tags} akan terkirim seperti tertulis. Hanya {nama} yang diganti dengan nama penerima.`,
+  tagsSubject: (tags) => `${tags} di subjek akan terkirim seperti tertulis. {nama} hanya berfungsi di isi email.`,
+  tagsLinks: (tags) => `${tags} di dalam tautan akan terkirim seperti tertulis.`,
   recipients: 'Penerima',
   recipientsHelp: 'Tempel alamat email (satu per baris, atau dipisah koma), atau pilih file CSV. Paling banyak 2000 alamat. Setiap orang menerima emailnya sendiri; penerima lain tidak dapat melihat alamatnya.',
+  // Decided text (task #blastmail, 30 Dec 2026).
+  recipientsFormat: 'Format: Nama Lengkap <email>, pisahkan dengan koma. Contoh: Budi Santoso <budi@gmail.com>, Siti Aminah <siti@tcd.ie>',
+  pickMembers: 'Pilih dari Anggota Aktif',
   pickCsv: 'Pilih file CSV',
+  sampleCsv: 'Unduh contoh CSV',
+  sampleCsvFile: 'contoh-penerima.csv',
   recipientsCount: (n) => `${n} alamat siap dikirimi.`,
   duplicates: (n) => `${n} alamat ganda dihapus.`,
-  invalidTitle: (n) => `${n} baris bukan alamat email:`,
-  invalidLine: (line, text) => `Baris ${line}: ${text}`,
+  invalidTitle: (n) => `${n} penerima tidak bisa dipakai:`,
+  invalidLine: (line, text, reason) => `Baris ${line}: ${text} (${{
+    name: 'nama lebih dari 128 karakter atau berisi karakter yang tidak didukung',
+    example: 'alamat contoh, bukan alamat sungguhan',
+  }[reason] ?? 'bukan alamat email'})`,
+  invalidComma: 'Nama yang berisi koma harus diapit tanda kutip, misalnya: "Santoso, Budi".',
   invalidMore: (n) => `…dan ${n} baris lagi.`,
   tooMany: (max) => `Lebih dari ${max} alamat. Bagi daftarnya menjadi beberapa email.`,
+  // "Pilih dari Anggota Aktif".
+  pickerLoading: 'Memuat daftar anggota…',
+  pickerSearch: 'Cari nama atau email',
+  pickerKinds: 'Tampilkan',
+  pickerEveryone: 'Semua',
+  pickerStudents: 'Mahasiswa',
+  pickerAlumni: 'Alumni',
+  pickerAll: 'Pilih semua',
+  pickerList: 'Anggota aktif',
+  pickerNoName: 'Tanpa nama',
+  pickerEmpty: 'Belum ada anggota aktif yang bisa dipilih.',
+  pickerNothing: 'Tidak ada anggota yang cocok. Ubah pencarian atau pilih Semua.',
+  pickerCount: (picked, shown) => `${picked} dipilih, ${shown} ditampilkan.`,
+  pickerAdd: 'Tambahkan ke Penerima',
+  pickerClose: 'Tutup',
+  pickerPickOne: 'Pilih minimal satu anggota.',
+  pickerAdded: (added, already) => `${added} anggota ditambahkan.${already ? ` ${already} sudah ada di Penerima.` : ''}`,
   stoppedInDraft: (n) => `${n} alamat ada di daftar berhenti dan tidak akan dikirimi.`,
   save: 'Simpan draf',
   saved: 'Draf tersimpan.',

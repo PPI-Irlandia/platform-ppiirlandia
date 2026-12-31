@@ -21,6 +21,10 @@ members in through Logto's own sign-in page in headless Chrome
 (tests/e2e/screens.mjs); on a computer without Chrome that test is skipped
 (CI has one).
 
+The member list ("Pilih dari Anggota Aktif", privacy notice v1.13) reads
+ppi.members (apps/sso/sql/ppi-members.sql) with made-up members: verified,
+waiting, ended, suspended, without a role, without a name, on the stop list.
+
 The passing of time (today's limit, a batch that never reported, the 30-day
 and 1-year rules of purge-role.sql) is set here with SQL as role logto, the
 owner of the tables.
@@ -51,6 +55,7 @@ import urllib.parse
 from email import message_from_string
 from email import policy as email_policy
 from email.message import EmailMessage
+from html import escape as html_escape
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -165,6 +170,7 @@ class S:
     other_spa_id = ""
     tokens: dict[str, str] = {}
     blasts: dict[str, int] = {}
+    listed: list[dict] = []
     notes: list[str] = []
 
 
@@ -300,8 +306,8 @@ def email_body(subject: str, content: list | None = None, template: str = "annou
     return {"subject": subject, "template": template, "content": CONTENT if content is None else content}
 
 
-def draft(subject: str, recipients: list[str], user: str = "fake-board") -> dict:
-    status, body = call(user, "/api/blasts", {**email_body(subject), "recipients": recipients}, method="POST")
+def draft(subject: str, recipients: list, user: str = "fake-board", content: list | None = None) -> dict:
+    status, body = call(user, "/api/blasts", {**email_body(subject, content), "recipients": recipients}, method="POST")
     assert status == 201, (status, body)
     return body  # type: ignore[return-value]
 
@@ -579,7 +585,9 @@ class BlastTests(unittest.TestCase):
 
     def test_06_database_as_the_admin_session_sets_it_up(self) -> None:
         """apps/sso/sql/blast.sql as role logto, twice (safe to run again),
-        then the password the admin would reset in the Neon console."""
+        then the password the admin would reset in the Neon console. The
+        member tables exist already, as in production."""
+        psql((SSO_DIR / "sql" / "ppi-members.sql").read_text())
         for i in range(2):
             res = psql((SSO_DIR / "sql" / "blast.sql").read_text())
             self.assertIn("Done: the blast tables are ready", res.stdout)
@@ -592,7 +600,7 @@ class BlastTests(unittest.TestCase):
                                  "rolinherit": False, "rolreplication": False, "rolconnlimit": 3}])
         self.assertEqual(rows("select roleid::regrole::text from pg_auth_members where member = 'ppi_blast'::regrole"), [])
         self.assertEqual(rows("select table_name from information_schema.tables where table_schema = 'blast' order by 1"),
-                         [{"table_name": t} for t in ("blasts", "daily_usage", "recipients", "stop_list")])
+                         [{"table_name": t} for t in ("blasts", "daily_usage", "member_list_opens", "recipients", "stop_list")])
 
     # ------------------------------------------- first deploy, no app ID --
     def test_07_before_the_app_id_is_set_the_api_is_not_ready(self) -> None:
@@ -603,7 +611,8 @@ class BlastTests(unittest.TestCase):
         status, _, body = web("/")
         self.assertEqual(status, 200)
         self.assertIn(b'<script type="module" src="/app.js">', body)
-        for path, method in (("/api/me", "GET"), ("/api/blasts", "GET"), ("/api/blasts", "POST"), ("/api/test", "POST")):
+        for path, method in (("/api/me", "GET"), ("/api/blasts", "GET"), ("/api/blasts", "POST"), ("/api/members", "POST"),
+                             ("/api/test", "POST")):
             status, _, answer = api(None, path, method=method)
             self.assertEqual((status, answer), (503, {"error": "not_ready"}), path)
         status, _, body = web("/config.json")
@@ -639,11 +648,13 @@ class BlastTests(unittest.TestCase):
                                           ("/api/blasts", "POST", {**email_body("Fake"), "recipients": ["fake-a@example.test"]}),
                                           ("/api/test", "POST", email_body("Fake")), ("/api/stop", "GET", None),
                                           ("/api/stop", "POST", {"action": "add", "address": "fake-a@example.test"}),
+                                          ("/api/members", "POST", None),
                                           ("/api/preview", "POST", email_body("Fake"))):
                 status, _, body = api(jwt, path, payload, method=method)
                 self.assertEqual((status, body), (403, {"error": "forbidden"}), f"{role} {method} {path}")
         self.assertEqual(rows("select count(*)::int as n from blast.blasts"), [{"n": 0}])
         self.assertEqual(rows("select count(*)::int as n from blast.stop_list"), [{"n": 0}])
+        self.assertEqual(rows("select count(*)::int as n from blast.member_list_opens"), [{"n": 0}])
         self.assertEqual(mail(), [])
 
     def test_12_tokens_for_other_apps_and_no_token_are_refused(self) -> None:
@@ -659,6 +670,8 @@ class BlastTests(unittest.TestCase):
         self.assertEqual(api(None, "/api/test", email_body("Fake"), method="POST")[0], 401)
         self.assertEqual(api(None, "/api/stop", {"action": "check", "address": "fake-a@example.test"}, method="POST")[0], 401)
         self.assertEqual(api(None, "/api/blasts/1/batch", method="POST")[0], 401)
+        self.assertEqual(api(None, "/api/members", method="POST")[0], 401)
+        self.assertEqual(api(other, "/api/members", method="POST")[0], 401)
         self.assertEqual(api(None, headers={"Cookie": "token=fake"})[0], 401, "cookies are never read")
 
     def test_13_another_site_cannot_write(self) -> None:
@@ -666,6 +679,7 @@ class BlastTests(unittest.TestCase):
                                       ("/api/blasts/1", "PUT", {**email_body("Fake"), "recipients": [], "version": 1}),
                                       ("/api/blasts/1", "DELETE", {"version": 1}),
                                       ("/api/blasts/1/batch", "POST", None),
+                                      ("/api/members", "POST", None),
                                       ("/api/test", "POST", email_body("Fake")),
                                       ("/api/stop", "POST", {"action": "add", "address": "fake-a@example.test"})):
             status, _, body = api("fake-board", path, payload, method=method, headers={"Origin": "http://evil.test"})
@@ -685,19 +699,22 @@ class BlastTests(unittest.TestCase):
         self.assertEqual(sorted(got), sorted(SUMMARY_KEYS + ["content", "recipients", "stopped"]))
         self.assertEqual((got["status"], got["version"], got["subject"], got["template"], got["senderName"], got["startedAt"]),
                          ("draft", 1, "Fake draf", "announcement", None, None))
-        self.assertEqual(got["recipients"], ["fake-a@example.test", "fake-b@example.test"], "sorted by address")
+        self.assertEqual(got["recipients"], [{"address": "fake-a@example.test", "name": None},
+                                             {"address": "fake-b@example.test", "name": None}],
+                         "sorted by address")
         self.assertEqual(got["content"], CONTENT)
         self.assertEqual(got["counts"], counts(total=2, waiting=2))
 
         # The "it" role edits the same draft; the server tidies the subject
         # and the blocks (web/blocks.js).
-        changed = {"subject": "  Fake   draf  baru ", "template": "plain", "version": 1, "recipients": ["fake-c@example.test"],
+        changed = {"subject": "  Fake   draf  baru ", "template": "plain", "version": 1,
+                   "recipients": [{"address": "fake-c@example.test", "name": "Fake Cici"}],
                    "content": [{"type": "p", "content": [{"text": "Satu "}, {"text": "dua"}, {"text": ""}]}, {"type": "p", "content": []}]}
         status, body = call("fake-it", f"/api/blasts/{blast_id}", changed, method="PUT")
         self.assertEqual((status, body), (200, {"id": blast_id, "version": 2, "stopped": 0}))
         got = get_blast(blast_id)
         self.assertEqual((got["subject"], got["template"], got["recipients"], got["version"]),
-                         ("Fake draf baru", "plain", ["fake-c@example.test"], 2))
+                         ("Fake draf baru", "plain", [{"address": "fake-c@example.test", "name": "Fake Cici"}], 2))
         self.assertEqual(got["content"], [{"type": "p", "content": [{"text": "Satu dua"}]}])
 
         # Two tabs: the older version is refused (changed), nothing is lost.
@@ -712,10 +729,10 @@ class BlastTests(unittest.TestCase):
         self.assertEqual(sorted(listed[0]), SUMMARY_KEYS)
         self.assertNotIn("recipients", listed[0])
 
-        stored = rows("select b.created_by, b.updated_by, r.address, r.status, encode(r.fp, 'hex') as fp"
+        stored = rows("select b.created_by, b.updated_by, r.address, r.name, r.status, encode(r.fp, 'hex') as fp"
                       " from blast.blasts b join blast.recipients r on r.blast_id = b.id where b.id = :'b'", {"b": str(blast_id)})
         self.assertEqual(stored, [{"created_by": S.users["fake-board"], "updated_by": S.users["fake-it"],
-                                   "address": "fake-c@example.test", "status": "waiting", "fp": fp("fake-c@example.test")}])
+                                   "address": "fake-c@example.test", "name": "Fake Cici", "status": "waiting", "fp": fp("fake-c@example.test")}])
 
         status, body = call("fake-it", f"/api/blasts/{blast_id}", {"version": 2}, method="DELETE")
         self.assertEqual((status, body), (200, {"deleted": True}))
@@ -729,6 +746,14 @@ class BlastTests(unittest.TestCase):
                            [f"fake-{n}@example.test" for n in range(2001)]):
             status, body = call("fake-board", "/api/blasts", {**good, "recipients": recipients}, method="POST")
             self.assertEqual((status, body), (400, {"error": "bad_recipients"}), str(recipients)[:60])
+        # Names (privacy notice v1.13): clean text of at most 128 characters.
+        for name in ("", "x" * 129, " Fake", "Fake\nBaris", "Fake\u202eabir", "Fake\u0000", 5, ["Fake"], {"a": 1}):
+            status, body = call("fake-board", "/api/blasts", {**good, "recipients": [{"address": "fake-a@example.test", "name": name}]},
+                                method="POST")
+            self.assertEqual((status, body), (400, {"error": "bad_recipients", "reason": "name"}), repr(name)[:40])
+        for domain in ("example.com", "example.org", "example.net", "mail.example.com"):
+            status, body = call("fake-board", "/api/blasts", {**good, "recipients": [f"budi@{domain}"]}, method="POST")
+            self.assertEqual((status, body), (400, {"error": "bad_recipients", "reason": "example"}), domain)
         for change, reason in (({"subject": ""}, "subject"), ({"subject": "x" * 151}, "subject"), ({"subject": "a\u0007b"}, "subject"),
                                ({"subject": None}, "subject"), ({"template": "fancy"}, "template"), ({"content": "teks"}, "blocks"),
                                ({"content": [{"type": "script", "content": []}]}, "block"),
@@ -754,14 +779,15 @@ class BlastTests(unittest.TestCase):
         status, headers, body = api("fake-board", "/api/test", method="POST", raw=big, headers={"Content-Type": "application/json"})
         self.assertEqual((status, body), (413, {"error": "too_large"}))
         self.assertEqual(headers.get("connection"), "close")
-        huge = json.dumps({**good, "filler": "x" * 1_100_000}).encode()
+        huge = json.dumps({**good, "filler": "x" * 2_100_000}).encode()
         status, _, body = api("fake-board", "/api/blasts", method="POST", raw=huge, headers={"Content-Type": "application/json"})
         self.assertEqual((status, body), (413, {"error": "too_large"}))
         for path in ("/api/blasts/abc", "/api/blasts/0", "/api/blasts/01", "/api/blasts/99999999"):
             self.assertEqual(call("fake-board", path), (404, {"error": "not_found"}), path)
         status, body = call("fake-board", "/api/blasts/99999999", {**good, "version": 1}, method="PUT")
         self.assertEqual((status, body), (409, {"error": "wrong_state"}))
-        for path, method, allow in (("/api/test", "GET", "POST"), ("/api/preview", "PUT", "POST"), ("/api/me", "DELETE", "GET, HEAD"),
+        for path, method, allow in (("/api/test", "GET", "POST"), ("/api/preview", "PUT", "POST"), ("/api/members", "GET", "POST"),
+                                    ("/api/me", "DELETE", "GET, HEAD"),
                                     ("/api/blasts", "DELETE", "GET, HEAD, POST"), ("/api/stop", "PUT", "GET, HEAD, POST"),
                                     (f"/api/blasts/{saved['id']}/batch", "GET", "POST"),
                                     (f"/api/blasts/{saved['id']}", "POST", "GET, HEAD, PUT, DELETE")):
@@ -805,6 +831,18 @@ class BlastTests(unittest.TestCase):
         self.assertNotEqual(body2["url"], body["url"])  # type: ignore[index]
         status, body3 = call("fake-board", "/api/preview", email_body("Fake kosong", []), method="POST")
         self.assertEqual(status, 200, "an empty draft can be previewed")
+        # {nama} in the preview: the first recipient, "Sahabat PPI" without a
+        # name, and as written when the page asks for nobody.
+        greeting = [{"type": "p", "content": [{"text": "Halo {nama}, apa kabar?"}]}]
+        for change, text, html in (({"name": "Budi <b>Fake</b>"}, "Halo Budi <b>Fake</b>, apa", "Halo Budi &lt;b&gt;Fake&lt;/b&gt;, apa"),
+                                   ({"name": None}, "Halo Sahabat PPI, apa", "Halo Sahabat PPI, apa"),
+                                   ({}, "Halo {nama}, apa", "Halo {nama}, apa")):
+            status, named = call("fake-board", "/api/preview", {**email_body("Fake", greeting), **change}, method="POST")
+            self.assertEqual(status, 200, named)
+            self.assertIn(text, named["text"])  # type: ignore[index]
+            self.assertIn(html, web(named["url"])[2].decode())  # type: ignore[index]
+        status, named = call("fake-board", "/api/preview", {**email_body("Fake", greeting), "name": "x" * 129}, method="POST")
+        self.assertEqual((status, named), (400, {"error": "bad_recipients", "reason": "name"}))
         for path in ("/preview/" + "A" * 22, "/preview/" + "a" * 41, "/preview/", "/preview/x/y"):
             status, _, answer = web(path)
             self.assertEqual((status, answer), (404, b"Not found\n"), path)
@@ -849,6 +887,71 @@ class BlastTests(unittest.TestCase):
         self.assertNotIn("example", dump)
         self.assertNotIn("berhenti", dump.lower())
 
+    # ---------------------------------------- member list (notice v1.13) --
+    def test_26_the_member_list_shows_active_members_only(self) -> None:
+        """"Pilih dari Anggota Aktif": verified by IT, status active, with a
+        role, not suspended, not on the stop list; only name, sign-in email
+        and student or alumni. Every opening is written to the database with
+        the account ID and the time, nothing about the people shown."""
+        month = "now() - interval '1 month'"
+        people = [
+            # user, name, role, verified_at, status
+            ("fake-m-html", 'Budi <b>Fake</b> "Bob", Jr', "student", month, "active"),
+            ("fake-m-alumni", "Siti Fake", "alumni", month, "active"),
+            ("fake-m-pengurus", "Wati Fake", "board", month, "active"),
+            ("fake-m-tanpa-nama", None, "student", month, "active"),
+            ("fake-m-menunggu", "Menunggu Fake", None, None, "active"),
+            ("fake-m-belum-terverifikasi", "Belum Fake", "student", None, "active"),
+            ("fake-m-tanpa-peran", "Tanpa Peran Fake", None, month, "active"),
+            ("fake-m-selesai", "Selesai Fake", "student", month, "ended"),
+            ("fake-m-jaringan", "Jaringan Fake", "alumni-network", month, "alumni_network"),
+            ("fake-m-dihapus", "Dihapus Fake", "student", month, "deleting"),
+            ("fake-m-ditangguhkan", "Ditangguhkan Fake", "student", month, "active"),
+            ("fake-berhenti", "Berhenti Fake", "alumni", month, "active"),
+        ]
+        for user, name, role, verified, member_status in people:
+            profile = {"username": user.replace("-", "_") + secrets.token_hex(2), "primaryEmail": f"{user}@example.test"}
+            created = mgmt("POST", "/users", {**profile, "name": name} if name else profile)
+            S.users[user] = created["id"]  # type: ignore[index]
+            if role:
+                mgmt("POST", f"/users/{S.users[user]}/roles", {"roleIds": [S.roles[role]]})
+            psql(f"insert into ppi.members (user_id, source, verified_at, status) values (:'u', 'self_signup', {verified or 'null'}, :'s');\n",
+                 {"u": S.users[user], "s": member_status})
+        psql("update public.users set is_suspended = true where id = :'u';\n", {"u": S.users["fake-m-ditangguhkan"]})
+        # The other made-up accounts have a role but no row in ppi.members.
+
+        status, body = call("fake-board", "/api/members", method="POST")
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body, {"members": [
+            {"address": "fake-m-html@example.test", "name": 'Budi <b>Fake</b> "Bob", Jr', "kind": "student"},
+            {"address": "fake-m-alumni@example.test", "name": "Siti Fake", "kind": "alumni"},
+            {"address": "fake-m-pengurus@example.test", "name": "Wati Fake", "kind": None},
+            {"address": "fake-m-tanpa-nama@example.test", "name": None, "kind": "student"},
+        ]}, "nobody else and nothing else, by name")
+        S.listed = body["members"]  # type: ignore[index]
+        self.assertEqual(call("fake-it", "/api/members", method="POST"), (200, body))
+
+        opens = rows("select * from blast.member_list_opens order by id")
+        self.assertEqual([sorted(o) for o in opens], [["account_id", "id", "opened_at"]] * 2)
+        self.assertEqual([o["account_id"] for o in opens], [S.users["fake-board"], S.users["fake-it"]])
+        self.assertIn('"event":"member_list","members":4', logs(WEB))
+
+    def test_27_a_former_board_member_gets_no_list(self) -> None:
+        """A token lasts up to 1 hour: the database checks the role again, so
+        an account that just lost it gets nothing. An account that is deleted
+        leaves only the time in the log."""
+        created = mgmt("POST", "/users", {"username": "fake_mantan" + secrets.token_hex(2), "name": "Fake Mantan"})
+        S.users["fake-mantan"] = created["id"]  # type: ignore[index]
+        mgmt("POST", f"/users/{S.users['fake-mantan']}/roles", {"roleIds": [S.roles["board"]]})
+        jwt = member_token("fake-mantan")
+        self.assertEqual(api(jwt, "/api/members", method="POST")[0], 200)
+        mgmt("DELETE", f"/users/{S.users['fake-mantan']}/roles/{S.roles['board']}")
+        status, _, body = api(jwt, "/api/members", method="POST")
+        self.assertEqual((status, body), (403, {"error": "forbidden"}))
+        self.assertEqual(rows("select count(*)::int as n from blast.member_list_opens"), [{"n": 3}], "a refused try shows nothing")
+        mgmt("DELETE", f"/users/{S.users['fake-mantan']}")
+        self.assertEqual(rows("select account_id from blast.member_list_opens order by id desc limit 1"), [{"account_id": None}])
+
     # ------------------------------------------------------ test email --
     def test_30_the_test_email_goes_to_the_own_sign_in_email_only(self) -> None:
         reset_quota()
@@ -875,6 +978,14 @@ class BlastTests(unittest.TestCase):
         self.assertIn(PRIVACY_URL, html)
         self.assertNotIn("<script", html)
         self.assertEqual(rows("select used from blast.daily_usage"), [{"used": 1}], "the test email counts against today's limit")
+
+        # {nama} in the test email: the sender's own name.
+        clear_mail()
+        status, body = call("fake-it", "/api/test", email_body("Fake", [{"type": "p", "content": [{"text": "Halo {nama}."}]}]), method="POST")
+        self.assertEqual(status, 200, body)
+        self.assertIn("Halo Fake It.", parse(mail()[0]).get_body(("plain",)).get_content())  # type: ignore[union-attr]
+        reset_quota()
+        psql("insert into blast.daily_usage (day, used) values (blast.dublin_day(now()), 1);\n")
 
         for content in ([], [{"type": "p", "content": [{"text": "   "}]}]):
             status, body = call("fake-board", "/api/test", email_body("Fake", content), method="POST")
@@ -1072,12 +1183,62 @@ class BlastTests(unittest.TestCase):
                                               "fake-st-3@example.test": ["sent", None]})
         self.assertEqual(to_counts(mail()), {"fake-st-3@example.test": 1})
 
+    def test_39_each_person_gets_their_own_name_also_after_a_stop(self) -> None:
+        """{nama} in the body becomes the name of the person who gets the
+        email, as plain text; "Sahabat PPI" without a name; the subject and
+        links stay as written. The app stops between two batches: the names
+        come from the database with the addresses, so nobody gets another
+        person's name."""
+        reset_quota()
+        clear_mail()
+        people = [{"address": f"fake-n{n:02d}@example.test", "name": f"Fake Orang {n:02d}"} for n in range(1, 9)]
+        people += [{"address": p["address"], "name": p["name"]} for p in S.listed] + [
+            {"address": "fake-berhenti@example.test", "name": "Berhenti Fake"},
+            {"address": "zz-fake-koma@example.test", "name": "Santoso, Fake"},
+            {"address": "zz-fake-irlandia@example.test", "name": "Siobhán Ní Fake"},
+            {"address": "zz-fake-kurung@example.test", "name": "Fake {nama}"},
+        ]
+        content = [
+            {"type": "p", "content": [{"text": "Halo {na"}, {"text": "ma}", "b": True}, {"text": ", datang ke {acara}?"}]},
+            {"type": "p", "content": [{"text": "Daftar {nama}", "href": "https://example.test/daftar"}]},
+        ]
+        saved = draft("Fake untuk {nama}", people, content=content)
+        self.assertEqual(saved["stopped"], 1)
+        self.assertEqual(get_blast(saved["id"])["recipients"], sorted(people, key=lambda p: p["address"]))
+        status, body = confirm(saved["id"], saved["version"], 15)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(ok_batch(saved["id"])["sent"], 10)
+        starts = logs(WEB).count(READY)
+        docker("restart", "-t", "15", WEB)
+        wait_for(WEB, READY, since=starts)
+        rest = ok_batch(saved["id"])
+        self.assertEqual((rest["sent"], rest["counts"]), (5, {**counts(total=16, sent=15, stopped=1), "finished": True}))
+
+        messages = mail()
+        names = {p["address"]: p["name"] or "Sahabat PPI" for p in people if p["address"] != "fake-berhenti@example.test"}
+        self.assertEqual(to_counts(messages), {address: 1 for address in names})
+        for m in messages:
+            msg, name = parse(m), names[m["to"][0]]
+            text = msg.get_body(("plain",)).get_content()  # type: ignore[union-attr]
+            html = msg.get_body(("html",)).get_content()  # type: ignore[union-attr]
+            self.assertIn(f"Halo {name}, datang ke {{acara}}?", " ".join(text.split()), m["to"])
+            shown = re.sub(r"</?(?:b|strong|span)\b[^>]*>", "", html)
+            self.assertIn(f"Halo {html_escape(name)}, datang ke {{acara}}?", shown.replace("&#34;", "&quot;"), m["to"])
+            self.assertIn("Daftar {nama}", html, "the words of a link stay as written")
+            self.assertEqual(str(msg["Subject"]), "Fake untuk {nama}")
+            self.assertEqual(msg.get_all("To"), m["to"], "the address only, no name")
+            for other in set(names.values()) - {name, "Sahabat PPI"}:
+                self.assertNotIn(other, text, f"{m['to']}: another person's name")
+        self.assertNotIn("name", get_blast(saved["id"]))
+        S.blasts["names"] = saved["id"]
+
     # -------------------------------------------- retention (purge-role.sql) --
     def test_40_addresses_go_after_30_days_and_blasts_after_a_year(self) -> None:
         """The daily clean-up (apps/sso/sql/purge-role.sql, privacy notice
-        v1.9 section 6): addresses 30 days after the last sending, unsent
-        drafts 30 days after the last change, blasts after 1 year, the daily
-        counts after 30 days. The stop list stays."""
+        v1.13 section 6): addresses with their names 30 days after the last
+        sending, unsent drafts 30 days after the last change, blasts after 1
+        year, the daily counts after 30 days, the log of the member list after 1 year. The
+        stop list stays."""
         purge = (SSO_DIR / "sql" / "purge-role.sql").read_text()
         if "blast." not in purge:
             self.skipTest("purge-role.sql has no Blast Mail rules yet")
@@ -1088,8 +1249,13 @@ class BlastTests(unittest.TestCase):
              "update blast.blasts set started_at = now() - interval '32 days', last_sent_at = now() - interval '31 days' where id = :'m';\n"
              "update blast.blasts set created_at = now() - interval '367 days', started_at = now() - interval '366 days',"
              " last_sent_at = now() - interval '366 days' where id = :'y';\n"
-             "insert into blast.daily_usage (day, used) values (current_date - 40, 5);\n",
+             "insert into blast.daily_usage (day, used) values (current_date - 40, 5);\n"
+             "insert into blast.member_list_opens (account_id, opened_at) values (null, now() - interval '366 days'),"
+             " (null, now() - interval '364 days');\n"
+             "update blast.blasts set started_at = now() - interval '32 days', last_sent_at = now() - interval '31 days'"
+             f" where id = {int(S.blasts['names'])};\n",
              {"d": str(old_draft), "m": str(month), "y": str(year)})
+        self.assertEqual(rows("select count(*)::int as n from blast.recipients where name = 'Santoso, Fake'"), [{"n": 1}])
         stop_before = rows("select encode(fp, 'hex') as fp from blast.stop_list order by 1")
         res = psql(purge)
         self.assertIn("Done: logto_purge can run ppi.purge_expired() and nothing else.", res.stdout)
@@ -1108,7 +1274,11 @@ class BlastTests(unittest.TestCase):
         self.assertEqual(got["counts"], counts(total=24, sent=23, stopped=1), "the totals stay")
         self.assertEqual(rows("select count(*)::int as n from blast.recipients where blast_id = :'f'", {"f": str(fresh)}), [{"n": 4}])
         self.assertIsNone(get_blast(fresh)["addressesDeletedAt"])
-        self.assertEqual(get_blast(new_draft)["recipients"], ["fake-baru@example.test"])
+        self.assertEqual(get_blast(new_draft)["recipients"], [{"address": "fake-baru@example.test", "name": None}])
+        self.assertEqual(rows("select count(*)::int as n from blast.recipients where name is not null"), [{"n": 0}],
+                         "names go with their addresses")
+        self.assertEqual(rows("select count(*)::int as n, bool_and(opened_at > now() - interval '1 year') as fresh"
+                              " from blast.member_list_opens"), [{"n": 4, "fresh": True}], "the log of the member list: 1 year")
         self.assertEqual(rows("select count(*)::int as n from blast.daily_usage where day < current_date - 30"), [{"n": 0}])
         self.assertEqual(rows("select encode(fp, 'hex') as fp from blast.stop_list order by 1"), stop_before, "the stop list stays")
         self.assertEqual(batch(month), (409, {"error": "wrong_state"}))
@@ -1129,10 +1299,19 @@ class BlastTests(unittest.TestCase):
             "delete from blast.stop_list;",
             "select * from blast.daily_usage;",
             "update blast.daily_usage set used = 0;",
+            "select * from blast.member_list_opens;",
+            "insert into blast.member_list_opens (account_id) values (null);",
+            "delete from blast.member_list_opens;",
             "select blast.recount(1);",
             "select blast.lock_quota();",
             "select blast.check_account('x');",
             "select id from public.users limit 1;",
+            "select name, primary_email from public.users limit 1;",
+            "select * from public.users_roles limit 1;",
+            "select * from ppi.members limit 1;",
+            "select user_id from ppi.members limit 1;",
+            "select * from ppi.member_emails limit 1;",
+            "select * from ppi.member_consents limit 1;",
             "select * from public.oidc_model_instances limit 1;",
             "select * from public.passcodes limit 1;",
             "select * from public.applications limit 1;",
@@ -1144,6 +1323,7 @@ class BlastTests(unittest.TestCase):
         for sql in refused:
             res = psql(sql, user="ppi_blast", check=False)
             self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn("permission denied", res.stderr, sql)
         self.assertNotEqual(psql("select count(*) from blast.blasts;\n", user="ppi_blast").stdout.strip(), "")
         self.assertEqual(rows("select count(*)::int as n from blast.stop_list"), [{"n": 1}])
         self.assertEqual(rows("select count(*)::int as n from blast.blasts where subject = 'Diubah'"), [{"n": 0}])
@@ -1162,6 +1342,17 @@ class BlastTests(unittest.TestCase):
         self.assertEqual(statuses(S.blasts["stale"])["fake-st-2@example.test"], ["sending", None])
         res = psql("\\set VERBOSITY verbose\nselect blast.stop_add(:'u', '\\x00'::bytea);\n", board, user="ppi_blast", check=False)
         self.assertIn("BL006", res.stderr, "a fingerprint is 32 bytes")
+        for sql, code in (("select blast.stops_among(:'u', array['abc']);", "BL006"),
+                          ("select blast.stops_among('fakenoaccount1', array[]::text[]);", "BL003"),
+                          ("select * from blast.active_members('fakenoaccount1');", "BL003"),
+                          ("select * from blast.active_members(null);", "BL003")):
+            res = psql(f"\\set VERBOSITY verbose\n{sql}\n", board, user="ppi_blast", check=False)
+            self.assertNotEqual(res.returncode, 0, sql)
+            self.assertIn(code, res.stderr, sql)
+        student = {"u": S.users["fake-student"]}
+        res = psql("\\set VERBOSITY verbose\nselect * from blast.active_members(:'u');\n", student, user="ppi_blast", check=False)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("BL007", res.stderr, "the database refuses a member without app:blast too")
 
     # ------------------------------------------------ design (docs/design.md) --
     def test_65_design_files_and_headers(self) -> None:
@@ -1252,6 +1443,17 @@ class BlastTests(unittest.TestCase):
             "})()"
         )
         open_compose = f"{by_id('new-blast')}.click()"
+        # Not a recipient ("Santoso" without quotes, an example address), and
+        # {...} that will be sent as written.
+        warn = (
+            "(() => {"
+            f" const s = {by_id('subject')}; s.value = 'Fake {{nama}}'; s.dispatchEvent(new Event('input', {{ bubbles: true }}));"
+            f" const e = {by_id('editor')}; e.innerHTML = '<p>Halo {{nama}}, ini {{acara}}.</p>';"
+            " e.dispatchEvent(new Event('input', { bubbles: true }));"
+            f" const r = {by_id('recipients')}; r.value = 'Santoso, Fake <fake-x@example.test>, siti@example.com';"
+            " r.dispatchEvent(new Event('input', { bubbles: true }));"
+            "})()"
+        )
         open_shown = ("[...document.querySelectorAll('#blasts li')].find((li) => li.querySelector('.blast-subject').textContent"
                       " === 'Fake desain terkirim').querySelector('button').click()")
 
@@ -1272,6 +1474,11 @@ class BlastTests(unittest.TestCase):
                            after=f"{compose} && !{by_id('compose-error')}.hidden"),
                     screen("compose-recipients", "/", home, action=f"({open_compose}, {fill})",
                            after=f"{compose} && !!document.querySelector('#recipients-result .invalid')"),
+                    screen("compose-warnings", "/", home, action=f"({open_compose}, {warn})",
+                           after=f"{compose} && !{by_id('tag-warning')}.hidden"
+                                 " && document.querySelectorAll('#recipients-result .invalid li').length === 2"),
+                    screen("compose-picker", "/", home, action=f"({open_compose}, {by_id('pick-members')}.click())",
+                           after=f"{compose} && !{by_id('picker-body')}.hidden && {by_id('picker-list')}.children.length === 4"),
                     screen("compose-preview", "/", home, action=f"({open_compose}, {fill}, {by_id('show-preview')}.click())",
                            after=f"!{by_id('preview')}.hidden && {by_id('preview-text')}.textContent.includes('BERHENTI')"),
                     screen("confirm", "/", home, action=f"({open_compose}, {fill}, {by_id('go-confirm')}.click())",
@@ -1397,7 +1604,7 @@ class BlastTests(unittest.TestCase):
     def test_72_runs_as_non_root_with_read_only_code(self) -> None:
         self.assertNotEqual(docker("exec", WEB, "id", "-u").stdout.strip(), "0")
         for path in ("/app/server/index.js", "/app/server/mailer.js", "/app/dist/app.js", "/app/web/index.html", "/app/web/address.js",
-                     "/app/web/blocks.js", "/app/package.json", "/app/node_modules", "/assets/brand/ppi-8bit-teal.svg",
+                     "/app/web/blocks.js", "/app/web/nama.js", "/app/package.json", "/app/node_modules", "/assets/brand/ppi-8bit-teal.svg",
                      "/assets/brand/ppi-logo-main.svg", "/assets/brand/ppi-logo-main-email.png", "/assets/ui/ppi.css",
                      "/assets/ui/theme.js", "/assets/ui/fonts/inter-400.woff2", "/assets/ui/icons/moon.svg"):
             self.assertNotEqual(docker("exec", WEB, "test", "-w", path, check=False).returncode, 0, path)
@@ -1410,13 +1617,14 @@ class BlastTests(unittest.TestCase):
         text = logs(WEB)
         for user_id in S.users.values():
             self.assertNotIn(user_id, text)
-        for value in ("example.test", "@", "fake-", "Fake", "refuse550", "silent", "Isi palsu", "alert(1)", "[TES]"):
+        for value in ("example.test", "@", "fake-", "Fake", "refuse550", "silent", "Isi palsu", "alert(1)", "[TES]", "Halo",
+                      "Santoso", "Sahabat", "{nama}"):
             self.assertNotIn(value, text)
         self.assertNotIn("eyJ", text)  # no JWT
         for secret in (S.app_db_password, S.smtp_key, S.stop_key, S.smtp_login):
             self.assertNotIn(secret, text)
         for event in ("draft_saved", "draft_deleted", "refused", "test_email", "blast_confirmed", "batch", "stop_added", "stop_removed",
-                      "token_rejected"):
+                      "member_list", "token_rejected"):
             self.assertIn(f'"event":"{event}"', text)
         self.assertNotIn('"event":"server_error"', text)
         # The fake relay's own output: nothing but its start line.

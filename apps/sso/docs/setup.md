@@ -474,6 +474,19 @@ database. Then:
    log. Secret Manager is then at 6 of 6, the last free one; never add a
    7th.
 
+**Names and the member list (notice v1.13).** No new role, secret or service:
+two of the files again, because `blast.recipients` gets the names,
+`blast.member_list_opens` is new, and the daily clean-up deletes that log after
+1 year. Run after the Reviewer's PASS and before the merge, from the reviewed
+commit, as `logto` with `psql`, NOT in the Neon console, in this order. The
+live code works with the old and the new tables; the backup already gets its
+rights on the new table (`backup-role.sql` is not needed again):
+
+```sh
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/blast.sql
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/purge-role.sql
+```
+
 ### 8h. Tulis Artikel (notice v1.10)
 
 Tulis Artikel's tables and their role, then the service `ppi-ie-artikel`:

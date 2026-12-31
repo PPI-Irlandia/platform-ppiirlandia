@@ -52,6 +52,16 @@ export const ACCOUNTS = Object.freeze({
   fakeit00001: { name: 'Tim IT Contoh', email: null },
 });
 
+/** Made-up active members (blast.active_members): one without a name, one with
+ * HTML, one with a comma, one with only the role it. */
+export const MEMBERS = Object.freeze([
+  { name: 'Ani Contoh', email: 'Ani@Example.test', kind: 'student' },
+  { name: 'Budi <b>Contoh</b>', email: 'budi@example.test', kind: 'alumni' },
+  { name: 'Contoh, Citra', email: 'citra@example.test', kind: 'alumni' },
+  { name: null, email: 'dewi@example.test', kind: 'student' },
+  { name: 'Eka Contoh', email: 'eka@example.test', kind: null },
+]);
+
 /** Good email content, as the editor sends it. */
 export const EMAIL = Object.freeze({
   subject: 'Undangan Contoh',
@@ -66,12 +76,14 @@ const refused = (code) => Object.assign(new Error(`fake ${code}`), { code });
  * of apps/sso/sql/blast.sql: versions, states, the stop list, today's limit
  * of 200, claims and reports. tests/db checks the real SQL.
  */
-export function fakeStore({ limit = 200, accounts = ACCOUNTS } = {}) {
+export function fakeStore({ limit = 200, accounts = ACCOUNTS, members = MEMBERS } = {}) {
   const blasts = new Map();
   const stopList = new Set();
   let used = 0;
   let nextId = 1;
   const calls = [];
+  /** The log of the member list: account IDs. */
+  const opens = [];
 
   const check = (account) => {
     if (!accounts[account]) throw refused('BL003');
@@ -99,6 +111,7 @@ export function fakeStore({ limit = 200, accounts = ACCOUNTS } = {}) {
 
   const store = {
     calls,
+    opens,
     blasts,
     stopList,
     get used() { return used; },
@@ -115,7 +128,7 @@ export function fakeStore({ limit = 200, accounts = ACCOUNTS } = {}) {
       const b = blasts.get(id);
       if (!b) return null;
       const blast = { ...summary(b), content: structuredClone(b.content) };
-      if (b.status === 'draft') blast.recipients = b.recipients.map((r) => r.a).sort();
+      if (b.status === 'draft') blast.recipients = b.recipients.map((r) => ({ address: r.a, name: r.name })).sort((x, y) => (x.address < y.address ? -1 : 1));
       else blast.problems = b.recipients.filter((r) => ['failed', 'uncertain'].includes(r.status)).map((r) => ({ address: r.a, status: r.status, error: r.error }));
       return blast;
     },
@@ -126,7 +139,7 @@ export function fakeStore({ limit = 200, accounts = ACCOUNTS } = {}) {
     async saveDraft(account, id, version, { subject, template, content }, recipients) {
       check(account);
       calls.push(['saveDraft', account, id, version, recipients]);
-      if (recipients.some((r) => !/^[0-9a-f]{64}$/.test(r.f))) throw refused('BL006');
+      if (recipients.some((r) => !/^[0-9a-f]{64}$/.test(r.f) || r.n === '' || r.n === null)) throw refused('BL006');
       let b;
       if (id === null) {
         b = { id: nextId++, status: 'draft', version: 1, createdAt: new Date().toISOString(), senderName: null, startedAt: null, lastSentAt: null, finishedAt: null };
@@ -138,7 +151,7 @@ export function fakeStore({ limit = 200, accounts = ACCOUNTS } = {}) {
         b.version += 1;
       }
       Object.assign(b, { subject, template, content: structuredClone(content), updatedAt: new Date().toISOString() });
-      b.recipients = recipients.map((r) => ({ a: r.a, f: r.f, status: 'waiting', error: null, claim: null }));
+      b.recipients = recipients.map((r) => ({ a: r.a, f: r.f, name: r.n ?? null, status: 'waiting', error: null, claim: null }));
       recount(b);
       return { id: b.id, version: b.version };
     },
@@ -179,6 +192,7 @@ export function fakeStore({ limit = 200, accounts = ACCOUNTS } = {}) {
       return {
         claim,
         addresses: waiting.slice(0, n).map((r) => r.a),
+        names: Object.fromEntries(waiting.slice(0, n).filter((r) => r.name !== null).map((r) => [r.a, r.name])),
         quotaLeft: left - n,
         reason: n > 0 ? 'ok' : waiting.length > 0 ? 'quota' : 'done',
         counts: recount(b),
@@ -214,6 +228,15 @@ export function fakeStore({ limit = 200, accounts = ACCOUNTS } = {}) {
       const b = sending(id);
       for (const r of b.recipients) if (r.status === status) r.status = 'skipped';
       return recount(b);
+    },
+    async activeMembers(account) {
+      check(account);
+      opens.push(account);
+      return structuredClone([...members]);
+    },
+    async stopsAmong(account, prints) {
+      check(account);
+      return prints.filter((f) => stopList.has(f));
     },
     async useQuota(account) {
       check(account);

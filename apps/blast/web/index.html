@@ -90,21 +90,56 @@
                   </span><span class="tool-group">
                   <button type="button" class="btn btn-tertiary tool" data-command="undo" aria-label="Urungkan" title="Urungkan (Ctrl+Z)"><span class="icon icon-undo" aria-hidden="true"></span></button>
                   <button type="button" class="btn btn-tertiary tool" data-command="redo" aria-label="Ulangi" title="Ulangi (Ctrl+Y)"><span class="icon icon-redo" aria-hidden="true"></span></button>
+                  </span><span class="tool-group">
+                  <button type="button" class="btn btn-tertiary tool tool-text" data-command="name" title="Sisipkan {nama} di posisi kursor">Sisipkan nama</button>
                   </span>
                 </div>
               </div>
-              <div id="editor" class="editor" role="textbox" aria-multiline="true" aria-labelledby="content-label" aria-describedby="attach-note"></div>
+              <div id="editor" class="editor" role="textbox" aria-multiline="true" aria-labelledby="content-label" aria-describedby="attach-note name-note"></div>
             </div>
             <p id="attach-note" class="help attach-note">Blast Mail tidak mendukung lampiran. Unggah file ke Google Drive, atur akses ke 'Siapa saja yang memiliki link', lalu tempel link-nya di sini. Agar lebih rapi, pendekkan dulu dengan <a href="https://s.ppiirlandia.com" target="_blank" rel="noopener noreferrer">Link Pendek</a>.</p>
+            <p id="name-note" class="help attach-note">Tulis {nama} untuk menyapa penerima dengan namanya, misalnya: Halo {nama}. Jika nama tidak ada, akan tertulis Sahabat PPI.</p>
+            <p id="tag-warning" class="alert alert-warning" role="status" hidden><span class="icon icon-warning" aria-hidden="true"></span><span class="alert-body"></span></p>
           </div>
 
           <div class="field">
             <label for="recipients">Penerima</label>
             <p id="recipients-help" class="help">Tempel alamat email (satu per baris, atau dipisah koma), atau pilih file CSV. Paling banyak 2000 alamat. Setiap orang menerima emailnya sendiri; penerima lain tidak dapat melihat alamatnya.</p>
-            <textarea id="recipients" class="input textarea" rows="6" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="recipients-help recipients-result"></textarea>
+            <p id="recipients-format" class="help">Format: Nama Lengkap &lt;email&gt;, pisahkan dengan koma. Contoh: Budi Santoso &lt;budi@gmail.com&gt;, Siti Aminah &lt;siti@tcd.ie&gt;</p>
+            <textarea id="recipients" class="input textarea" rows="6" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="recipients-help recipients-format recipients-result"></textarea>
             <div class="actions">
-              <label class="btn btn-secondary file-button" for="csv">Pilih file CSV</label>
-              <input id="csv" class="visually-hidden" type="file" accept=".csv,text/csv,text/plain">
+              <button id="pick-members" type="button" class="btn btn-secondary" aria-expanded="false" aria-controls="picker">Pilih dari Anggota Aktif</button>
+              <div class="actions">
+                <input id="csv" class="visually-hidden" type="file" accept=".csv,text/csv,text/plain">
+                <label class="btn btn-secondary file-button" for="csv">Pilih file CSV</label>
+                <button id="csv-sample" type="button" class="btn btn-tertiary">Unduh contoh CSV</button>
+              </div>
+            </div>
+            <!-- "Pilih dari Anggota Aktif": filled when it is opened, emptied
+                 when it is closed (main.js). -->
+            <div id="picker" class="picker" role="group" aria-labelledby="pick-members" hidden>
+              <p id="picker-loading" role="status">Memuat daftar anggota…</p>
+              <p id="picker-error" class="alert alert-danger" role="alert" hidden><span class="icon icon-danger" aria-hidden="true"></span><span class="alert-body"></span></p>
+              <div id="picker-body" class="picker-body" hidden>
+                <div class="field">
+                  <label for="picker-search">Cari nama atau email</label>
+                  <input id="picker-search" class="input" type="search" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false">
+                </div>
+                <fieldset class="choices picker-kinds">
+                  <legend class="visually-hidden">Tampilkan</legend>
+                  <div class="choice"><input id="kind-all" type="radio" name="picker-kind" value="" checked><label for="kind-all">Semua</label></div>
+                  <div class="choice"><input id="kind-student" type="radio" name="picker-kind" value="student"><label for="kind-student">Mahasiswa</label></div>
+                  <div class="choice"><input id="kind-alumni" type="radio" name="picker-kind" value="alumni"><label for="kind-alumni">Alumni</label></div>
+                </fieldset>
+                <div class="choice picker-all"><input id="picker-all" type="checkbox" aria-controls="picker-list"><label for="picker-all">Pilih semua</label></div>
+                <ul id="picker-list" class="picker-list" aria-label="Anggota aktif"></ul>
+                <p id="picker-none" class="help" hidden></p>
+                <p id="picker-count" class="help" role="status"></p>
+              </div>
+              <div class="actions">
+                <button id="picker-add" type="button" class="btn" hidden>Tambahkan ke Penerima</button>
+                <button id="picker-close" type="button" class="btn btn-secondary">Tutup</button>
+              </div>
             </div>
             <div id="recipients-result" class="recipients-result" role="status"></div>
           </div>
@@ -200,6 +235,7 @@
         <p id="confirm-summary"></p>
         <p id="confirm-stopped" hidden></p>
         <p id="confirm-quota"></p>
+        <p id="confirm-tags" class="alert alert-warning" hidden><span class="icon icon-warning" aria-hidden="true"></span><span class="alert-body"></span></p>
         <div class="check"><input id="agree" type="checkbox"><label for="agree">Semua penerima adalah anggota, alumni, atau kontak yang setuju menerima email PPI</label></div>
         <div class="field">
           <label id="count-label" for="confirm-count"></label>

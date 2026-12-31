@@ -30,14 +30,16 @@
 --     old tree handles whose 90 days are over (tree.names, once tree.sql
 --     made it; privacy notice v1.8 section 6).
 --   - Blast Mail (schema blast, once blast.sql made it; privacy notice v1.9
---     section 6), counted with "other":
---       recipient addresses 30 days after a blast's last sending (or its
---       start, if nothing was sent): the totals stay on the blast, which
---       is marked finished (nothing left to send) and addresses deleted;
+--     and v1.13 section 6), counted with "other":
+--       recipient addresses, with their names, 30 days after a blast's
+--       last sending (or its start, if nothing was sent): the totals stay
+--       on the blast, which is marked finished (nothing left to send) and
+--       addresses deleted;
 --       unsent drafts and their recipients 30 days after the last change;
 --       blasts (subject, content, sender, times, totals) 1 year after
 --       their start;
---       the daily counts after 30 days.
+--       the daily counts after 30 days;
+--       who opened the member list (account ID and time) after 1 year.
 --     The stop list (keyed fingerprints, never addresses) is kept: it is
 --     how a person who replied BERHENTI stays off every later list.
 --   - Tulis Artikel (schema artikel, once artikel.sql made it; privacy
@@ -163,7 +165,9 @@ begin
     other_deleted := other_deleted + n;
   end if;
 
-  -- Blast Mail (apps/sso/sql/blast.sql, privacy notice v1.9 section 6).
+  -- Blast Mail (apps/sso/sql/blast.sql, privacy notice v1.9 and v1.13
+  -- section 6). A recipient's name is in the row of their address, so it is
+  -- deleted with it.
   if to_regclass('blast.blasts') is not null then
     -- Blasts first: their recipients go with them (on delete cascade).
     delete from blast.blasts
@@ -191,6 +195,13 @@ begin
     delete from blast.daily_usage where day < current_date - 30;
     get diagnostics n = row_count;
     other_deleted := other_deleted + n;
+
+    -- Who opened the member list (tables made before v1.13 have no log yet).
+    if to_regclass('blast.member_list_opens') is not null then
+      delete from blast.member_list_opens where opened_at < now() - interval '1 year';
+      get diagnostics n = row_count;
+      other_deleted := other_deleted + n;
+    end if;
   end if;
 
   -- Tulis Artikel (apps/sso/sql/artikel.sql, privacy notice v1.10 section 6).
@@ -206,7 +217,7 @@ end;
 $$;
 
 comment on function ppi.purge_expired() is
-  'PPI Irlandia: deletes webhook call logs (TriggerHook.*) at every run, other logs > 30 days, email codes > 1 day, sessions expired > 1 day, related sign-in records, old tree handles after their 90 days, Blast Mail addresses and unsent drafts > 30 days, blasts > 1 year, article drafts > 12 months, rejected articles and replaced versions > 90 days, unused article photos > 7 days, jastip drafts after their receive date, jastip contacts > 30 days and details > 6 months after handover. apps/sso/sql/purge-role.sql';
+  'PPI Irlandia: deletes webhook call logs (TriggerHook.*) at every run, other logs > 30 days, email codes > 1 day, sessions expired > 1 day, related sign-in records, old tree handles after their 90 days, Blast Mail addresses (with their names) and unsent drafts > 30 days, blasts and the log of the member list > 1 year, article drafts > 12 months, rejected articles and replaced versions > 90 days, unused article photos > 7 days, jastip drafts after their receive date, jastip contacts > 30 days and details > 6 months after handover. apps/sso/sql/purge-role.sql';
 
 revoke all on function ppi.purge_expired() from public;
 grant usage on schema ppi to logto_purge;

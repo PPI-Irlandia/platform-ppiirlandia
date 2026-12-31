@@ -53,9 +53,9 @@ COPY --chmod=0444 package.json ./
 COPY --from=build --chmod=0555 /build/node_modules ./node_modules
 COPY --from=build --chmod=0555 /build/dist ./dist
 COPY --chmod=0555 server ./server
-# web/address.js and web/blocks.js: the server checks addresses and content
+# web/address.js, web/blocks.js and web/nama.js: the server checks addresses and content
 # with the editor's own rules.
-COPY --chmod=0555 web/index.html web/style.css web/address.js web/blocks.js ./web/
+COPY --chmod=0555 web/index.html web/style.css web/address.js web/blocks.js web/nama.js ./web/
 # The editor toolbar's icons (Lucide, ISC licence).
 COPY --chmod=0444 web/icons/*.svg web/icons/LICENSE-lucide.txt ./web/icons/
 # The favicon, the 10 logo colours (loading animation), the official logo

@@ -6,8 +6,11 @@
 // into view. Every API call carries a fresh access token; the server checks
 // app:blast (the roles board and it only) on each one.
 //
-// The page reads the recipient list (pasted text or a CSV file) here, in the
-// browser (address.js), and sends the server only clean, unique addresses.
+// The page reads the recipient list (typed or pasted text, or a CSV file)
+// here, in the browser (address.js), and sends the server only clean, unique
+// addresses, each with its name if it has one. "Pilih dari Anggota Aktif" asks
+// the server for the active members when it is opened (the server writes down
+// who did) and forgets them when it is closed.
 // The editor (Squire) turns what is typed into blocks (editor.js); the
 // server builds the email from the blocks, never from HTML.
 //
@@ -31,10 +34,11 @@
 import LogtoClient from '@logto/browser';
 import Squire from 'squire-rte';
 
-import { MAX_RECIPIENTS, parseRecipients } from './address.js';
+import { MAX_RECIPIENTS, SAMPLE_CSV, formatRecipient, parseRecipients } from './address.js';
 import { ContentError, checkBlocks, checkHref, checkSubject } from './blocks.js';
 import { fromBlocks, sanitizeToFragment, switchHeading, toBlocks } from './editor.js';
 import { ERRORS, MESSAGES, TEXTS, errorText, formatTime } from './labels.js';
+import { NAME_TAG, leftoverTags } from './nama.js';
 import { clientConfig, createSignIn, sessionEnded, signInUnavailable } from './signin.js';
 
 const SCOPE = 'app:blast';
@@ -291,6 +295,8 @@ let parsed = { valid: [], invalid: [], duplicates: 0, tooMany: false };
 let stoppedInDraft = 0;
 let dirty = false;
 let savedCount = 0;
+/** After "Tambahkan ke Penerima": what was added, until the list changes. */
+let pickedNote = '';
 
 const template = () => document.querySelector('input[name="template"]:checked')?.value ?? 'announcement';
 
@@ -300,7 +306,10 @@ function setUpEditor() {
     sanitizeToDOMFragment: (html) => sanitizeToFragment(html, document),
     didError: () => {},
   });
-  editor.addEventListener('input', () => { dirty = true; });
+  editor.addEventListener('input', () => {
+    dirty = true;
+    checkTagsSoon();
+  });
   editor.addEventListener('pathChange', updateToolbar);
   byId('toolbar').addEventListener('click', (event) => {
     const button = event.target.closest('button[data-command]');
@@ -361,11 +370,30 @@ function runCommand(command) {
     case 'unlink': editor.removeLink(); break;
     case 'undo': editor.undo(); break;
     case 'redo': editor.redo(); break;
+    case 'name': editor.insertPlainText(NAME_TAG); break;
     default: return;
   }
   dirty = true;
   editor.focus();
   updateToolbar();
+  checkTagsSoon();
+}
+
+/** The warning about {...} that is not filled in: other words than {nama},
+ * or in the subject or a link. '' without any. */
+function tagWarning() {
+  const left = leftoverTags(byId('subject').value, toBlocks(byId('editor')));
+  return [
+    left.unknown.length ? TEXTS.tagsUnknown(left.unknown.join(', ')) : '',
+    left.subject.length ? TEXTS.tagsSubject(left.subject.join(', ')) : '',
+    left.links.length ? TEXTS.tagsLinks(left.links.join(', ')) : '',
+  ].filter(Boolean).join(' ');
+}
+
+let tagTimer;
+function checkTagsSoon() {
+  clearTimeout(tagTimer);
+  tagTimer = setTimeout(() => say('tag-warning', tagWarning(), 'warning'), 400);
 }
 
 let linkRange = null;
@@ -393,6 +421,7 @@ function setUpLinkDialog() {
     if (linkRange) editor.setSelection(linkRange);
     editor.makeLink(href);
     dirty = true;
+    checkTagsSoon();
     editor.focus();
   });
   byId('link-cancel').addEventListener('click', () => {
@@ -409,6 +438,7 @@ function renderRecipients() {
   } else if (parsed.valid.length) {
     parts.push(h('p', {}, TEXTS.recipientsCount(parsed.valid.length)));
   }
+  if (pickedNote) parts.push(h('p', { class: 'help' }, pickedNote));
   if (parsed.duplicates) parts.push(h('p', { class: 'help' }, TEXTS.duplicates(parsed.duplicates)));
   if (stoppedInDraft) parts.push(h('p', { class: 'help' }, TEXTS.stoppedInDraft(stoppedInDraft)));
   if (parsed.invalid.length) {
@@ -417,8 +447,10 @@ function renderRecipients() {
       h('span', { class: 'icon icon-warning', 'aria-hidden': 'true' }),
       h('div', {},
         h('p', {}, TEXTS.invalidTitle(parsed.invalid.length)),
-        h('ul', { class: 'invalid-list' }, ...shown.map((row) => h('li', {}, TEXTS.invalidLine(row.line, row.text)))),
-        parsed.invalid.length > shown.length ? h('p', {}, TEXTS.invalidMore(parsed.invalid.length - shown.length)) : null)));
+        h('ul', { class: 'invalid-list' }, ...shown.map((row) => h('li', {}, TEXTS.invalidLine(row.line, row.text, row.reason)))),
+        parsed.invalid.length > shown.length ? h('p', {}, TEXTS.invalidMore(parsed.invalid.length - shown.length)) : null,
+        // "Santoso, Budi <budi@...>" without quotes: "Santoso" is left over.
+        parsed.invalid.some((row) => row.reason === 'address' && !row.text.includes('@')) ? h('p', {}, TEXTS.invalidComma) : null)));
   }
   result.replaceChildren(...parts);
 }
@@ -433,6 +465,7 @@ function setUpRecipients() {
   let timer;
   byId('recipients').addEventListener('input', () => {
     dirty = true;
+    pickedNote = '';
     clearTimeout(timer);
     timer = setTimeout(() => readRecipients(), 300);
   });
@@ -448,9 +481,177 @@ function setUpRecipients() {
     const text = await file.text();
     parsed = parseRecipients(text, { csv: true });
     // The text box shows the clean list, which is what is saved.
-    byId('recipients').value = parsed.valid.join('\n');
+    byId('recipients').value = parsed.valid.map(formatRecipient).join('\n');
     dirty = true;
+    pickedNote = '';
     renderRecipients();
+  });
+  byId('csv-sample').addEventListener('click', () => {
+    const url = URL.createObjectURL(new Blob([SAMPLE_CSV], { type: 'text/csv' }));
+    h('a', { href: url, download: TEXTS.sampleCsvFile }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  });
+}
+
+// ---------------------------------------- "Pilih dari Anggota Aktif" ----
+/** The open list: { people: [{ address, name, kind, find, row, box }], picked: Set
+ * of addresses }, or null when closed. Only in memory, never stored. */
+let picker = null;
+
+/** For the search: lower case, without accents. */
+const plainText = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+const shownPeople = () => picker.people.filter((p) => !p.row.hidden);
+
+function closePicker() {
+  picker = null;
+  byId('picker').hidden = true;
+  byId('picker-list').replaceChildren();
+  byId('picker-search').value = '';
+  byId('pick-members').setAttribute('aria-expanded', 'false');
+}
+
+/** "Pilih semua", the count and the list's one tab stop, after any change. */
+function renderPicker() {
+  const shown = shownPeople();
+  const picked = shown.filter((p) => picker.picked.has(p.address)).length;
+  const all = byId('picker-all');
+  all.checked = shown.length > 0 && picked === shown.length;
+  all.indeterminate = picked > 0 && picked < shown.length;
+  all.disabled = shown.length === 0;
+  byId('picker-list').hidden = shown.length === 0;
+  byId('picker-none').textContent = picker.people.length ? TEXTS.pickerNothing : TEXTS.pickerEmpty;
+  byId('picker-none').hidden = shown.length > 0;
+  byId('picker-count').textContent = TEXTS.pickerCount(picker.picked.size, shown.length);
+  if (!shown.some((p) => p.box.tabIndex === 0)) {
+    for (const p of picker.people) p.box.tabIndex = p === shown[0] ? 0 : -1;
+  }
+}
+
+function filterPicker() {
+  const words = plainText(byId('picker-search').value).split(/\s+/).filter(Boolean);
+  const kind = document.querySelector('input[name="picker-kind"]:checked')?.value ?? '';
+  for (const p of picker.people) {
+    p.row.hidden = !((kind === '' || p.kind === kind) && words.every((word) => p.find.includes(word)));
+    if (p.row.hidden) p.box.tabIndex = -1;
+  }
+  renderPicker();
+}
+
+function pickerPerson({ address, name, kind }) {
+  const box = h('input', { type: 'checkbox', value: address, tabindex: '-1' });
+  const row = h('li', {}, h('label', { class: 'picker-row' }, box,
+    h('span', { class: 'picker-person' }, h('span', {}, name ?? TEXTS.pickerNoName), h('span', { class: 'picker-email' }, address))));
+  return { address, name, kind, box, row, find: plainText(`${name ?? ''} ${address}`) };
+}
+
+async function openPicker() {
+  const mine = { people: [], picked: new Set() };
+  picker = mine;
+  byId('pick-members').setAttribute('aria-expanded', 'true');
+  byId('kind-all').checked = true;
+  say('picker-error', '');
+  byId('picker-body').hidden = true;
+  byId('picker-add').hidden = true;
+  byId('picker-loading').hidden = false;
+  byId('picker').hidden = false;
+  try {
+    const { members } = await call('/api/members', { method: 'POST' });
+    // Closed (or opened again) while it was loading: forget the answer.
+    if (picker !== mine) return;
+    picker.people = members.map(pickerPerson);
+    byId('picker-list').replaceChildren(...picker.people.map((p) => p.row));
+    byId('picker-body').hidden = false;
+    byId('picker-add').hidden = members.length === 0;
+    renderPicker();
+    byId('picker-search').focus();
+  } catch (error) {
+    if (picker !== mine) return;
+    if (!(error instanceof ApiError)) throw error;
+    say('picker-error', errorText(error.body), 'danger');
+  } finally {
+    if (picker === mine) byId('picker-loading').hidden = true;
+  }
+}
+
+/** The picked people go behind what is already in the field Penerima. */
+function addPicked() {
+  if (picker.picked.size === 0) {
+    say('picker-error', TEXTS.pickerPickOne, 'danger');
+    return;
+  }
+  readRecipients();
+  const field = byId('recipients');
+  // Someone already there without a name gets the name (parseRecipients).
+  const there = new Map(parsed.valid.map((r) => [r.address, r.name]));
+  const picked = picker.people.filter((p) => picker.picked.has(p.address));
+  const added = picked.filter((p) => !there.has(p.address));
+  const named = picked.filter((p) => p.name && there.get(p.address) === null);
+  const before = field.value.replace(/[\s,;]+$/, '');
+  // A field with one person per line stays so; else commas.
+  const glue = before.includes('\n') ? '\n' : ', ';
+  field.value = [before, ...[...added, ...named].map(formatRecipient)].filter(Boolean).join(glue);
+  dirty = true;
+  pickedNote = TEXTS.pickerAdded(added.length, picked.length - added.length);
+  if (named.length) {
+    parsed = parseRecipients(field.value);
+    // Clean again: the two entries of one person become one.
+    if (parsed.invalid.length === 0 && !parsed.tooMany) field.value = parsed.valid.map(formatRecipient).join(glue);
+  }
+  closePicker();
+  readRecipients();
+  byId('pick-members').focus();
+}
+
+function setUpPicker() {
+  const button = byId('pick-members');
+  const close = () => {
+    closePicker();
+    button.focus();
+  };
+  button.addEventListener('click', () => {
+    if (picker) closePicker();
+    else openPicker().catch(stopQuietly);
+  });
+  byId('picker-close').addEventListener('click', close);
+  byId('picker-add').addEventListener('click', addPicked);
+  byId('picker-search').addEventListener('input', filterPicker);
+  document.querySelectorAll('input[name="picker-kind"]').forEach((el) => el.addEventListener('change', filterPicker));
+  // "Pilih semua": everyone in the current search and filter.
+  byId('picker-all').addEventListener('change', (event) => {
+    for (const p of shownPeople()) {
+      p.box.checked = event.target.checked;
+      if (p.box.checked) picker.picked.add(p.address);
+      else picker.picked.delete(p.address);
+    }
+    say('picker-error', '');
+    renderPicker();
+  });
+  byId('picker-list').addEventListener('change', ({ target }) => {
+    if (target.checked) picker.picked.add(target.value);
+    else picker.picked.delete(target.value);
+    say('picker-error', '');
+    renderPicker();
+  });
+  // A long list is one tab stop; the arrow keys move inside it.
+  byId('picker-list').addEventListener('keydown', (event) => {
+    const boxes = shownPeople().map((p) => p.box);
+    const at = boxes.indexOf(document.activeElement);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: boxes.length - 1 }[event.key];
+    if (at < 0 || to === undefined) return;
+    event.preventDefault();
+    const next = boxes[Math.min(Math.max(to, 0), boxes.length - 1)];
+    boxes[at].tabIndex = -1;
+    next.tabIndex = 0;
+    next.focus();
+  });
+  byId('picker').addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close();
+    }
+    // Enter in a box or the search would save the draft (the form's button).
+    if (event.key === 'Enter' && event.target instanceof HTMLInputElement) event.preventDefault();
   });
 }
 
@@ -462,11 +663,14 @@ function openCompose(blast) {
   const box = document.createElement('div');
   box.append(fromBlocks(blast?.content ?? [], document));
   editor.setHTML(box.innerHTML);
-  byId('recipients').value = (blast?.recipients ?? []).join('\n');
+  byId('recipients').value = (blast?.recipients ?? []).map(formatRecipient).join('\n');
   parsed = parseRecipients(byId('recipients').value);
   savedCount = parsed.valid.length;
   stoppedInDraft = blast?.stopped ?? 0;
+  pickedNote = '';
+  closePicker();
   renderRecipients();
+  say('tag-warning', tagWarning(), 'warning');
   say('compose-error', '');
   say('compose-status', '');
   byId('preview').hidden = true;
@@ -522,14 +726,20 @@ async function composeAction(button, work) {
 
 async function showPreview() {
   const email = emailInForm();
-  const answer = await call('/api/preview', { method: 'POST', body: { ...email, dark: byId('preview-dark').checked } });
+  // {nama} as the first person in the list will read it.
+  readRecipients();
+  const name = parsed.valid[0]?.name ?? null;
+  const answer = await call('/api/preview', { method: 'POST', body: { ...email, name, dark: byId('preview-dark').checked } });
   byId('preview-frame').src = answer.url;
   byId('preview-text').textContent = answer.text;
   byId('preview').hidden = false;
 }
 
 function setUpCompose() {
-  byId('subject').addEventListener('input', () => { dirty = true; });
+  byId('subject').addEventListener('input', () => {
+    dirty = true;
+    checkTagsSoon();
+  });
   document.querySelectorAll('input[name="template"]').forEach((el) => el.addEventListener('change', () => { dirty = true; }));
   byId('compose-form').addEventListener('submit', (event) => {
     event.preventDefault();
@@ -598,6 +808,7 @@ function openConfirm(subject) {
   byId('confirm-stopped').textContent = TEXTS.confirmStopped(stoppedInDraft);
   byId('confirm-stopped').hidden = stoppedInDraft === 0;
   byId('confirm-quota').textContent = TEXTS.confirmQuota(quotaLeft(), confirmCount);
+  say('confirm-tags', tagWarning(), 'warning');
   byId('count-label').textContent = TEXTS.typeCount(confirmCount);
   byId('confirm-count').value = '';
   byId('agree').checked = false;
@@ -825,6 +1036,7 @@ function setUp() {
   setUpEditor();
   setUpLinkDialog();
   setUpRecipients();
+  setUpPicker();
   setUpCompose();
   setUpConfirm();
   setUpProgress();
@@ -835,6 +1047,7 @@ function setUp() {
     if (!byId('compose').hidden && dirty && !window.confirm(`${TEXTS.unsaved} ${TEXTS.allBlasts}?`)) return;
     paused = true;
     dirty = false;
+    closePicker();
     busy(button, showHome);
   }));
   window.addEventListener('beforeunload', (event) => {

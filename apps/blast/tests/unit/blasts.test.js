@@ -6,13 +6,13 @@ import test from 'node:test';
 
 import { BATCH_SIZE, BlastError, checkId, createBlasts, DAILY_LIMIT, fingerprint, sqlError } from '../../server/blasts.js';
 import { SQL_ERRORS } from '../../server/store.js';
-import { EMAIL, fakeMailer, fakeStore, SETTINGS, STOP_KEY } from './fakes.js';
+import { EMAIL, fakeMailer, fakeStore, MEMBERS, SETTINGS, STOP_KEY } from './fakes.js';
 
 const BOARD = 'fakeboard01';
 const IT = 'fakeit00001';
 
-function setup({ decide, limit } = {}) {
-  const store = fakeStore({ limit });
+function setup({ decide, limit, members } = {}) {
+  const store = fakeStore({ limit, members });
   const mailer = fakeMailer(decide);
   const logged = [];
   const blasts = createBlasts({ store, mailer, stopKey: STOP_KEY, publicUrl: SETTINGS.publicUrl, errors: SQL_ERRORS, log: (event, fields) => logged.push({ event, ...fields }) });
@@ -76,7 +76,7 @@ test('get: a draft says how many of its people are on the stop list now', async 
   await blasts.stop(BOARD, { action: 'add', address: 'B@Example.test' });
   const draft = await blasts.get(BOARD, 1);
   assert.equal(draft.stopped, 1);
-  assert.deepEqual(draft.recipients, ['a@example.test', 'b@example.test']);
+  assert.deepEqual(draft.recipients, [{ address: 'a@example.test', name: null }, { address: 'b@example.test', name: null }]);
   await refused(blasts.get(BOARD, 99), 404, 'not_found');
 });
 
@@ -257,4 +257,85 @@ test('remove: a draft with its version; me: name, limit, stop list', async () =>
   assert.deepEqual(await blasts.list(), []);
   assert.deepEqual(await blasts.me(BOARD), { name: 'Pengurus Contoh', hasEmail: true, quota: { day: '2026-12-26', used: 0, limit: 200 }, stopCount: 0 });
   assert.equal((await blasts.me(IT)).hasEmail, false);
+});
+
+/** The text of a message handed to the mailer (its plain part, decoded). */
+function plainPart(raw) {
+  const [, encoding, body] = /Content-Type: text\/plain[^]*?Content-Transfer-Encoding: (\S+)\r?\n[^]*?\r?\n\r?\n([^]*?)\r?\n--/i.exec(raw);
+  if (encoding === 'base64') return Buffer.from(body, 'base64').toString('utf8');
+  if (encoding !== 'quoted-printable') return body;
+  return Buffer.from(body.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/g, (_, x) => String.fromCharCode(parseInt(x, 16))), 'latin1').toString('utf8');
+}
+const HELLO = { ...EMAIL, subject: 'Undangan {nama}', content: [{ type: 'p', content: [{ text: 'Halo {nama}, selamat datang.' }] }] };
+
+test('save: names go with their address; wrong names and example addresses are refused', async () => {
+  const { blasts, store } = setup();
+  await blasts.save(BOARD, null, { ...EMAIL, recipients: [{ address: 'a@contoh.test', name: 'Contoh, Ani' }, { address: 'b@contoh.test', name: null }, 'c@contoh.test'] });
+  const stored = store.calls.find((c) => c[0] === 'saveDraft')[4];
+  assert.deepEqual(stored.map((r) => [r.a, r.n]), [['a@contoh.test', 'Contoh, Ani'], ['b@contoh.test', undefined], ['c@contoh.test', undefined]]);
+  for (const name of ['', ' Ani', 'x'.repeat(129), 'a\nb', 'a\u202eb', 42, {}, ['Ani'], 'ani@contoh.test']) {
+    await refused(blasts.save(BOARD, null, { ...EMAIL, recipients: [{ address: 'a@contoh.test', name }] }), 400, 'bad_recipients');
+  }
+  for (const address of ['a@example.com', 'a@example.org', 'a@example.net', 'a@x.example.com']) {
+    await refused(blasts.save(BOARD, null, { ...EMAIL, recipients: [{ address, name: 'Ani' }] }), 400, 'bad_recipients');
+    await refused(blasts.save(BOARD, null, { ...EMAIL, recipients: [address] }), 400, 'bad_recipients');
+  }
+});
+
+test('{nama}: every person reads their own name, also after a stop and with the limit in between', async () => {
+  const { blasts, mailer, store, logged } = setup();
+  store.used = 195;
+  const list = people(12).map((address, i) => ({ address, name: i === 3 ? null : i === 4 ? '<b>Tebal</b> & {nama}' : `Orang ${i}` }));
+  await blasts.save(BOARD, null, { ...HELLO, recipients: list });
+  await blasts.confirm(BOARD, 1, { version: 1, count: 12, agree: true });
+  assert.equal((await blasts.batch(BOARD, 1)).sent, 5);
+  assert.equal((await blasts.batch(BOARD, 1)).reason, 'quota');
+  store.used = 0;
+  // The next day, another person presses "Lanjutkan".
+  while (!(await blasts.batch(IT, 1)).counts.finished) { /* the next batch */ }
+  assert.deepEqual(mailer.sent.map((m) => m.to), list.map((r) => r.address), 'each person once');
+  mailer.sent.forEach(({ to, raw }, i) => {
+    assert.ok(plainPart(raw).includes(`Halo ${list[i].name ?? 'Sahabat PPI'}, selamat datang.`), to);
+    assert.match(raw, /^Subject: Undangan \{nama\}$/m, 'not in the subject');
+    assert.match(raw, new RegExp(`^To: ${to.replace('.', '\\.')}$`, 'm'), 'the address only');
+    for (const other of list) if (other.name && other !== list[i]) assert.ok(!plainPart(raw).includes(`Halo ${other.name},`), 'nobody else\'s name');
+  });
+  assert.ok(!mailer.sent[4].raw.includes('<b>Tebal</b> &'.replace('&', '&amp;')), 'the name is text, not HTML');
+  assert.ok(!/Orang \d|Tebal/.test(JSON.stringify(logged)), 'no names in the logs');
+});
+
+test('the test email: {nama} is the sender\'s own name', async () => {
+  const { blasts, mailer } = setup();
+  await blasts.test(BOARD, HELLO);
+  assert.ok(plainPart(mailer.sent[0].raw).includes('Halo Pengurus Contoh, selamat datang.'));
+});
+
+test('preview: the first person\'s name, "Sahabat PPI" without one, {nama} itself for a sent email', () => {
+  const { blasts } = setup();
+  assert.ok(blasts.preview({ ...HELLO, name: 'Ani <i>Contoh</i>' }).html.includes('Halo Ani &lt;i&gt;Contoh&lt;/i&gt;, selamat'));
+  assert.ok(blasts.preview({ ...HELLO, name: null }).text.includes('Halo Sahabat PPI, selamat'));
+  assert.ok(blasts.preview(HELLO).text.includes('Halo {nama}, selamat'));
+  assert.throws(() => blasts.preview({ ...HELLO, name: 'x'.repeat(129) }), /bad_recipients/);
+});
+
+test('members: name, address and kind; not who is on the stop list; the open is written down', async () => {
+  const { blasts, store, logged } = setup({ members: [...MEMBERS, { name: 'Contoh', email: 'x@example.com', kind: null }, { name: 'Rusak', email: 'bukan alamat', kind: null }, { name: 'a\u202eb', email: 'fajar@example.test', kind: 'student' }] });
+  await blasts.stop(IT, { action: 'add', address: 'BUDI@example.test' });
+  logged.length = 0;
+  assert.deepEqual(await blasts.members(BOARD), { members: [
+    { address: 'ani@example.test', name: 'Ani Contoh', kind: 'student' },
+    { address: 'citra@example.test', name: 'Contoh, Citra', kind: 'alumni' },
+    { address: 'dewi@example.test', name: null, kind: 'student' },
+    { address: 'eka@example.test', name: 'Eka Contoh', kind: null },
+    { address: 'fajar@example.test', name: null, kind: 'student' },
+  ] });
+  assert.deepEqual(store.opens, [BOARD]);
+  assert.deepEqual(logged, [{ event: 'member_list', members: 5 }], 'a number, no names, addresses or account');
+  await refused(blasts.members('stranger01'), 403, 'no_account');
+});
+
+test('members: an account that is not board or IT is refused by the database too (BL007)', async () => {
+  const { blasts, store } = setup();
+  store.activeMembers = async () => { throw Object.assign(new Error('x'), { code: 'BL007' }); };
+  await refused(blasts.members(BOARD), 403, 'forbidden');
 });
