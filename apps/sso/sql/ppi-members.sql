@@ -60,6 +60,7 @@ create table if not exists ppi.members (
   membership_type text check (membership_type in ('biasa', 'luar_biasa')),
   university text check (char_length(university) between 1 and 200),
   study_level text check (study_level in ('foundation', 'bachelor', 'master', 'phd', 'other')),
+  -- programme_name (Program studi, privacy notice v1.14) is added below.
   expected_graduation date check (extract(day from expected_graduation) = 1),
   -- Lama program studi (privacy notice v1.5), the member's choice: a
   -- category, never months.
@@ -159,6 +160,18 @@ alter table ppi.members drop column if exists programme_start, drop column if ex
 alter table ppi.member_corrections drop constraint if exists member_corrections_field_check;
 alter table ppi.member_corrections add constraint member_corrections_field_check
   check (field in ('university', 'study_level', 'expected_graduation', 'programme_length', 'campus_email'));
+
+-- Program studi (privacy notice v1.14): free text the member typed. Empty
+-- until they do (also after an import). The account page, the IT panel and
+-- the lifecycle job check it first (normalizeProgrammeName in
+-- apps/platform/web/notice.js); this check is never stricter than theirs, or
+-- one name would stop the whole daily job. \m: start of a word.
+alter table ppi.members add column if not exists programme_name text check (
+  char_length(programme_name) between 2 and 100
+  and programme_name = btrim(programme_name)
+  and programme_name !~ '  |[\u0001-\u001f\u007f-\u009f]|@|://'
+  and programme_name !~* '\mwww\.'
+);
 
 -- Databases made before privacy notice v1.12: the kind personal (alumni who
 -- signed up with a personal email). Rows stay as they are.

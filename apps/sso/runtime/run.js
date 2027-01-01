@@ -34,6 +34,7 @@ const http = require('node:http');
 const { createHash } = require('node:crypto');
 const querystring = require('node:querystring');
 const { spawn } = require('node:child_process');
+const { gunzipSync } = require('node:zlib');
 
 const LOGTO_DIR = '/etc/logto';
 const LOGTO_PORT = 3001;
@@ -141,10 +142,24 @@ const stop = (signal) => {
 // ---------------------------------------------------------------- front
 
 // Privacy notice versions (guardrail MEM-01). render_env.sh puts each
-// runtime/privacy/v<major>.<minor>.html in PPI_PRIVACY_V<major>_<minor>.
+// runtime/privacy/v<major>.<minor>.html in PPI_PRIVACY_V<major>_<minor>, as
+// base64 of the page compressed with gzip (a page can be larger than one
+// Cloud Run setting). gzip's own checksum shows a damaged value. A page that
+// cannot be read stops the start: the new Cloud Run revision then never
+// serves, and the one before stays, with the right notice.
 // /ppi/privacy shows the newest version; /ppi/privacy/v<version> shows that
 // version as published. Older versions get a banner at serve time, so the
 // published files never change.
+const PAGE_LIMIT = 262144; // bytes, unpacked
+const unpackPage = (name, value) => {
+  try {
+    const text = value.trim();
+    if (text.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(text)) throw new Error('not base64');
+    return gunzipSync(Buffer.from(text, 'base64'), { maxOutputLength: PAGE_LIMIT }).toString('utf8');
+  } catch {
+    throw new Error(`${name} is not a readable page`);
+  }
+};
 const PRIVACY_PATH = '/ppi/privacy';
 const PRIVACY_BANNER =
   '<p role="note" style="margin:0;padding:0.75rem 1rem;background:#fff8e1;border-bottom:2px solid #c8102e;'
@@ -155,7 +170,7 @@ const privacyVersionsFrom = (env) => {
   const versions = new Map();
   for (const [name, value] of Object.entries(env)) {
     const m = /^PPI_PRIVACY_V([1-9]\d*)_(0|[1-9]\d*)$/.exec(name);
-    if (m && value) versions.set(`${m[1]}.${m[2]}`, value);
+    if (m && value) versions.set(`${m[1]}.${m[2]}`, unpackPage(name, value));
   }
   return versions;
 };
@@ -189,7 +204,12 @@ const privacyPages = (env) => {
   return pages;
 };
 
-const privacy = privacyPages(process.env);
+let privacy;
+try {
+  privacy = privacyPages(process.env);
+} catch (error) {
+  fail(error.message);
+}
 
 // The PPI logo (assets/brand/ppi-8bit-sky-blue.svg at the repo root), which
 // render_env.sh puts in PPI_BRAND_LOGO. The sign-in page's logo and favicon

@@ -449,10 +449,10 @@ async function setUp() {
   const customData = applyChanges({}, {
     acknowledge: true,
     choices: { phone: { given: false }, county: { given: false } },
-    study: { university: 'Fake University Dublin', studyLevel: 'master', expectedGraduation: '2027-09', programmeLength: '1_year_or_more' },
+    study: { university: 'Fake University Dublin', studyLevel: 'master', programmeName: 'Computer Science', expectedGraduation: '2027-09', programmeLength: '1_year_or_more' },
   }, '2026-12-20T10:00:00.000Z');
   const ask = whatToAsk(customData);
-  assert.ok(!ask.acknowledge && !ask.programme && ask.items.length === 0, 'the made-up answers leave nothing to ask');
+  assert.ok(!ask.acknowledge && !ask.programme && !ask.programmeName && ask.items.length === 0, 'the made-up answers leave nothing to ask');
   S.completeData = customData;
   for (const [key, name, roles, authenticator] of [
     ['studentA', 'Fake Mahasiswa A', ['student'], false],

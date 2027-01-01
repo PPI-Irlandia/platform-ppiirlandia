@@ -96,5 +96,12 @@
     "placeholders": { "[tanggal berlaku]": "31 Desember 2026" },
     "notice_sha256": "56d36f253e9c2b00775fc3de0a4187c1b8b1d96482deaa59b635ac8dbfa61c7a",
     "page_sha256": "c6ccd53e934c4685205a9e653e2c413fb426ce92c6427b8efe2236b406deb070"
+  },
+  {
+    "version": "1.14",
+    "effective": "2027-01-01",
+    "placeholders": { "[tanggal berlaku]": "1 Januari 2027" },
+    "notice_sha256": "a8290ec0783c14feabf1987dc376149a1e3ef4e59cb37b3753b223df5d44683a",
+    "page_sha256": "4d769c9b5a0667258370516a87ecd1d40f46f1f49e8be1ea0103a8373e9f5708"
   }
 ]

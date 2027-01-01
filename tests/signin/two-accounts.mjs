@@ -86,6 +86,7 @@ export async function twoAccounts(t, { sso, platform, appIds, newPerson, signIn,
     set('fullname', 'Fake Mahasiswa Kedua');
     set('university', 'Dublin Business School');
     set('level', 'master');
+    set('programmename', 'Computer Science');
     set('graduation', ${js(`${new Date().getUTCFullYear() + 1}-09`)});
     form.querySelector('input[name="programme"][value="1_year_or_more"]').click();
     form.elements.acknowledge.click();

@@ -51,6 +51,10 @@ const E164 = /^\+[1-9][0-9]{7,14}$/;
 const VERSION = /^[0-9]{1,2}\.[0-9]{1,2}$/;
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+// "Program studi": the same two lines and function in
+// apps/platform/web/notice.js (explained there) and apps/it/server/signup-data.js.
+const NAME_REFUSED = /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u;
+const NAME_LINK = /@|:\/\/|\bhttps?:|\bwww\.|(?:^|[^a-z0-9])(?:t\.me|x\.com)\/|[a-z0-9-]{2,}\.(?:com|net|org|edu|gov|info|io|ie|id|eu|uk|co|me|ly|app|dev|xyz|link|site|online)(?![a-z0-9])/i;
 /** ppi.member_emails keeps addresses up to 128 characters. */
 const STORED_EMAIL_MAX = 128;
 
@@ -68,6 +72,15 @@ export function isMonth(value, today) {
   if (!m) return false;
   const y = Number(m[1]);
   return y >= today.getUTCFullYear() - 30 && y <= today.getUTCFullYear() + 10;
+}
+
+/** Programme name ("Program studi"): trimmed, spaces collapsed, 2 to 100
+ * characters, no control characters, link or email address. Else null. */
+export function normalizeProgrammeName(input) {
+  if (typeof input !== 'string' || NAME_REFUSED.test(input.trim())) return null;
+  const name = input.trim().replace(/\s+/g, ' ');
+  const { length } = [...name];
+  return length >= 2 && length <= 100 && !NAME_LINK.test(name) ? name : null;
 }
 
 /** A device time from customData as ISO 8601 UTC, or null. */
@@ -99,7 +112,7 @@ export function readMemberData(customData, { officialNames, today }) {
   const data = isObject(customData) ? customData : {};
   const out = {
     consents: {}, phone: null, county: null, alternative: null,
-    display: { university: null, studyLevel: null, expectedGraduation: null, programmeLength: null }, displayAt: 0,
+    display: { university: null, studyLevel: null, programmeName: null, expectedGraduation: null, programmeLength: null }, displayAt: 0,
     requests: {}, unknownKeys: Object.keys(data).filter((k) => !KEYS.includes(k)).length, invalid: 0,
   };
   const bad = () => (out.invalid += 1);
@@ -145,6 +158,11 @@ export function readMemberData(customData, { officialNames, today }) {
       }
       if (d.studyLevel !== undefined) {
         if (LEVELS.includes(d.studyLevel)) out.display.studyLevel = d.studyLevel;
+        else bad();
+      }
+      if (d.programmeName !== undefined) {
+        const name = normalizeProgrammeName(d.programmeName);
+        if (name !== null && name === d.programmeName) out.display.programmeName = name;
         else bad();
       }
       if (d.expectedGraduation !== undefined) {
@@ -340,7 +358,7 @@ export function plan({ users, neon, institutions, today, now }) {
     // The ppi.members row, and verification (IT gave a role).
     const row = m ? { ...m } : {
       user_id: u.id, source: 'self_signup', verified: hasRole, eligible: false, membership_type: null,
-      university: null, study_level: null, expected_graduation: null, programme_length: null,
+      university: null, study_level: null, programme_name: null, expected_graduation: null, programme_length: null,
       status: 'active', status_override: false, ireland_due: true,
     };
     if (!m) {
@@ -436,7 +454,7 @@ export function plan({ users, neon, institutions, today, now }) {
     // graduation, a different study level or a different programme length
     // waits for IT (MEM-02). The page's split is checked again here (SEC-03).
     const official = {
-      university: row.university, study_level: row.study_level,
+      university: row.university, study_level: row.study_level, programme_name: row.programme_name ?? null,
       expected_graduation: row.expected_graduation, programme_length: row.programme_length ?? null,
     };
     const change = {};
@@ -459,6 +477,9 @@ export function plan({ users, neon, institutions, today, now }) {
     };
 
     if (cd.display.university && cd.display.university !== official.university) set('university', cd.display.university);
+
+    // Program studi (privacy notice v1.14): never waits for IT.
+    if (cd.display.programmeName && cd.display.programmeName !== official.programme_name) set('programme_name', cd.display.programmeName);
 
     // Study level and programme length: a first value applies, a different
     // one waits for IT.
@@ -547,6 +568,7 @@ export function plan({ users, neon, institutions, today, now }) {
       campusEmail: slots.campus?.email ?? null,
       university: official.university,
       studyLevel: official.study_level,
+      programmeName: official.programme_name,
       expectedGraduation: official.expected_graduation,
       programmeLength: official.programme_length,
     }).filter(([, v]) => v !== null && v !== undefined));
@@ -902,6 +924,7 @@ select json_build_object(
   'members', coalesce((select json_agg(json_build_object(
       'user_id', m.user_id, 'source', m.source, 'verified', m.verified_at is not null, 'eligible', m.eligible,
       'membership_type', m.membership_type, 'university', m.university, 'study_level', m.study_level,
+      'programme_name', m.programme_name,
       'expected_graduation', to_char(m.expected_graduation, 'YYYY-MM'), 'programme_length', m.programme_length,
       'status', m.status, 'status_override', m.status_override,
       'ireland_due', m.ireland_confirmed_at is null or m.ireland_confirmed_at < now() - interval '1 year'))
@@ -979,6 +1002,7 @@ export function applySql(n, { commit }) {
     count('study_updated', `update ppi.members m set
     university = case when x.v ? 'university' then x.v ->> 'university' else m.university end,
     study_level = case when x.v ? 'study_level' then x.v ->> 'study_level' else m.study_level end,
+    programme_name = case when x.v ? 'programme_name' then x.v ->> 'programme_name' else m.programme_name end,
     expected_graduation = case when x.v ? 'expected_graduation' then (x.v ->> 'expected_graduation')::date else m.expected_graduation end,
     programme_length = case when x.v ? 'programme_length' then x.v ->> 'programme_length' else m.programme_length end,
     updated_at = now()

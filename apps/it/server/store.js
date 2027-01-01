@@ -14,7 +14,7 @@ export class CommitError extends Error {}
  * Logto and the panel never reads them). */
 const MEMBER_COLUMNS = `m.user_id, m.source, m.verified_at, m.eligible, m.membership_type, m.status_override,
   m.university, m.study_level, to_char(m.expected_graduation, 'YYYY-MM') as expected_graduation,
-  m.programme_length, m.status, m.delete_after, m.created_at, m.updated_at`;
+  m.programme_name, m.programme_length, m.status, m.delete_after, m.created_at, m.updated_at`;
 
 function member(row) {
   return row && {
@@ -26,6 +26,7 @@ function member(row) {
     override: row.status_override,
     university: row.university,
     studyLevel: row.study_level,
+    programmeName: row.programme_name,
     expectedGraduation: row.expected_graduation,
     programmeLength: row.programme_length,
     status: row.status,
@@ -133,8 +134,8 @@ function transactionApi(client) {
       const r = await q(`update ppi.members set verified_at = coalesce(verified_at, now()), eligible = true,
           university = coalesce(university, $2), study_level = coalesce(study_level, $3),
           expected_graduation = coalesce(expected_graduation, ($4::text || '-01')::date),
-          programme_length = coalesce(programme_length, $5), updated_at = now()
-        where user_id = $1`, [userId, study.university, study.studyLevel, study.expectedGraduation, study.programmeLength]);
+          programme_length = coalesce(programme_length, $5), programme_name = coalesce(programme_name, $6), updated_at = now()
+        where user_id = $1`, [userId, study.university, study.studyLevel, study.expectedGraduation, study.programmeLength, study.programmeName]);
       return r.rowCount;
     },
     /** The one approval email of this account, not sent yet. False when it

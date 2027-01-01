@@ -574,6 +574,55 @@ class SsoTests(unittest.TestCase):
             "0",
         )
 
+    def test_42a_programme_name(self) -> None:
+        """Program studi (privacy notice v1.14): the column is added to the
+        tables as they were, twice is safe, and the database refuses no name
+        the pages, the IT panel and the lifecycle job accept (one refused
+        name would stop the whole daily job)."""
+        column = ("select data_type || ' ' || is_nullable from information_schema.columns"
+                  " where table_schema = 'ppi' and table_name = 'members' and column_name = 'programme_name'")
+        query("insert into users (tenant_id, id, primary_email) values ('default', 'fake-pn', 'fake-pn@example.com');"
+              "insert into ppi.members (user_id, source, study_level) values ('fake-pn', 'self_signup', 'master');"
+              "alter table ppi.members drop column programme_name;", user="logto")
+        for _ in range(2):  # the live tables have members and no such column
+            psql(sql_file("ppi-members.sql"), user="logto")
+            self.assertEqual(query(column), "text YES")
+            self.assertEqual(query("select (programme_name is null) || study_level from ppi.members where user_id = 'fake-pn'"), "truemaster")
+        self.assertEqual(
+            query("select count(*) from pg_constraint where conrelid = 'ppi.members'::regclass and conname like '%programme_name%'"), "1")
+
+        typed = ["Computer Science", "  Computer   Science ", "AI", "B.Sc. Nursing", "B.Com", "M.Sc/B.Sc", "Law & <b>Politics</b>", "O'Neill's \"Law\" \\ 100%",
+                 "Gaeilge agus B\u00e9aloideas", "\u6cd5\u5b66", "\U0001f393\U0001f393", "x" * 100, "\U0001f393" * 100, "xwww.y", "\u00e9www.y", "_www.y", "1www.y",
+                 "Law\u00a0Politics", "Law: Politics", "Law // Politics", " Law", "Law\u3000",
+                 "", "A", "x" * 101, "Law\tPolitics", "Law\nPolitics", "La\u0007w", "Law\u0085x", "La\u200bw", "www.example.com", "see WWW.example.com",
+                 "https://example.com", "example.com", "fake@example.com", "a @ b"]
+        script = ("const { normalizeProgrammeName: n } = await import(process.argv[1]);"
+                  "let t = ''; for await (const c of process.stdin) t += c;"
+                  "console.log(JSON.stringify(JSON.parse(t).map(n)));")
+        res = run("node", "--input-type=module", "-e", script, (APP_DIR / "tools" / "lifecycle" / "lib.mjs").as_uri(), input_text=json.dumps(typed))
+        saved = json.loads(res.stdout)
+        accepted = [n for n in saved if n is not None]
+        self.assertEqual(saved[:3], ["Computer Science", "Computer Science", "AI"])
+        self.assertGreaterEqual(len(accepted), 15)
+        for name in accepted:
+            psql("update ppi.members set programme_name = :'name' where user_id = 'fake-pn'", variables={"name": name})
+        for name in ("", "A", " Law", "Law ", "Law  Politics", "Law\tPolitics", "Law\nPolitics", "Law\u0085x", "x" * 101, "www.example.com", "a WWW.b", "https://x", "fake@example.com"):
+            res = psql("update ppi.members set programme_name = :'name' where user_id = 'fake-pn'", variables={"name": name}, check=False)
+            self.assertNotEqual(res.returncode, 0, repr(name))
+            self.assertIn("members_programme_name_check", res.stderr, repr(name))
+        # The import leaves it as it is (the member is asked at the first sign-in).
+        psql("update ppi.members set programme_name = 'Law' where user_id = 'fake-pn'")
+        query(
+            "select row_to_json(r) from ppi.import_verified('[{\"user_id\":\"fake-pn\",\"email\":\"fake-pn@example.com\","
+            "\"university\":null,\"study_level\":\"phd\",\"expected_graduation\":\"2031-09-01\"}]') r",
+            user="ppi_member_data",
+        )
+        self.assertEqual(query("select programme_name || ' ' || study_level from ppi.members where user_id = 'fake-pn'"), "Law phd")
+        # Never in the statistics kept after deletion; gone with the account.
+        self.assertEqual(query("select count(*) from information_schema.columns where table_schema = 'ppi' and table_name = 'member_stats' and column_name like 'programme%'"), "0")
+        query("delete from users where id = 'fake-pn'")
+        self.assertEqual(query("select count(*) from ppi.members where user_id = 'fake-pn'"), "0")
+
     def test_43_member_role_stays_small(self) -> None:
         for sql in (
             "select count(*) from public.users",
@@ -932,8 +981,10 @@ class SsoTests(unittest.TestCase):
         # The two statements of apps/it/server/store.js; twice is one row.
         for _ in range(2):
             psql("insert into ppi.members (user_id) values ('fake-it-new') on conflict do nothing", user="ppi_it_panel")
-        row = "select source || '|' || coalesce(verified_at::text, '') || '|' || eligible || '|' || status || '|' || num_nulls(membership_type, university, study_level, expected_graduation, programme_length, delete_after) from ppi.members where user_id = 'fake-it-new'"
-        self.assertEqual(query(row), "self_signup||false|active|6")
+        row = "select source || '|' || coalesce(verified_at::text, '') || '|' || eligible || '|' || status || '|' || num_nulls(membership_type, university, study_level, programme_name, expected_graduation, programme_length, delete_after) from ppi.members where user_id = 'fake-it-new'"
+        self.assertEqual(query(row), "self_signup||false|active|7")
+        # Then the study details that are still empty, Program studi too (v1.14).
+        psql("update ppi.members set programme_name = 'Computer Science', updated_at = now() where user_id = 'fake-it-new'", user="ppi_it_panel")
         # The daily job's own insert (tools/lifecycle/lib.mjs) then adds nothing.
         psql("insert into ppi.members (user_id, source) values ('fake-it-new', 'self_signup') on conflict do nothing", user="ppi_lifecycle")
         self.assertEqual(query("select count(*) from ppi.members where user_id = 'fake-it-new'"), "1")
@@ -1046,6 +1097,7 @@ class SsoTests(unittest.TestCase):
             return query(
                 "select string_agg(column_name, ',' order by column_name) from information_schema.columns"
                 " where table_schema = 'ppi' and table_name = 'members' and column_name like 'programme%'"
+                " and column_name <> 'programme_name'"  # notice v1.14, test 42a
             )
 
         def fails(sql: str, message: str) -> None:
@@ -2705,15 +2757,15 @@ class SsoTests(unittest.TestCase):
         old = {
             "consents": {"county": {"given": True, "version": "1.2", "at": "2026-08-01T10:00:00.000Z"}},
             "county": "Galway",
-            "display": {"studyLevel": "bachelor", "expectedGraduation": "2027-06", "at": "2026-08-01T10:00:00.000Z"},
+            "display": {"studyLevel": "bachelor", "programmeName": "Rare Fake Studies", "expectedGraduation": "2027-06", "at": "2026-08-01T10:00:00.000Z"},
         }
         new = {
             "noticeRead": {"version": "1.2", "at": "2026-12-20T10:00:00.000Z"},
             "consents": {"phone": {"given": False, "version": "1.2", "at": "2026-12-20T10:00:00.000Z"}},
             "phone": "+353871234567",
-            "display": {"university": "Trinity College Dublin", "studyLevel": "master", "expectedGraduation": "2027-09", "at": "2026-12-20T10:00:00.000Z"},
+            "display": {"university": "Trinity College Dublin", "studyLevel": "master", "programmeName": "Computer Science", "expectedGraduation": "2027-09", "at": "2026-12-20T10:00:00.000Z"},
         }
-        graduate = {"display": {"studyLevel": "master", "expectedGraduation": "2026-09", "at": "2026-10-20T10:00:00.000Z"}}
+        graduate = {"display": {"studyLevel": "master", "programmeName": "www.example.com", "expectedGraduation": "2026-09", "at": "2026-10-20T10:00:00.000Z"}}
         psql(
             "insert into users (tenant_id, id, primary_email, custom_data, created_at) values"
             " ('default', 'fake-life-gr', 'fake-ppi-test-52@example.com', :'graduate'::jsonb, now() - interval '2 days'),"
@@ -2743,10 +2795,10 @@ class SsoTests(unittest.TestCase):
         self.assertEqual(query("select string_agg(coalesce(university, '-') || ' ' || study_level || ' ' || year || ' ' || county, '|') from ppi.member_stats"), "- bachelor 2027 Galway")
         self.assertEqual(
             query(
-                "select source || ' ' || (verified_at is not null) || ' ' || university || ' ' || study_level || ' ' || expected_graduation"
+                "select source || ' ' || (verified_at is not null) || ' ' || university || ' ' || study_level || ' ' || programme_name || ' ' || expected_graduation"
                 " from ppi.members where user_id = 'fake-life-new'"
             ),
-            "self_signup true Trinity College Dublin master 2027-09-01",
+            "self_signup true Trinity College Dublin master Computer Science 2027-09-01",
         )
         self.assertEqual(query("select kind || ' ' || (verified_at is not null) from ppi.member_emails where user_id = 'fake-life-new'"), "campus true")
         self.assertEqual(
@@ -2756,7 +2808,12 @@ class SsoTests(unittest.TestCase):
         cd = json.loads(query("select custom_data from users where id = 'fake-life-new'"))
         self.assertNotIn("phone", cd, "no phone without consent")
         self.assertEqual(cd["schema"], 1)
-        self.assertEqual(cd["display"]["campusEmail"], "fake-ppi-test-51@tcd.ie")
+        self.assertEqual((cd["display"]["campusEmail"], cd["display"]["programmeName"]), ("fake-ppi-test-51@tcd.ie", "Computer Science"))
+        # A name that breaks the rule is not recorded and taken out of the
+        # member's copy, so the form asks again (notice v1.14).
+        self.assertEqual(query("select programme_name is null from ppi.members where user_id = 'fake-life-gr'"), "t")
+        self.assertNotIn("programmeName", query("select custom_data->'display' from users where id = 'fake-life-gr'"))
+        self.assertNotIn("Fake Studies", query("select coalesce(string_agg(s::text, ' '), '') from ppi.member_stats s"))
         # The imported member whose graduation month is over (test 81) is now luar biasa.
         self.assertEqual(
             query("select m.membership_type from ppi.members m join users u on u.id = m.user_id where u.primary_email = 'fake-ppi-test-03@example.com'"),
@@ -2821,7 +2878,7 @@ class SsoTests(unittest.TestCase):
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
         self.assertIn("password authentication failed for user (the lifecycle role)", res.stdout)
         self.assertTrue(S.lifecycle_output, "the lifecycle tests ran")
-        for value in (wrong, S.config_secret, S.lifecycle_db_password, "fake-ppi-test", "fake-life", "fake-member", "example.com", "tcd.ie", "Trinity", "Galway", "+353"):
+        for value in (wrong, S.config_secret, S.lifecycle_db_password, "fake-ppi-test", "fake-life", "fake-member", "example.com", "tcd.ie", "Trinity", "Galway", "+353", "Computer Science", "Fake Studies"):
             self.assertNotIn(value, S.lifecycle_output)
         self.assertNotRegex(S.lifecycle_output, r"eyJ[A-Za-z0-9_-]{10,}\.", "no access token")
 

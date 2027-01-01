@@ -83,11 +83,13 @@ jobs:
               fi
             done
           done
-          # One setting per privacy notice version, core only, copied exactly.
+          # One setting per privacy notice version, core only: compressed (gzip, base64) to
+          # at most 30000 characters, and exactly the published page when unpacked.
           pages=0
           for page in apps/sso/runtime/privacy/v*.html; do
             name="$(basename "$page" .html | tr 'v.' 'V_')"
-            jq -j --arg n "PPI_PRIVACY_$name" '.[$n]' "$RUNNER_TEMP/core.json" | cmp - "$page"
+            jq -j --arg n "PPI_PRIVACY_$name" '.[$n]' "$RUNNER_TEMP/core.json" | base64 -d | gzip -d | cmp - "$page"
+            [ "$(jq --arg n "PPI_PRIVACY_$name" '.[$n] | length' "$RUNNER_TEMP/core.json")" -le 30000 ]
             pages=$((pages + 1))
           done
           [ "$(jq '[keys[] | select(startswith("PPI_PRIVACY"))] | length' "$RUNNER_TEMP/core.json")" = "$pages" ]

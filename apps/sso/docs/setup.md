@@ -601,6 +601,24 @@ old and the new tables.
    Run workflow) and check the number behind "Student to alumni". If it is
    right, set `SSO_LIFECYCLE_MODE` back to `apply`.
 
+### 8k. Program studi (notice v1.14)
+
+No new role, secret or service. Two files again: `ppi.members` gets the empty
+column `programme_name`, and the IT panel may fill it. Run as `logto` with
+`psql`, NOT in the Neon console, after the Reviewer's PASS and **before the
+merge**, from the reviewed commit, in this order:
+
+```sh
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/ppi-members.sql
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f apps/sso/sql/it-panel.sql
+```
+
+The live code works with and without the column. Without it the new lifecycle
+job and the new IT panel fail, so the SQL comes first. `lifecycle-role.sql` and
+`backup-role.sql` need no new run: their rights cover the whole table.
+`SSO_LIFECYCLE_MODE` stays as it is: the job deletes nothing new and changes no
+role or membership type because of this field.
+
 ## 9. Email and branding
 
 - [email.md](email.md): connect Brevo and switch sign-in to email codes.

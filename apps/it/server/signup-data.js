@@ -18,6 +18,11 @@ export const LEVELS = Object.freeze(['foundation', 'bachelor', 'master', 'phd', 
 export const PROGRAMME_LENGTHS = Object.freeze(['under_1_year', '1_year_or_more']);
 export const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
+// "Program studi": the same two lines and function in
+// apps/platform/web/notice.js (explained there) and apps/sso/tools/lifecycle/lib.mjs.
+const NAME_REFUSED = /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u;
+const NAME_LINK = /@|:\/\/|\bhttps?:|\bwww\.|(?:^|[^a-z0-9])(?:t\.me|x\.com)\/|[a-z0-9-]{2,}\.(?:com|net|org|edu|gov|info|io|ie|id|eu|uk|co|me|ly|app|dev|xyz|link|site|online)(?![a-z0-9])/i;
+
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
@@ -37,6 +42,15 @@ function isMonth(value, today) {
   if (!m) return false;
   const y = Number(m[1]);
   return y >= today.getUTCFullYear() - 30 && y <= today.getUTCFullYear() + 10;
+}
+
+/** Programme name ("Program studi"): trimmed, spaces collapsed, 2 to 100
+ * characters, no control characters, link or email address. Else null. */
+export function normalizeProgrammeName(input) {
+  if (typeof input !== 'string' || NAME_REFUSED.test(input.trim())) return null;
+  const name = input.trim().replace(/\s+/g, ' ');
+  const { length } = [...name];
+  return length >= 2 && length <= 100 && !NAME_LINK.test(name) ? name : null;
 }
 
 /**
@@ -60,6 +74,7 @@ export function studyDetails(customData, { officialNames, today }) {
   return {
     university: shown('university', (v) => typeof v === 'string' && officialNames.has(v)),
     studyLevel: shown('studyLevel', level) ?? asked('studyLevel', level),
+    programmeName: shown('programmeName', (v) => v !== undefined && normalizeProgrammeName(v) === v),
     expectedGraduation: askedGraduation !== null && (graduation === null || askedGraduation < graduation) ? askedGraduation : graduation,
     programmeLength: shown('programmeLength', length) ?? asked('programmeLength', length),
   };
@@ -73,6 +88,6 @@ export function studyDetails(customData, { officialNames, today }) {
  */
 export function signupVersion(email, study) {
   return createHash('sha256')
-    .update(JSON.stringify([email, study.university, study.studyLevel, study.expectedGraduation, study.programmeLength]))
+    .update(JSON.stringify([email, study.university, study.studyLevel, study.programmeName, study.expectedGraduation, study.programmeLength]))
     .digest('hex');
 }

@@ -11,7 +11,7 @@ alumni-network, board) may use. The member data model shared by all apps:
 
 > **Before any real member data** (see [README](../README.md#blockers-before-any-real-member-data)):
 >
-> 1. ~~Lawful basis~~: decided in the approved notice (now v1.13; section 3 gained the short links in v1.7, the link pages in v1.8, Blast Mail in v1.9, Tulis Artikel in v1.10, Jastip Market in v1.11, the personal email of alumni in v1.12 and the names in Blast Mail in v1.13), below.
+> 1. ~~Lawful basis~~: decided in the approved notice (now v1.14; section 3 gained the short links in v1.7, the link pages in v1.8, Blast Mail in v1.9, Tulis Artikel in v1.10, Jastip Market in v1.11, the personal email of alumni in v1.12, the names in Blast Mail in v1.13, and Program studi with the use of the required data under ART Pasal 4 ayat (2) in v1.14), below.
 > 2. ~~Privacy notice~~: the newest version is live at
 >    `https://sso.ppiirlandia.com/ppi/privacy`, each version at
 >    `/ppi/privacy/v<version>` ([runtime/privacy/](../runtime/privacy/),
@@ -28,11 +28,12 @@ alumni-network, board) may use. The member data model shared by all apps:
 > - the import of initial data, by the IT lead only (MEM-13; tool:
 >   [tools/import/](../tools/import/README.md)).
 
-## Lawful basis (privacy notice v1.13, §3)
+## Lawful basis (privacy notice v1.14, §3)
 
 | Data | Basis |
 | --- | --- |
 | Name, campus email (alumni who sign up themselves: their personal email instead, since v1.12), university, study level, expected graduation, programme length (under 1 year / 1 year or more, notice v1.5), membership status and role, sign-in activity log | Legitimate interest of the association (GDPR 6(1)(f)); the member confirms reading the notice, never "agrees" (MEM-02) |
+| Program studi (name of the programme, free text, required for the account, since v1.14), for administration, verification, communication, member services, the organisation's activities and its statistics (ART Pasal 4 ayat (2)) | Legitimate interest (GDPR 6(1)(f)) |
 | Alternative email (optional, e.g. Gmail), to sign in and to be contacted, also after graduating | Legitimate interest (GDPR 6(1)(f)) |
 | Short links the member makes (code, target, time made, click count) and the creator's account ID, to run `s.ppiirlandia.com`, show "Link saya" and prevent misuse (since v1.7) | Legitimate interest (GDPR 6(1)(f)) |
 | Organisation page names assigned to the member and their account ID as its manager, to run PPI Irlandia's official pages on `tree.ppiirlandia.com` (since v1.8) | Legitimate interest (GDPR 6(1)(f)) |
@@ -48,6 +49,18 @@ alumni-network, board) may use. The member data model shared by all apps:
 | The writer's name shown on a live article: name only, or name, university and study level from their membership data, or Anonim (since v1.10) | Consent (GDPR 6(1)(a)): the writer chooses and can change it at any time, also when the article is live; Anonim keeps no name, university or level on the article ([member-data.md](member-data.md) section 3d) |
 | The jastip poster's name and contact (WhatsApp number and/or email), so signed-in members can contact them about their post (since v1.11) | Consent (GDPR 6(1)(a)): an unticked box when sending the post, stored with notice version and time on the post; closing the post withdraws it and deletes the contact at once ([member-data.md](member-data.md) section 3e) |
 
+**What the required account data may be used for** (name, email and study
+details, Program studi included; notice v1.14, section 3, ART Pasal 4 ayat
+(2)): administration, verification, communication, member services, running the
+organisation's activities, and making its statistics. Optional data only for
+the purposes the member agreed to: phone and county keep their own purposes
+and ticks (table above). Members are told **before** any use outside this list.
+
+**Statistics** hold no names and leave the database as counts only. Groups
+under 5 people are combined ("Lainnya"), also per Program studi (MEM-12).
+Program studi is never in the records kept after an account is deleted
+(`ppi.member_stats`), because a rare programme could show who someone was.
+
 Organisation basis: AD Pasal 18, ART Pasal 4 and 21. Never collected:
 citizenship versus descent, religion, ethnicity, health, political views,
 biometrics (MEM-05).
@@ -62,8 +75,8 @@ passwords).
 | --- | --- | --- | --- | --- |
 | Email, name, roles, created and last sign-in time | Members | `users`, `users_roles`, `organization_*` | Account and app access | While a member; see retention below |
 | Authenticator app (TOTP) secret and when it was added, for accounts that set one up. Logto offers the set-up only at the IT panel's sign-in (required for the role `it`; a member without the role who opens the panel can add one but is then refused) | Members who set one up | `users.mfa_verifications` | Two-step sign-in (MEM-15, SEC) | Until the IT lead removes it in the console, or with the account |
-| Notice version read, consents (version and time per choice), phone, county, the alternative email the member gave, the member's display copy of their study details (campus email, university, study level, expected graduation) and their requests waiting for IT | Members | `users.custom_data` ([member-data.md](member-data.md) sections 1b and 2) | Consent records; contact for activities and verification; regional planning; showing and editing their own details | Phone and county until consent is withdrawn; requests until IT decides; the rest with the account |
-| Eligibility (yes only), membership type, university, study level, expected graduation, programme length (a category, never months), how the account came in (imported / self sign-up), verification time, lifecycle dates, corrections waiting for IT. *Defined in [`sql/ppi-members.sql`](../sql/ppi-members.sql); filled by the KPU import, the IT panel (a sign-up approved before the job saw it) and the lifecycle job ([tools/lifecycle/](../tools/lifecycle/README.md))* | Members | `ppi.members`, `ppi.member_corrections` | Membership type (AD Pasal 18), verification (MEM-14), lifecycle | With the account (deleted with it, database key); corrections 30 days after IT decides |
+| Notice version read, consents (version and time per choice), phone, county, the alternative email the member gave, the member's display copy of their study details (campus email, university, study level, Program studi, expected graduation, programme length) and their requests waiting for IT | Members | `users.custom_data` ([member-data.md](member-data.md) sections 1b and 2) | Consent records; contact for activities and verification; regional planning; showing and editing their own details | Phone and county until consent is withdrawn; requests until IT decides; the rest with the account |
+| Eligibility (yes only), membership type, university, study level, Program studi (as the member typed it, notice v1.14; empty after an import until the member fills it in), expected graduation, programme length (a category, never months), how the account came in (imported / self sign-up), verification time, lifecycle dates, corrections waiting for IT. *Defined in [`sql/ppi-members.sql`](../sql/ppi-members.sql); filled by the KPU import, the IT panel (a sign-up approved before the job saw it) and the lifecycle job ([tools/lifecycle/](../tools/lifecycle/README.md))* | Members | `ppi.members`, `ppi.member_corrections` | Membership type (AD Pasal 18), verification (MEM-14), lifecycle; the purposes of ART Pasal 4 ayat (2) above. Program studi decides nothing: no membership type, no role | With the account (deleted with it, database key); corrections 30 days after IT decides |
 | Campus email (alumni without one: the personal email they sign in with, since v1.12) and alternative email, kind, source, verification time | Members | `ppi.member_emails` | One address per account across all accounts; which addresses IT verified | With the account |
 | Official consent record: choice, given or withdrawn, notice version, device time, recorded time | Members | `ppi.member_consents` | Proof of consent (GDPR 7(1)) | With the account |
 | IT change log: who (the IT member's account ID), for which member, what (action, field, old and new value), when. One row per change IT makes in the IT panel or by SQL ([corrections.md](corrections.md)), and one per student the lifecycle job changes to alumni (who = `sistem`, since v1.12). *Defined in [`sql/it-panel.sql`](../sql/it-panel.sql)* | Members (the member changed), IT members (who changed it) | `ppi.it_changes` | IT stays accountable for every change (MEM-15, notice v1.4) | **1 year** (lifecycle job). When the member's account is deleted, the member is taken out of the row at once (member ID, old and new value); who, what and when stay for the year |

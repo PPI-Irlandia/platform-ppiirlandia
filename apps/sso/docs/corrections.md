@@ -2,7 +2,8 @@
 
 Some changes a member asks for wait for IT ([member-data.md](member-data.md)
 section 1b): a **later** expected graduation and a **different** study level,
-from the account pages. The lifecycle job ([tools/lifecycle/](../tools/lifecycle/README.md))
+from the account pages. Program studi never waits: the member's change applies
+at once. The lifecycle job ([tools/lifecycle/](../tools/lifecycle/README.md))
 puts them in `ppi.member_corrections`; its daily summary shows how many wait
 ("Corrections waiting for IT").
 

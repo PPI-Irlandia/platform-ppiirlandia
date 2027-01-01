@@ -2,7 +2,7 @@
 
 The one shape every PPI app uses for member data. Rules: guardrail
 `03-ppi-membership.md` (MEM-01 to MEM-16). Wording shown to members: the
-approved privacy notice, now [v1.13](privacy-notice/v1.13.md) (all versions:
+approved privacy notice, now [v1.14](privacy-notice/v1.14.md) (all versions:
 [privacy-notice/](privacy-notice/)). Where it is held and
 for how long: [data-map.md](data-map.md).
 
@@ -150,7 +150,7 @@ sees and edits **their own copy for display** in `customData.display`
 
 | Change in B1 or Pengaturan | What the page saves | What the lifecycle job does |
 | --- | --- | --- |
-| University; an earlier or the same expected graduation | Straight into `display` | Applies it to `ppi.members` |
+| University; Program studi (notice v1.14); an earlier or the same expected graduation | Straight into `display` | Applies it to `ppi.members`, without IT |
 | A **later** expected graduation | `requests.expectedGraduation`; `display` keeps the old value | Queues it in `ppi.member_corrections`; IT decides |
 | A **different study level** | `requests.studyLevel`; `display` keeps the old value | Queues it; IT decides |
 | A **different programme length** (notice v1.5) | `requests.programmeLength`; `display` keeps the old value | Queues it; IT decides |
@@ -161,6 +161,17 @@ notice v1.2 section 4; programme length since v1.5). A first value (nothing
 in Neon yet, for example a self sign-up's first B1, or the programme length
 of a member who answers it for the first time after v1.5) is not a change: the job records it, and the account
 stays unverified until IT verifies it face to face.
+
+**Program studi** (notice v1.14) is free text, 2 to 100 characters. It decides
+nothing (no membership type, no role), so it never waits for IT. One rule,
+`normalizeProgrammeName`, in three files that a test keeps the same: the page
+([`notice.js`](../../platform/web/notice.js)), the IT panel
+([`signup-data.js`](../../it/server/signup-data.js)) and the lifecycle job
+([`lib.mjs`](../tools/lifecycle/lib.mjs)); the database checks it once more. It
+trims, merges double spaces and refuses control characters, links and email
+addresses. The job drops a value that breaks the rule and the page asks again.
+Every page that shows it writes it as text, never as HTML (SEC-03). It is not
+in Artikel, Blast Mail or Discord alerts (section 4).
 
 **Who writes `display`:** the import tool (from verification data), the page
 (the member's direct changes; also the campus email at the first save of a
@@ -202,6 +213,7 @@ campus email signs in. Never for alumni who sign in with a personal email.
     "campusEmail": "fake.member@tcd.ie",
     "university": "Fake University Dublin",
     "studyLevel": "master",
+    "programmeName": "Computer Science",
     "expectedGraduation": "2027-09",
     "programmeLength": "1_year_or_more",
     "at": "2027-01-10T09:00:00Z"
@@ -220,7 +232,7 @@ campus email signs in. Never for alumni who sign in with a personal email.
 | `phone` | E.164 text, like `+353870000000` | Only while `consents.phone.given` is true |
 | `county` | One of the 26 counties: Carlow, Cavan, Clare, Cork, Donegal, Dublin, Galway, Kerry, Kildare, Kilkenny, Laois, Leitrim, Limerick, Longford, Louth, Mayo, Meath, Monaghan, Offaly, Roscommon, Sligo, Tipperary, Waterford, Westmeath, Wexford, Wicklow | Only while `consents.county.given` is true |
 | `alternativeEmail` | `{address, at}`, address lowercased, at most 254 characters | Optional (legitimate interest, notice section 2). Saved by the page after the member typed the code sent to it. Not proof (section 1a). Removing it deletes it in the same save |
-| `display` | `{campusEmail, university, studyLevel, expectedGraduation, programmeLength, at}`; `university` an official name from [institutions.json](institutions.json) or absent (the pages show a value not on the list as empty; nothing else is trusted from this copy, SEC-03), `studyLevel` one of `foundation`, `bachelor`, `master`, `phd`, `other`, `expectedGraduation` `YYYY-MM`, `programmeLength` `under_1_year` ("Kurang dari 1 tahun akademik") or `1_year_or_more` ("1 tahun akademik atau lebih"), notice v1.5 | The member's **copy for display** of the study details (section 1b). Written by the import tool, the page and the lifecycle job. No `campusEmail` for a member without a campus email (notice v1.12). Never phone or county. Neon is the official record |
+| `display` | `{campusEmail, university, studyLevel, programmeName, expectedGraduation, programmeLength, at}`; `university` an official name from [institutions.json](institutions.json) or absent (the pages show a value not on the list as empty; nothing else is trusted from this copy, SEC-03), `studyLevel` one of `foundation`, `bachelor`, `master`, `phd`, `other`, `programmeName` free text as in section 1b (notice v1.14), `expectedGraduation` `YYYY-MM`, `programmeLength` `under_1_year` ("Kurang dari 1 tahun akademik") or `1_year_or_more` ("1 tahun akademik atau lebih"), notice v1.5 | The member's **copy for display** of the study details (section 1b). Written by the import tool, the page and the lifecycle job. No `campusEmail` for a member without a campus email (notice v1.12). Never phone or county. Neon is the official record |
 | `requests.<field>` | `{value, at}`; field `expectedGraduation` (`YYYY-MM`, later than `display`), `studyLevel` or `programmeLength` | Changes that wait for IT (section 1b). The job queues them and removes them once IT decided. The member can take one back before then |
 
 Rules for every app:
@@ -314,6 +326,7 @@ agents have no database access). No other Neon project, $0.
 | `membership_type` | `biasa` / `luar_biasa`, null when ended | IT (AD Pasal 18) |
 | `university` | text, up to 200 characters: an official name from [institutions.json](institutions.json), so statistics group correctly; null when not known | Import tool (a KPU name not on the list is left empty, an existing value kept), IT; the member's change (job applies it, only a name on the list) |
 | `study_level` | `foundation` / `bachelor` / `master` / `phd` / `other` | Import tool, IT; a different level waits for IT |
+| `programme_name` | text, 2 to 100 characters, null until the member gives it (notice v1.14) | The member (job applies it, or the IT panel when it approves a sign-up the job has not seen). Not the import tool: the member is asked at the first sign-in |
 | `expected_graduation` | date (month) | Import tool, IT; an earlier or same date from the member (job applies it), a later one waits for IT |
 | `programme_length` | `under_1_year` / `1_year_or_more` (notice v1.5: a category, never months) | The member's first answer in B1 (job applies it), IT; a different one waits for IT |
 | `status` | `active` / `ended` / `alumni_network` / `deleting` | Lifecycle job |
@@ -347,7 +360,9 @@ and with the account.
 `study_level`, `year` (the graduation year; empty when the member never
 gave one), `county` (only if the member had consented). No ID,
 name, email, phone or exact date. Kept permanently. Only counts leave the
-database, with groups under 5 merged into "Lainnya" (MEM-12).
+database, with groups under 5 merged into "Lainnya" (MEM-12). Never Program
+studi: a rare programme could show who it was. In statistics about current
+members, groups under 5 are merged per Program studi too.
 
 **`ppi.member_consents`**: the official record of each consent, withdrawal
 and notice acknowledgement (see "Official consent time"). Columns:
@@ -376,8 +391,8 @@ changed. Kept with the account (Art. 7(1)); deleted with it.
   IT panel only (MEM-15): reads `members`, `member_emails`,
   `member_corrections`, the consents (not their version); changes only
   `members.verified_at`, `eligible`, `membership_type`, `status_override`,
-  `university`, `study_level`, `expected_graduation`, `programme_length`,
-  `updated_at`, and `member_corrections.decided_at`, `accepted`; adds a
+  `university`, `study_level`, `programme_name`, `expected_graduation`,
+  `programme_length`, `updated_at`, and `member_corrections.decided_at`, `accepted`; adds a
   `members` row with only `user_id` (every other column gets its default, so
   never as `imported`) for a sign-up it approves before the job recorded it;
   adds rows
@@ -827,6 +842,9 @@ How it runs (same idea as `sso-log-purge`):
 - `config/sync.mjs` **never touches users**: settings only, as now.
 
 ## 6. Open points
+
+**Objections** (GDPR Art. 21, data held on legitimate interest, Program studi
+included): the member emails ppi.irlandia@ppi.id and IT handles it by hand.
 
 1. ~~Where the consent and settings screen lives~~: decided, the account
    pages at `platform.ppiirlandia.com/akun/` with their own Logto app "PPI

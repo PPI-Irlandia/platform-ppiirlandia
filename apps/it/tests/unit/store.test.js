@@ -80,16 +80,16 @@ test('approve: adds a row with only the account ID, fills only empty study detai
   const { store, pool } = storeWith([]);
   await store.transaction(async (t) => {
     assert.equal(await t.addMember('newbie000001'), true);
-    await t.approve('newbie000001', { university: 'Trinity College Dublin', studyLevel: 'master', expectedGraduation: '2027-09', programmeLength: null });
+    await t.approve('newbie000001', { university: 'Trinity College Dublin', studyLevel: 'master', expectedGraduation: '2027-09', programmeLength: null, programmeName: 'Computer Science' });
   });
   const [, add, approve] = pool.calls;
   assert.equal(add.text, 'insert into ppi.members (user_id) values ($1) on conflict do nothing');
   assert.deepEqual(add.values, ['newbie000001']);
   for (const part of ['verified_at = coalesce(verified_at, now())', 'eligible = true', 'university = coalesce(university, $2)', 'study_level = coalesce(study_level, $3)',
-    "expected_graduation = coalesce(expected_graduation, ($4::text || '-01')::date)", 'programme_length = coalesce(programme_length, $5)']) {
+    "expected_graduation = coalesce(expected_graduation, ($4::text || '-01')::date)", 'programme_length = coalesce(programme_length, $5)', 'programme_name = coalesce(programme_name, $6)']) {
     assert.ok(approve.text.includes(part), part);
   }
-  assert.deepEqual(approve.values, ['newbie000001', 'Trinity College Dublin', 'master', '2027-09', null]);
+  assert.deepEqual(approve.values, ['newbie000001', 'Trinity College Dublin', 'master', '2027-09', null, 'Computer Science']);
 });
 
 test('addMember: false when the account is gone, other errors stay errors', async () => {

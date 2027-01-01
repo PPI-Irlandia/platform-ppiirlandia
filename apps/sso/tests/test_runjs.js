@@ -7,7 +7,8 @@ const fs = require('node:fs');
 const http = require('node:http');
 const net = require('node:net');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
+const { gzipSync } = require('node:zlib');
 
 // The real logos and fonts, split into settings the way render_env.sh does.
 const ROOT = path.join(__dirname, '..', '..', '..');
@@ -26,6 +27,13 @@ for (const name of Object.keys(ASSETS)) {
   for (let at = 0, n = 1; at < text.length; at += 30000, n += 1) PARTS[`${name}_${n}`] = text.slice(at, at + 30000);
 }
 
+// A notice page as render_env.sh puts it in a setting (gzip, base64).
+const packed = (html) => gzipSync(html, { level: 9 }).toString('base64');
+const PAGES = {
+  '1.0': '<html><body>\n<p>old one</p></body></html>',
+  '1.1': '<html><body>\n<p>new one ✓</p></body></html>',
+};
+
 Object.assign(process.env, {
   PPI_RUN_TEST: '1',
   PPI_ROLE: 'core',
@@ -33,8 +41,8 @@ Object.assign(process.env, {
   ADMIN_DISABLE_LOCALHOST: '1',
   ADMIN_ENDPOINT: 'https://super-sso.example.test',
   ENDPOINT: 'https://sso.example.test',
-  PPI_PRIVACY_V1_0: '<html><body>\n<p>old one</p></body></html>',
-  PPI_PRIVACY_V1_1: '<html><body>\n<p>new one</p></body></html>',
+  PPI_PRIVACY_V1_0: packed(PAGES['1.0']),
+  PPI_PRIVACY_V1_1: packed(PAGES['1.1']),
   PPI_PRIVACY_X: 'not a version',
   PPI_BRAND_LOGO: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1" fill="#19c3f0"/></svg>\n',
   ...PARTS,
@@ -125,7 +133,7 @@ const tests = {
     for (const url of ['/ppi/privacy', '/ppi/privacy?x=1', '/ppi/privacy/v1.1']) {
       const out = call(url);
       assert.strictEqual(out.status, 200, url);
-      assert.strictEqual(out.body, process.env.PPI_PRIVACY_V1_1, url);
+      assert.strictEqual(out.body, PAGES['1.1'], url);
       assert.strictEqual(out.headers['content-type'], 'text/html; charset=utf-8');
       assert.match(out.headers['content-security-policy'], /^default-src 'none'; style-src 'unsafe-inline';/);
     }
@@ -133,7 +141,7 @@ const tests = {
   'older versions are served as published, with the old-version banner'() {
     const out = call('/ppi/privacy/v1.0');
     assert.strictEqual(out.status, 200);
-    assert.strictEqual(out.body.replace(`\n${run.PRIVACY_BANNER}`, ''), process.env.PPI_PRIVACY_V1_0);
+    assert.strictEqual(out.body.replace(`\n${run.PRIVACY_BANNER}`, ''), PAGES['1.0']);
     assert.ok(out.body.startsWith(`<html><body>\n${run.PRIVACY_BANNER}`));
     assert.match(run.PRIVACY_BANNER, /^<p role="note" style="[^"]*">Ini versi lama Pemberitahuan Privasi\. <a href="\/ppi\/privacy">Lihat versi terbaru<\/a><\/p>$/);
   },
@@ -222,10 +230,50 @@ const tests = {
     assert.strictEqual(run.newestVersion(['1.0', '1.9', '1.10', '1.2']), '1.10');
     assert.strictEqual(run.newestVersion(['2.0', '10.0', '9.9']), '10.0');
     assert.strictEqual(run.newestVersion([]), '');
-    const pages = run.privacyPages({ PPI_PRIVACY_V1_9: 'a', PPI_PRIVACY_V1_10: 'b', PPI_PRIVACY_V01_0: 'c', PPI_PRIVACY_V1_01: 'd', PPI_PRIVACY_V2_0: '' });
+    const pages = run.privacyPages({ PPI_PRIVACY_V1_9: packed('a'), PPI_PRIVACY_V1_10: packed('b'), PPI_PRIVACY_V01_0: 'c', PPI_PRIVACY_V1_01: 'd', PPI_PRIVACY_V2_0: '' });
     assert.deepStrictEqual([...pages.keys()].sort(), ['/ppi/privacy', '/ppi/privacy/v1.10', '/ppi/privacy/v1.9']);
     assert.strictEqual(pages.get('/ppi/privacy'), 'b');
     assert.strictEqual(run.privacyPages({}).size, 0);
+  },
+  'every published notice page fits its setting (render_env.sh) and is served byte for byte'() {
+    const render = path.join(__dirname, '..', 'scripts', 'render_env.sh');
+    const rendered = execFileSync('bash', [render, 'core'], { encoding: 'utf8', maxBuffer: 8 << 20 });
+    const env = Object.fromEntries([...rendered.matchAll(/^(PPI_PRIVACY_\w+): "([^"]*)"$/gm)].map((m) => [m[1], m[2]]));
+    const versions = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'docs', 'privacy-notice', 'versions.json'), 'utf8'))
+      .map((v) => v.version);
+    assert.deepStrictEqual(Object.keys(env).sort(), versions.map((v) => `PPI_PRIVACY_V${v.replace('.', '_')}`).sort());
+    assert.strictEqual([...rendered.matchAll(/^PPI_PRIVACY/gm)].length, versions.length);
+    const pages = run.privacyPages(env);
+    const newest = versions[versions.length - 1];
+    for (const v of versions) {
+      assert.ok(env[`PPI_PRIVACY_V${v.replace('.', '_')}`].length <= 30000, v);
+      const file = fs.readFileSync(path.join(__dirname, '..', 'runtime', 'privacy', `v${v}.html`));
+      const served = pages.get(`/ppi/privacy/v${v}`);
+      assert.strictEqual(served.includes(run.PRIVACY_BANNER), v !== newest, `${v}: banner on old versions only`);
+      assert.ok(Buffer.from(served.replace(`\n${run.PRIVACY_BANNER}`, '')).equals(file), `${v} changed on the way`);
+    }
+    assert.strictEqual(pages.get('/ppi/privacy'), pages.get(`/ppi/privacy/v${newest}`));
+    const admin = execFileSync('bash', [render, 'admin'], { encoding: 'utf8', maxBuffer: 8 << 20 });
+    assert.doesNotMatch(admin, /^PPI_PRIVACY/m, 'core only');
+  },
+  'a notice page that cannot be read is refused, never left out or shown in part'() {
+    const good = packed('<html><body>page</body></html>');
+    const bytes = Buffer.from(good, 'base64');
+    const flipped = Buffer.from(bytes);
+    flipped[bytes.length - 6] ^= 1; // the checksum
+    const bad = {
+      'plain HTML': '<html><body>page</body></html>',
+      'not base64': '%%%%',
+      'not gzip': Buffer.from('page').toString('base64'),
+      'cut off': bytes.subarray(0, bytes.length - 9).toString('base64'),
+      'wrong checksum': flipped.toString('base64'),
+      'far too large': packed('a'.repeat(300000)),
+    };
+    for (const [why, value] of Object.entries(bad)) {
+      assert.throws(() => run.privacyPages({ PPI_PRIVACY_V1_0: good, PPI_PRIVACY_V1_1: value }), {
+        message: 'PPI_PRIVACY_V1_1 is not a readable page',
+      }, why);
+    }
   },
 };
 
@@ -486,6 +534,14 @@ const startRunJs = async (changes) => {
 };
 
 Object.assign(tests, {
+  async 'start-up: a damaged notice page stops the start, so the revision before stays'() {
+    await assert.rejects(startRunJs({ PPI_PRIVACY_V1_1: PAGES['1.1'] }), (error) => {
+      assert.match(error.message, /exit 1/);
+      assert.match(error.message, /ppi-run: PPI_PRIVACY_V1_1 is not a readable page/);
+      assert.ok(!error.message.includes('new one'), 'names the setting, never its content');
+      return true;
+    });
+  },
   async 'start-up: run.js starts and serves the good files whatever is wrong with one font or the logo'() {
     const tamper = (text) => (text[100] === 'A' ? 'B' : 'A') + text.slice(1);
     const cases = {
