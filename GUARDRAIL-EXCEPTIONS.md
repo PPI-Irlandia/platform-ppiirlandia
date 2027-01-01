@@ -57,16 +57,17 @@
   - **Reason:** Logto 1.47.0 uses node-forge in one file only, to create a key pair and its certificate for a SAML app or a SAML SSO connector. It does not call the affected functions. The admin session checked production on 2026-12-30: 0 SAML apps and 0 SSO connectors.
   - **Condition:** no SAML app and no SAML connector is added to Logto while this exception is in use. This also applies to the two node-forge findings of 2026-12-29.
   - **Weekly check:** the same weekly routine looks for a Logto release with node-forge 1.5.0 or later, which fixes all ten. When one ships, update the image and remove these rules.
-- **Extended:** 2027-01-01, six high-severity findings published on 2026-12-30 and 2026-12-31, same image and expiry (2027-01-15), approved by adityaldy in #platform:
+- **Extended:** 2027-01-01, seven high-severity findings published on 2026-12-30 and 2026-12-31, same image and expiry (2027-01-15), approved by adityaldy in #platform:
   - In ws 8.21.0:
     - `GHSA-rx28-c24h-x234` (`CVE-2026-162253`): retained buffers can use up the memory. Fixed in 8.23.2.
     - `GHSA-w7p6-25gg-jppr` (`CVE-2026-162252`): crafted frames can crash the process. Fixed in 8.23.2.
     - `GHSA-25qv-j4h4-x525` (`CVE-2026-162251`): crafted frames can block the process. Fixed in 8.23.4.
+    - `GHSA-8862-65x6-997w` (`CVE-2026-162250`): unpacking compressed messages can overload the process. Fixed in 8.23.4.
   - In node-forge 1.4.3:
     - `GHSA-7v6x-962f-pq9p` (`CVE-2026-161286`): the certificate check of a TLS connection can be skipped. Fixed in 1.4.6.
     - `GHSA-wh4r-fjr5-fj52` (`CVE-2026-161284`): a TLS session of another host can get around the certificate check. Fixed in 1.4.6.
     - `GHSA-6jp5-wpxx-g65c` (`CVE-2026-159083`): checking a crafted certificate chain can block the process. Fixed in 1.5.0.
-  - **Reason (ws):** all three need a WebSocket connection. `apps/sso/runtime/run.js`, in front of Logto, does not pass WebSocket connections on. In Logto, ws comes only with the wallet sign-in connector (through viem), and our config has none.
+  - **Reason (ws):** all four need a WebSocket connection. `apps/sso/runtime/run.js`, in front of Logto, does not pass WebSocket connections on. In Logto, ws comes only with the wallet sign-in connector (through viem), and our config has none.
   - **Reason (node-forge):** Logto does not use its TLS connections or certificate chain check. It uses node-forge in one file only, to create a key pair and its certificate for SAML (see 2026-12-30).
   - **Condition:** no SAML app, SAML connector or wallet sign-in is added to Logto while this exception is in use.
   - **Weekly check:** the same weekly routine also looks for a Logto release with ws 8.23.4 and node-forge 1.5.0 or later, and there is one more check before the expiry date. When one ships, update the image and remove these rules.

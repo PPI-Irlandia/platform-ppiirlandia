@@ -425,6 +425,13 @@ ignore:
       name: ws
       version: 8.21.0
       type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-8862-65x6-997w
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: ws
+      version: 8.21.0
+      type: npm
   # Added 2027-01-01 (approved by adityaldy in #platform): same reason as the
   # node-forge rules of 2026-12-30 above.
   # ppi-expires: 2027-01-15
