@@ -401,3 +401,57 @@ ignore:
       name: node-forge
       version: 1.4.3
       type: npm
+  # Added 2027-01-01 (approved by adityaldy in #platform): no WebSocket
+  # connection reaches Logto, because runtime/run.js does not pass one on, and
+  # we use no wallet sign-in (GUARDRAIL-EXCEPTIONS.md, SEC-15).
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-rx28-c24h-x234
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: ws
+      version: 8.21.0
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-w7p6-25gg-jppr
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: ws
+      version: 8.21.0
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-25qv-j4h4-x525
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: ws
+      version: 8.21.0
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-8862-65x6-997w
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: ws
+      version: 8.21.0
+      type: npm
+  # Added 2027-01-01 (approved by adityaldy in #platform): same reason as the
+  # node-forge rules of 2026-12-30 above.
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-7v6x-962f-pq9p
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: node-forge
+      version: 1.4.3
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-wh4r-fjr5-fj52
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: node-forge
+      version: 1.4.3
+      type: npm
+  # ppi-expires: 2027-01-15
+  - vulnerability: GHSA-6jp5-wpxx-g65c
+    reason: "Recorded exception SEC-15 in GUARDRAIL-EXCEPTIONS.md: inside the upstream Logto 1.47.0 image, newest release."
+    package:
+      name: node-forge
+      version: 1.4.3
+      type: npm
